@@ -1374,7 +1374,6 @@ public class SetupActivity extends Screen implements Account.Listener, RemoteSes
                 rcc.addView(pairBtn, pbp);
             }
         }
-        // No external SSH/Termux bridge in the standalone build; port 8767 stays closed.
         addCard(rcc);
 
         // chats from the Termux days: their conversations stayed in Termux, so agents can't continue them
