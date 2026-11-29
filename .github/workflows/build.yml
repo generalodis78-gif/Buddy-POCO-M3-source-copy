@@ -18,6 +18,41 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Test the helper on recorded agent output
         run: bash linux/test/run.sh
+      - name: Audit Buddy bridge references and declared network ports
+        run: |
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+
+          root = Path("app/src/main/java/app/buddy/assistant")
+          declarations = {}
+          for path in root.glob("*.java"):
+              source = path.read_text(encoding="utf-8")
+              match = re.search(r"static final int PORT\\s*=\\s*(\\d+)", source)
+              if match:
+                  declarations[path.name] = int(match.group(1))
+
+          assert declarations == {"McpServer.java": 8765, "MicServer.java": 8766}, (
+              f"Unexpected or duplicate Buddy port declarations: {declarations}"
+          )
+          assert len(set(declarations.values())) == len(declarations), (
+              f"Duplicate listener ports detected: {declarations}"
+          )
+          assert not (root / "SshServer.java").exists(), "Legacy Termux SSH server must stay removed"
+          for path in root.glob("*.java"):
+              source = path.read_text(encoding="utf-8")
+              assert "SshServer" not in source and "/ssh-key" not in source, (
+                  f"Legacy SSH bridge reference remains in {path}"
+              )
+          mcp = (root / "McpServer.java").read_text(encoding="utf-8")
+          assert mcp.count(".bind(new InetSocketAddress") == 2, (
+              "MCP must have exactly its loopback and Tailscale listeners"
+          )
+          assert 'InetAddress.getByName("127.0.0.1")' in mcp and "new InetSocketAddress(at, PORT)" in mcp, (
+              "MCP listeners must share one port only across loopback and Tailscale addresses"
+          )
+          print("PASS: ports 8765/8766 are unique; no legacy SSH bridge; MCP has two intentional interfaces")
+          PY
 
   apk:
     runs-on: ubuntu-latest
