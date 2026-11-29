@@ -61,6 +61,18 @@ jobs:
               "The temporary in-app ADB server must be stopped after helper launch"
           )
           assert "new ServerSocket(port" in shell, "The background helper must bind its registered port"
+          assert "Authorization: Bearer " in shell and "Prefs.token(c)" in background, (
+              "The shell helper heartbeat must authenticate to this Buddy installation"
+          )
+          runtime = (root / "BuddyRuntime.java").read_text(encoding="utf-8")
+          for shutdown in ("Background.stopHelper(service)", "MicServer.stop()", "OnPhone.stopLater()",
+                           "RemoteSession.stop()", "CodexRemote.stop()", "McpServer.revokeAllRuns()"):
+              assert shutdown in runtime, f"Runtime shutdown is missing {shutdown}"
+          for name in ("RemoteSession.java", "CodexRemote.java"):
+              source = (root / name).read_text(encoding="utf-8")
+              assert "generation++" in source and "removeCallbacks(restart)" in source and "ticket != generation" in source, (
+                  f"{name} can restart after Stop All"
+              )
           mcp = (root / "McpServer.java").read_text(encoding="utf-8")
           assert mcp.count(".bind(new InetSocketAddress") == 2, (
               "MCP must have exactly its loopback and Tailscale listeners"
@@ -254,7 +266,7 @@ jobs:
                 fields = line.split()
                 if len(fields) >= 4 and fields[3] == "0A":
                     ports.add(int(fields[1].rsplit(":", 1)[1], 16))
-            raise SystemExit(0 if not ports.intersection({8765, 8766, 8771, 8772}) else 1)
+            raise SystemExit(0 if not ports.intersection({8765, 8766, 8767, 8771, 8772, 5138}) else 1)
             PY
               then
                 echo "PASS: Buddy listener ports closed after Accessibility service shutdown"
