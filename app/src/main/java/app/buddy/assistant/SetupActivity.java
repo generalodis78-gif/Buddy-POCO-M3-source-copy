@@ -1326,6 +1326,52 @@ public class SetupActivity extends Screen implements Account.Listener, RemoteSes
     }
 
     /** Safety and approvals: what agents may do in which app, notification rules, Linux tools, Buddy's own screens. */
+    private void readAloudSection() {
+        LinearLayout ex = card();
+        // these two only do something while replies are read aloud: without it they show as off, greyed out and
+        // not tappable; what the user chose is kept and comes back with it
+        final boolean speak = Prefs.speakReplies(this);
+        LinearLayout pauseMedia = switchRow(this, getString(R.string.setup_pause_media),
+                getString(R.string.setup_pause_media_info), speak && Prefs.pauseMediaForSpeech(this),
+                on -> {
+                    Prefs.setPauseMediaForSpeech(this, on);
+                    if (on && !NotificationWatcher.enabled(this)) { // that is how Buddy sees what plays
+                        Toast.makeText(this, R.string.rules_access_off_title, Toast.LENGTH_LONG).show();
+                        startActivity(new Intent(this, CheckActivity.class));
+                    }
+                });
+        LinearLayout voiceCards = switchRow(this, getString(R.string.setup_voice_cards),
+                getString(R.string.setup_voice_cards_info), speak && Prefs.voiceCards(this),
+                on -> Prefs.setVoiceCards(this, on));
+        for (LinearLayout r : new LinearLayout[]{pauseMedia, voiceCards}) {
+            r.setAlpha(speak ? 1f : 0.4f);
+            r.setEnabled(speak);
+            r.setClickable(speak);
+        }
+        // while Buddy listens: on its own, whether replies are read aloud or not (#56)
+        ex.addView(switchRow(this, getString(R.string.setup_pause_listening), getString(R.string.setup_pause_listening_info),
+                Prefs.pauseMediaForListening(this), on -> {
+                    Prefs.setPauseMediaForListening(this, on);
+                    if (on && !NotificationWatcher.enabled(this)) { // that is how Buddy sees what plays
+                        Toast.makeText(this, R.string.rules_access_off_title, Toast.LENGTH_LONG).show();
+                        startActivity(new Intent(this, CheckActivity.class));
+                    }
+                }), full());
+        ex.addView(divider(), lineParams());
+        ex.addView(switchRow(this, getString(R.string.setup_read_aloud), getString(R.string.setup_read_aloud_info),
+                speak, on -> {
+                    Prefs.setSpeakReplies(this, on);
+                    if (!on) Voice.stopSpeaking();
+                    render();
+                }), full());
+        ex.addView(divider(), lineParams());
+        ex.addView(pauseMedia, full());
+        ex.addView(divider(), lineParams());
+        ex.addView(voiceCards, full());
+        addCard(ex);
+    }
+
+
     private void safetySection() {
         LinearLayout ex = card();
         LinearLayout rules = listRow(this);
