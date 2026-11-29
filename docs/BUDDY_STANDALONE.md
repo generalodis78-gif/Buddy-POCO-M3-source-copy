@@ -17,10 +17,12 @@ Base: `poco-m3-android10`. This work is isolated on `feature/buddy-standalone`; 
 - `Linux.java` already installs a checksum-verified Alpine aarch64 rootfs under Buddy's private files directory and launches it through the APK's bundled proot native libraries.
 - `McpServer.java` already implements a loopback MCP endpoint on port 8765 with bearer-token authentication.
 - `McpServers.java` proxies configured upstream MCP servers through Buddy.
-- `BuddyService.java` currently creates and starts the MCP server itself.
+- `BuddyService.java` currently creates and starts the MCP server itself. Its orderly `onDestroy()` already calls stop methods for RemoteSession, SshServer, CodexRemote and MCP, but startup is still distributed across delayed callbacks and each subsystem owns its own process/retry state.
+- `McpServer.start()` creates separate accept and tailnet threads plus a cached worker pool; `stop()` closes listening sockets and shuts down the pool. The supervisor migration must also ensure accepted client sockets are closed and shutdown is idempotent.
+- `BuddyService.onServiceConnected()` schedules RemoteSession, SSH and CodexRemote startup independently after four seconds. The Auto Connect coordinator must replace this scattered startup path rather than add another competing one.
 - `SshServer.java` launches OpenSSH inside Alpine on port 8767, but its class documentation and key-enrollment UX explicitly require a Termux command. It is not compliant with the standalone requirement as-is.
 - `RemoteSession.java` launches a Claude Remote Control session inside Alpine and maintains a process handle/restart loop.
-- Some existing code intentionally persists run tokens for up to 24 hours so an agent can outlive a Buddy process restart. That behavior conflicts with a strict "stop all means stop all" policy and must be reconciled before the supervisor is considered complete.
+- Some existing code intentionally persists run tokens for up to 24 hours so an agent can outlive a Buddy process restart. That behavior conflicts with a strict "stop all means stop all" policy and must be reconciled before the supervisor is considered complete. Stop All must revoke these tokens and terminate the corresponding run helpers; normal process recreation must not silently resurrect them.
 - The current app also has scheduled work and Android-bound services. These must be distinguished from the local MCP/tunnel infrastructure; no independent server daemon may be left running.
 
 ## Android lifecycle constraints (must be reflected in implementation and tests)
