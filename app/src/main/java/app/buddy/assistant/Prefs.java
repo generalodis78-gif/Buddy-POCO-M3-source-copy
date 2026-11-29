@@ -859,15 +859,6 @@ final class Prefs {
         sp(c).edit().putBoolean("codex_remote", on).apply();
     }
 
-    /** Keep an SSH server running in Buddy's Linux, for Termux (SshServer). */
-    static boolean sshServer(Context c) {
-        return sp(c).getBoolean("ssh_server", false);
-    }
-
-    static void setSshServer(Context c, boolean on) {
-        sp(c).edit().putBoolean("ssh_server", on).apply();
-    }
-
     /**
      * The background browser (Browser): off until the user turns it on. Turning it on downloads and runs a whole browser
      * (Chromium from Alpine).
