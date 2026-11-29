@@ -168,7 +168,7 @@ jobs:
   # accessibility-service lifecycle and verifies that Buddy owns only its intended listeners.
   emulator-smoke:
     needs: apk
-    runs-on: ubuntu-24.04-arm
+    runs-on: ubuntu-latest
     steps:
       - name: Download the Android 10 test APK
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
