@@ -154,8 +154,9 @@ final class McpServer {
     private final ExecutorService pool = Executors.newCachedThreadPool();
     /** Every accepted client, including authenticated long-running requests, so Stop closes them all. */
     private final Set<Socket> clients = ConcurrentHashMap.newKeySet();
-    private volatile ServerSocket socket;
+    private volatile ServerSocket socket, tailnetSocket;
     private volatile boolean running;
+    private volatile String localError = "", tailnetError = "";
 
     McpServer(String token, Handler handler) {
         this.token = token;
@@ -174,11 +175,12 @@ final class McpServer {
 
     void stop() {
         running = false;
-        try {
-            if (socket != null) socket.close();
-            if (tailnetSocket != null) tailnetSocket.close();
-        } catch (IOException ignored) {
-        }
+        ServerSocket local = socket;
+        ServerSocket tailnet = tailnetSocket;
+        socket = null;
+        tailnetSocket = null;
+        try { if (local != null) local.close(); } catch (IOException ignored) { }
+        try { if (tailnet != null) tailnet.close(); } catch (IOException ignored) { }
         // Closing listeners alone does not interrupt requests already accepted by worker threads.
         for (Socket client : clients) {
             try {
@@ -190,13 +192,33 @@ final class McpServer {
         pool.shutdownNow();
     }
 
+    boolean localListening() {
+        ServerSocket s = socket;
+        return running && s != null && s.isBound() && !s.isClosed();
+    }
+
+    boolean tailnetListening() {
+        ServerSocket s = tailnetSocket;
+        return running && s != null && s.isBound() && !s.isClosed();
+    }
+
+    String localError() {
+        return localError;
+    }
+
+    String tailnetError() {
+        return tailnetError;
+    }
+
     private void acceptLoop() {
         while (running) {
+            ServerSocket ss = null;
             try {
-                ServerSocket ss = new ServerSocket();
+                ss = new ServerSocket();
                 ss.setReuseAddress(true);
                 ss.bind(new InetSocketAddress(InetAddress.getByName("127.0.0.1"), PORT));
                 socket = ss;
+                localError = "";
                 while (running) {
                     final Socket s = ss.accept();
                     clients.add(s);
@@ -209,12 +231,16 @@ final class McpServer {
                 }
             } catch (IOException e) {
                 if (!running) return;
-                Log.w(TAG, "server error, retrying", e);
+                localError = e.getClass().getSimpleName() + ": " + String.valueOf(e.getMessage());
+                Log.w(TAG, "loopback MCP listener error; retrying", e);
                 try {
                     Thread.sleep(2000);
                 } catch (InterruptedException ie) {
                     return;
                 }
+            } finally {
+                if (socket == ss) socket = null;
+                if (ss != null) try { ss.close(); } catch (IOException ignored) { }
             }
         }
     }
@@ -231,6 +257,7 @@ final class McpServer {
         while (running) {
             java.net.InetAddress at = Tailnet.address(BuddyApp.context());
             if (at == null) {
+                tailnetError = "";
                 pause(5000);
                 continue;
             }
@@ -239,6 +266,7 @@ final class McpServer {
                 ss.bind(new InetSocketAddress(at, PORT));
                 ss.setSoTimeout(5000);
                 tailnetSocket = ss;
+                tailnetError = "";
                 while (running && at.equals(Tailnet.address(BuddyApp.context()))) {
                     try {
                         final Socket s = ss.accept();
@@ -254,8 +282,11 @@ final class McpServer {
                     }
                 }
             } catch (IOException e) {
-                Log.w(TAG, "tailnet listener", e);
-                pause(5000);
+                if (running) {
+                    tailnetError = e.getClass().getSimpleName() + ": " + String.valueOf(e.getMessage());
+                    Log.w(TAG, "Tailscale MCP listener error", e);
+                    pause(5000);
+                }
             } finally {
                 tailnetSocket = null;
             }
