@@ -32,7 +32,12 @@ jobs:
               if match:
                   declarations[path.name] = int(match.group(1))
 
-          assert declarations == {"McpServer.java": 8765, "MicServer.java": 8766}, (
+          assert declarations == {
+              "McpServer.java": 8765,
+              "MicServer.java": 8766,
+              "Background.java": 8771,
+              "OnPhone.java": 8772,
+          }, (
               f"Unexpected or duplicate Buddy port declarations: {declarations}"
           )
           assert len(set(declarations.values())) == len(declarations), (
@@ -44,6 +49,18 @@ jobs:
               assert "SshServer" not in source and "/ssh-key" not in source, (
                   f"Legacy SSH bridge reference remains in {path}"
               )
+          background = (root / "Background.java").read_text(encoding="utf-8")
+          shell = (root / "Shell.java").read_text(encoding="utf-8")
+          assert "adb_enabled" not in background and '"stay"' not in shell, (
+              "Background mode must not leave USB debugging enabled"
+          )
+          assert "buddyMcpAlive" in shell and "8765" in shell, (
+              "The shell-user helper must exit when Buddy's MCP owner disappears"
+          )
+          assert "ANDROID_ADB_SERVER_PORT=5138" in background and "adb kill-server" in background, (
+              "The temporary in-app ADB server must be stopped after helper launch"
+          )
+          assert "new ServerSocket(port" in shell, "The background helper must bind its registered port"
           mcp = (root / "McpServer.java").read_text(encoding="utf-8")
           assert mcp.count(".bind(new InetSocketAddress") == 2, (
               "MCP must have exactly its loopback and Tailscale listeners"
@@ -51,7 +68,7 @@ jobs:
           assert 'InetAddress.getByName("127.0.0.1")' in mcp and "new InetSocketAddress(at, PORT)" in mcp, (
               "MCP listeners must share one port only across loopback and Tailscale addresses"
           )
-          print("PASS: ports 8765/8766 are unique; no legacy SSH bridge; MCP has two intentional interfaces")
+          print("PASS: ports 8765/8766/8771/8772 are unique; legacy SSH removed; helper is owner-bound; MCP interfaces are intentional")
           PY
 
   apk:
@@ -221,9 +238,9 @@ jobs:
             assert len(mcp_listeners) == 1 and mcp_listeners[0].startswith("0100007F:"), (
                 f"Expected exactly one loopback MCP listener on 8765, found: {mcp_listeners}"
             )
-            assert 8766 not in ports, "Microphone port 8766 must stay closed when Terminal is not active"
-            assert 8767 not in ports, "Legacy Termux SSH port 8767 must not exist in standalone Buddy"
-            print("PASS: exactly one loopback MCP listener; microphone and legacy SSH ports are closed")
+            for port in (8766, 8767, 8771, 8772, 5138):
+                assert port not in ports, f"Buddy auxiliary port {port} must be closed while its feature is idle"
+            print("PASS: one MCP listener; microphone, shell helper, local model, ADB and legacy SSH ports are closed")
             PY
 
             adb forward --remove-all
@@ -237,14 +254,14 @@ jobs:
                 fields = line.split()
                 if len(fields) >= 4 and fields[3] == "0A":
                     ports.add(int(fields[1].rsplit(":", 1)[1], 16))
-            raise SystemExit(0 if 8765 not in ports else 1)
+            raise SystemExit(0 if not ports.intersection({8765, 8766, 8771, 8772}) else 1)
             PY
               then
-                echo "PASS: MCP port 8765 closed after Accessibility service shutdown"
+                echo "PASS: Buddy listener ports closed after Accessibility service shutdown"
                 break
               fi
               if [ "$attempt" -eq 30 ]; then
-                echo "FAIL: MCP port 8765 remained open after service shutdown"
+                echo "FAIL: Buddy listener ports remained open after service shutdown"
                 adb logcat -d -s AndroidRuntime:E BuddyMcp:W
                 exit 1
               fi
