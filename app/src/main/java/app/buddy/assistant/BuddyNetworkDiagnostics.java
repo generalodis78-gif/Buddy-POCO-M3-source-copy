@@ -72,8 +72,10 @@ final class BuddyNetworkDiagnostics {
 
     private static PortStatus check(Context c, int label, int port, boolean owned, boolean expected,
                                     String error, InetAddress address) {
-        if (owned) return new PortStatus(label, port, State.ACTIVE, "");
         boolean occupied = portOpen(address, port);
+        if (owned && occupied) return new PortStatus(label, port, State.ACTIVE, "");
+        if (owned) return new PortStatus(label, port, State.ERROR,
+                c.getString(R.string.control_port_unreachable));
         if (occupied) return new PortStatus(label, port, State.CONFLICT,
                 c.getString(R.string.control_port_foreign));
         if (error != null && !error.trim().isEmpty())
