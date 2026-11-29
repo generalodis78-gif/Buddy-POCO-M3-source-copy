@@ -15,13 +15,16 @@ final class BuddyRuntime {
     private boolean started;
     private boolean stopped;
 
-    private final Runnable startRemoteSession = () -> RemoteSession.ensure(service);
-    private final Runnable startSshServer = () -> SshServer.ensure(service);
-    private final Runnable startCodexRemote = () -> CodexRemote.ensure(service);
+    private final Runnable startRemoteSession;
+    private final Runnable startSshServer;
+    private final Runnable startCodexRemote;
 
     BuddyRuntime(BuddyService service, Handler main) {
         this.service = service;
         this.main = main;
+        this.startRemoteSession = () -> RemoteSession.ensure(this.service);
+        this.startSshServer = () -> SshServer.ensure(this.service);
+        this.startCodexRemote = () -> CodexRemote.ensure(this.service);
     }
 
     /** Start MCP immediately and defer heavier Linux services until Buddy has initialized. */
