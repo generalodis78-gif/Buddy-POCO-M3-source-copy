@@ -97,7 +97,7 @@
     <!-- Same as onboarding_agents_done, when both Claude Code and Codex are set up. -->
     <string name="onboarding_agents_done_both">Claude Code and Codex are installed and signed in.</string>
     <!-- %1$s = the agent's name (Claude Code, Codex, OpenCode, Antigravity, Grok) or onboarding_agent_names_both. -->
-    <string name="onboarding_agents_text">Buddy installs %1$s inside the app, then you sign in once. No Termux needed.</string>
+    <string name="onboarding_agents_text">Buddy installs %1$s inside the app, then you sign in once. Setup and services stay inside Buddy.</string>
     <!-- Both agents together, inserted as %1$s into onboarding_agents_text. -->
     <string name="onboarding_agent_names_both">Claude Code and Codex</string>
     <!-- Agent card status lines: small lowercase mono text, one line. -->
@@ -1255,10 +1255,6 @@
     <string name="codex_keeps_stopping">The Codex session keeps stopping: %1$s</string>
     <!-- %1$s = the server's last message, in English. -->
     <string name="ssh_keeps_stopping">The SSH server keeps stopping: %1$s</string>
-    <!-- Shown in Termux after the copied command ran, and as a toast. "ssh buddy" is a command: keep it as is. -->
-    <string name="ssh_key_added">Done. To open Buddy\'s Linux from Termux, type ssh buddy.</string>
-    <!-- Shown in Termux when the copied command was already used or is too old. -->
-    <string name="ssh_code_expired">This command was already used or is more than 10 minutes old. Copy it again in Buddy\'s Settings.</string>
 
     <!-- ===== Settings, the built-in Linux, terminal and sessions (SetupActivity, Linux, Terminal*, MonitorActivity) ===== -->
 
@@ -1403,10 +1399,8 @@
 
     <!-- Settings screen: Phone tools in your own sessions (MCP server). -->
     <string name="setup_phone_tools">Phone tools in your own sessions</string>
-    <string name="setup_phone_tools_info">Buddy\'s phone tools are a regular MCP server on this phone. Run this once in a terminal on the phone (Termux, for example) and that agent gets the phone tools in every session, even without the bubble.</string>
+    <string name="setup_phone_tools_info">The phone tools are served by the MCP bridge managed inside Buddy. No external terminal or manual command is required.</string>
     <!-- Button. -->
-    <string name="setup_copy_command">Copy command</string>
-    <string name="setup_command_copied">Copied. Paste it in your terminal.</string>
     <string name="setup_outside_background">Work in the background</string>
     <string name="setup_outside_background_info">Agents in your own sessions work on a hidden screen, as a chat in background mode does: you keep using your phone, and they go on while it\'s locked. Cards and questions still come to you. A step for your own eyes, like a sign-in, brings its app to your screen. Needs background mode set up.</string>
     <string name="setup_tailnet">Phone tools on Tailscale</string>
@@ -1472,16 +1466,10 @@
     <!-- Status, lowercase. "localhost" is the name ChatGPT shows for Buddy: keep it as is. -->
     <string name="setup_codex_active">running · “localhost” in ChatGPT</string>
     <string name="setup_codex_pair">Pair a device</string>
-    <!-- SSH: the standard way to sign in to a computer's terminal from another program. Termux is an Android terminal app. -->
-    <string name="setup_ssh">SSH from Termux</string>
-    <string name="setup_ssh_info">Use Buddy\'s Linux from Termux, over SSH. Only apps on this phone can connect, and only with a key.</string>
     <!-- Status, lowercase. %1$d = a port number. -->
-    <string name="setup_ssh_active">running · port %1$d</string>
     <!-- "ssh buddy" is a command: keep it as is. -->
-    <string name="setup_ssh_how">Copy this command and run it once in Termux, within 10 minutes. After that, type ssh buddy in Termux to open Buddy\'s Linux.</string>
 
-    <!-- Settings screen: chats left over from when Buddy ran its agents in Termux. -->
-    <string name="setup_old_chats_title">Remove old Termux chats</string>
+    <string name="setup_old_chats_title">Remove orphaned chats</string>
     <plurals name="setup_old_chats_body">
         <item quantity="one">%1$d chat from before Buddy had its own Linux. Agents can\'t continue them.</item>
         <item quantity="other">%1$d chats from before Buddy had its own Linux. Agents can\'t continue them.</item>
@@ -1554,7 +1542,7 @@
     <string name="setup_dev_mode_info">Linux tools let the agent run commands, install packages and edit files in ~/.buddy/work, so it can build apps. New chats start with this setting; each chat can change it under its title.</string>
     <string name="setup_agents_tap">Let agents tap Buddy\'s screens</string>
     <!-- "App permissions" is the name of a screen in Buddy. -->
-    <string name="setup_agents_tap_info">For testing Buddy with an agent (for example Claude Code in Termux with the phone tools). Agents can then use the Chats list, a chat and this Settings screen. Everything that decides what they may do stays yours: the bubble, approval cards, Linux tools, Chat options and schedules, and the screens for App permissions, keys, rules, skills, background mode and backup.</string>
+    <string name="setup_agents_tap_info">For testing Buddy with an agent (for example Claude Code installed in the built-in Buddy Linux environment and using the phone tools). Agents can then use the Chats list, a chat and this Settings screen. Everything that decides what they may do stays yours: the bubble, approval cards, Linux tools, Chat options and schedules, and the screens for App permissions, keys, rules, skills, background mode and backup.</string>
     <string name="setup_ask_new_apps">Ask about each new app</string>
     <string name="setup_ask_new_apps_info">The first time an agent works in an app you haven\'t set in %1$s, Buddy asks whether it may work there on its own or should ask you first, and keeps your answer for that app. Only in chats on Ask, and never for banking and payment apps, Settings and app stores, which always ask.</string>
     <string name="first_app_question">First time an agent works in %1$s. May it work there on its own, or should it ask you first? You can change this later in %2$s.</string>
