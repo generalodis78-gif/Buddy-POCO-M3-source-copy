@@ -11,7 +11,7 @@ permissions:
   contents: write # needed to attach the APK to a GitHub release on tags
 
 concurrency:
-  group: buddy-standalone-${{ github.event.pull_request.number || github.ref }}
+  group: buddy-standalone-${{ github.head_ref || github.ref }}
   cancel-in-progress: true
 
 jobs:
