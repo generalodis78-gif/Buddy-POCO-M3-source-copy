@@ -88,7 +88,6 @@
     <!-- Same as onboarding_agents_done, when both Claude Code and Codex are set up. -->
     <string name="onboarding_agents_done_both">Claude Code 和 Codex 已安装并登录。</string>
     <!-- %1$s = the agent's name (Claude Code, Codex, OpenCode) or onboarding_agent_names_both. -->
-    <string name="onboarding_agents_text">Buddy 会在应用内安装 %1$s，之后你只需登录一次。无需 Termux。</string>
     <!-- Both agents together, inserted as %1$s into onboarding_agents_text. -->
     <string name="onboarding_agent_names_both">Claude Code 和 Codex</string>
     <!-- Agent card status lines: small lowercase mono text, one line. -->
@@ -1125,8 +1124,6 @@
     <string name="codex_pair_failed">无法获取配对码：%1$s</string>
     <string name="codex_keeps_stopping">Codex 会话不断停止：%1$s</string>
     <string name="ssh_keeps_stopping">SSH 服务器不断停止：%1$s</string>
-    <string name="ssh_key_added">完成。要从 Termux 打开 Buddy 的 Linux，请输入 ssh buddy。</string>
-    <string name="ssh_code_expired">这条命令已经用过，或已超过 10 分钟。请在 Buddy 的“设置”中重新复制。</string>
 
     <!-- ===== Settings, the built-in Linux, terminal and sessions (SetupActivity, Linux, Terminal*, MonitorActivity) ===== -->
 
@@ -1264,10 +1261,7 @@
 
     <!-- Settings screen: Phone tools in your own sessions (MCP server). -->
     <string name="setup_phone_tools">在你自己的会话中使用手机工具</string>
-    <string name="setup_phone_tools_info">Buddy 的手机工具是这部手机上的一个标准 MCP 服务器。在手机上的终端（例如 Termux）中运行一次此命令，该智能体就能在每个会话中使用手机工具，即使不通过气泡也可以。</string>
     <!-- Button. -->
-    <string name="setup_copy_command">复制命令</string>
-    <string name="setup_command_copied">已复制。请粘贴到你的终端中。</string>
     <string name="setup_outside_background">在后台工作</string>
     <string name="setup_outside_background_info">你自己会话中的智能体在隐藏屏幕上工作，就像后台模式的聊天：你可以继续使用手机，锁屏时它们也会继续。卡片和问题仍会发给你。需要你亲自查看的步骤（例如登录）会把相应应用移到你的屏幕上。需要先设置后台模式。</string>
     <string name="setup_tailnet">通过 Tailscale 使用手机工具</string>
@@ -1330,13 +1324,7 @@
     <string name="setup_codex_session_info">在 Buddy 中运行的 Codex，可使用手机工具。你可以在这部手机或电脑上的 ChatGPT 应用（Codex）中使用它。Codex 的沙盒无法在这里运行，因此在默认权限下，它会在每条命令前询问。</string>
     <string name="setup_codex_active">运行中 · ChatGPT 中的“localhost”</string>
     <string name="setup_codex_pair">配对设备</string>
-    <string name="setup_ssh">从 Termux 使用 SSH</string>
-    <string name="setup_ssh_info">通过 SSH 在 Termux 中使用 Buddy 的 Linux。只有这部手机上的应用能连接，而且必须使用密钥。</string>
-    <string name="setup_ssh_active">运行中 · 端口 %1$d</string>
-    <string name="setup_ssh_how">复制这条命令，并在 10 分钟内在 Termux 中运行一次。之后，在 Termux 中输入 ssh buddy 即可打开 Buddy 的 Linux。</string>
 
-    <!-- Settings screen: chats left over from when Buddy ran its agents in Termux. -->
-    <string name="setup_old_chats_title">移除旧的 Termux 对话</string>
     <plurals name="setup_old_chats_body">
         <item quantity="other">有 %1$d 个对话创建于 Buddy 内置 Linux 之前，智能体无法继续这些对话。</item>
     </plurals>
@@ -1403,7 +1391,6 @@
     <string name="setup_dev_mode_info">开启 Linux 工具后，智能体可以运行命令、安装软件包，并编辑 ~/.buddy/work 中的文件，从而能够开发应用。新对话会以此设置开始；每个对话都可以在标题下方单独更改。</string>
     <string name="setup_agents_tap">允许智能体点按 Buddy 的界面</string>
     <!-- "App permissions" is the name of a screen in Buddy. -->
-    <string name="setup_agents_tap_info">用于让智能体测试 Buddy（例如 Termux 中带手机工具的 Claude Code）。开启后，智能体可以使用对话列表、对话和这个设置界面。凡是决定它们能做什么的部分仍只归你操作：气泡、批准卡片、Linux 工具、对话选项和定时任务，以及应用权限、密钥、规则、技能、后台模式和备份等界面。</string>
     <string name="setup_ask_new_apps">每个新应用都询问</string>
     <string name="setup_ask_new_apps_info">智能体第一次在你未在“%1$s”中设置的应用里操作时，Buddy 会询问它可以自行操作还是先问你，并为该应用记住你的回答。仅限“询问”模式的聊天，且不适用于始终询问的银行和支付应用、设置和应用商店。</string>
     <string name="first_app_question">智能体第一次在 %1$s 中操作。让它自行操作，还是先问你？之后可在“%2$s”中更改。</string>

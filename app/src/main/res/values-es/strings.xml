@@ -87,7 +87,6 @@
     <!-- Same as onboarding_agents_done, when both Claude Code and Codex are set up. -->
     <string name="onboarding_agents_done_both">Claude Code y Codex están instalados y con la sesión iniciada.</string>
     <!-- %1$s = the agent's name (Claude Code, Codex, OpenCode) or onboarding_agent_names_both. -->
-    <string name="onboarding_agents_text">Buddy instala %1$s dentro de la app y luego inicias sesión una vez. No necesitas Termux.</string>
     <!-- Both agents together, inserted as %1$s into onboarding_agents_text. -->
     <string name="onboarding_agent_names_both">Claude Code y Codex</string>
     <!-- Agent card status lines: small lowercase mono text, one line. -->
@@ -1133,8 +1132,6 @@
     <string name="codex_pair_failed">No se pudo obtener un código de vinculación: %1$s</string>
     <string name="codex_keeps_stopping">La sesión de Codex se detiene una y otra vez: %1$s</string>
     <string name="ssh_keeps_stopping">El servidor SSH se detiene una y otra vez: %1$s</string>
-    <string name="ssh_key_added">Listo. Para abrir el Linux de Buddy desde Termux, escribe ssh buddy.</string>
-    <string name="ssh_code_expired">Este comando ya se usó o tiene más de 10 minutos. Cópialo de nuevo en Ajustes de Buddy.</string>
 
     <!-- ===== Settings, the built-in Linux, terminal and sessions (SetupActivity, Linux, Terminal*, MonitorActivity) ===== -->
 
@@ -1272,10 +1269,7 @@
 
     <!-- Settings screen: Phone tools in your own sessions (MCP server). -->
     <string name="setup_phone_tools">Herramientas del teléfono en tus propias sesiones</string>
-    <string name="setup_phone_tools_info">Las herramientas del teléfono de Buddy son un servidor MCP normal en este teléfono. Ejecuta esto una vez en una terminal del teléfono (Termux, por ejemplo) y ese agente tendrá las herramientas del teléfono en todas sus sesiones, incluso sin la burbuja.</string>
     <!-- Button. -->
-    <string name="setup_copy_command">Copiar comando</string>
-    <string name="setup_command_copied">Copiado. Pégalo en tu terminal.</string>
     <string name="setup_outside_background">Trabajar en segundo plano</string>
     <string name="setup_outside_background_info">Los agentes de tus propias sesiones trabajan en una pantalla oculta, como un chat en modo segundo plano: sigues usando el teléfono y ellos siguen aunque esté bloqueado. Las tarjetas y las preguntas te siguen llegando. Un paso que necesita tus ojos, como iniciar sesión, trae su app a tu pantalla. Requiere el modo segundo plano configurado.</string>
     <string name="setup_tailnet">Herramientas del teléfono en Tailscale</string>
@@ -1338,13 +1332,7 @@
     <string name="setup_codex_session_info">Codex con las herramientas del teléfono, dentro de Buddy. Úsalo desde la app de ChatGPT (Codex) en este teléfono o en un ordenador. El sandbox de Codex no funciona aquí, así que con los permisos predeterminados pregunta antes de cada comando.</string>
     <string name="setup_codex_active">activa · “localhost” en ChatGPT</string>
     <string name="setup_codex_pair">Vincular un dispositivo</string>
-    <string name="setup_ssh">SSH desde Termux</string>
-    <string name="setup_ssh_info">Usa el Linux de Buddy desde Termux, por SSH. Solo pueden conectarse las apps de este teléfono, y solo con una clave.</string>
-    <string name="setup_ssh_active">en marcha · puerto %1$d</string>
-    <string name="setup_ssh_how">Copia este comando y ejecútalo una vez en Termux, en menos de 10 minutos. Después, escribe ssh buddy en Termux para abrir el Linux de Buddy.</string>
 
-    <!-- Settings screen: chats left over from when Buddy ran its agents in Termux. -->
-    <string name="setup_old_chats_title">Quitar los chats antiguos de Termux</string>
     <plurals name="setup_old_chats_body">
         <item quantity="one">%1$d chat de antes de que Buddy tuviera su propio Linux. Los agentes no pueden continuarlo.</item>
         <item quantity="other">%1$d chats de antes de que Buddy tuviera su propio Linux. Los agentes no pueden continuarlos.</item>
@@ -1402,7 +1390,6 @@
     <string name="setup_dev_mode_info">Con las herramientas de Linux, el agente puede ejecutar comandos, instalar paquetes y editar archivos en ~/.buddy/work, para crear apps. Los chats nuevos empiezan con este ajuste; cada chat puede cambiarlo bajo su título.</string>
     <string name="setup_agents_tap">Permitir que los agentes toquen las pantallas de Buddy</string>
     <!-- "App permissions" is the name of a screen in Buddy. -->
-    <string name="setup_agents_tap_info">Para probar Buddy con un agente (por ejemplo, Claude Code en Termux con las herramientas del teléfono). Los agentes pueden usar entonces la lista de chats, un chat y esta pantalla de Ajustes. Todo lo que decide qué pueden hacer sigue siendo tuyo: la burbuja, las tarjetas de aprobación, las herramientas de Linux, las opciones del chat y las tareas programadas, y las pantallas de permisos de apps, claves, reglas, habilidades, modo en segundo plano y copia de seguridad.</string>
     <string name="setup_ask_new_apps">Preguntar por cada app nueva</string>
     <string name="setup_ask_new_apps_info">La primera vez que un agente trabaja en una app que no has configurado en %1$s, Buddy pregunta si puede trabajar allí por su cuenta o si debe preguntarte antes, y guarda tu respuesta para esa app. Solo en chats en Preguntar, y nunca para apps de banca y pagos, Ajustes y tiendas de apps, que siempre preguntan.</string>
     <string name="first_app_question">Es la primera vez que un agente trabaja en %1$s. ¿Puede trabajar allí por su cuenta o debe preguntarte antes? Puedes cambiarlo después en %2$s.</string>
