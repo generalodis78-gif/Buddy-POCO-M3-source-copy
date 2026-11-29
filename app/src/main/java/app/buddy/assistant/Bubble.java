@@ -3259,7 +3259,7 @@ final class Bubble implements ChatHub.Listener {
             if (Background.displayOf(s.id) != android.view.Display.DEFAULT_DISPLAY) keys.add(Background.KEY + s.id);
             else if (Browser.running() && Browser.hasTab(Browser.key(s.id))) keys.add(Browser.key(s.id));
         }
-        // sessions from outside Buddy working on a hidden screen of their own (a paired computer, Termux)
+        // sessions from outside Buddy working on a hidden screen of their own (a paired computer)
         java.util.List<String> outside = Background.outsideActive();
         java.util.Collections.sort(outside); // a fixed order, as the chats': taking turns doesn't move the pager
         for (String k : outside) if (Background.outsideHidden(k)) keys.add(Background.KEY + k);
