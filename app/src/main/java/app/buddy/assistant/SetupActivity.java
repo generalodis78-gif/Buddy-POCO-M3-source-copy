@@ -1194,6 +1194,330 @@ public class SetupActivity extends Screen implements Account.Listener, RemoteSes
         addCard(ex);
     }
 
+    /** Voice: how Buddy listens and speaks, its languages, the assistant gesture, live voice. */
+    private void voiceSection() {
+        LinearLayout vc = card();
+        vc.setPaddingRelative(dp(this, 16), dp(this, 14), dp(this, 16), dp(this, 16));
+        vc.addView(fieldLabel(getString(R.string.setup_voice_input), null));
+        String engine = Prefs.voiceEngine(this);
+        // Claude's dictation needs Claude Code signed in, ChatGPT's voice needs Codex: otherwise greyed out
+        java.util.Set<String> noVoice = new java.util.HashSet<>();
+        if (!SetupState.planSignedIn(this, "claude")) noVoice.add("claude");
+        if (!SetupState.planSignedIn(this, "codex")) noVoice.add("chatgpt");
+        vc.addView(segmented(this, new String[][]{{"phone", getString(R.string.setup_voice_phone)}, {"claude", "Claude"},
+                        {"chatgpt", "ChatGPT"}},
+                engine, false, v -> {
+                    Prefs.setVoiceEngine(this, v);
+                    render();
+                }, noVoice, this::needSignIn), topGap(8));
+        String engineNote = getString("claude".equals(engine) ? R.string.setup_voice_input_claude
+                : "chatgpt".equals(engine) ? R.string.setup_voice_input_chatgpt : R.string.setup_voice_input_phone);
+        vc.addView(text(this, engineNote, 13, MUTED), topGap(8));
+        // when listening ends: the engine waits for quiet, which noise around never gives (#60)
+        vc.addView(fieldLabel(getString(R.string.setup_voice_pause), null), topGap(16));
+        vc.addView(segmented(this, new String[][]{{"0", getString(R.string.setup_voice_auto)},
+                        {"1000", getString(R.string.rules_seconds, 1)}, {"2000", getString(R.string.rules_seconds, 2)},
+                        {"3000", getString(R.string.rules_seconds, 3)}},
+                String.valueOf(Prefs.voicePauseMs(this)), false, v -> {
+                    Prefs.setVoicePauseMs(this, Long.parseLong(v));
+                    render();
+                }), topGap(8));
+        vc.addView(text(this, getString(R.string.setup_voice_pause_info), 13, MUTED), topGap(8));
+        vc.addView(fieldLabel(getString(R.string.setup_voice_max), null), topGap(16));
+        vc.addView(segmented(this, new String[][]{{"0", getString(R.string.setup_voice_no_limit)},
+                        {"60000", getString(R.string.rules_minutes, 1)}, {"120000", getString(R.string.rules_minutes, 2)},
+                        {"300000", getString(R.string.rules_minutes, 5)}},
+                String.valueOf(Prefs.voiceMaxMs(this)), false, v -> {
+                    Prefs.setVoiceMaxMs(this, Long.parseLong(v));
+                    render();
+                }), topGap(8));
+        vc.addView(fieldLabel(getString(R.string.setup_voice_output), null), topGap(16));
+        String speech = Prefs.speechEngine(this);
+        vc.addView(segmented(this, new String[][]{{"phone", getString(R.string.setup_voice_phone)}, {"chatgpt", "ChatGPT"}},
+                speech, false, v -> {
+            Prefs.setSpeechEngine(this, v);
+            render();
+        }, noVoice, this::needSignIn), topGap(8));
+        vc.addView(text(this, getString("chatgpt".equals(speech) ? R.string.setup_voice_output_chatgpt
+                : R.string.setup_voice_output_phone), 13, MUTED), topGap(8));
+        if ("chatgpt".equals(speech)) {
+            LinearLayout voices = segmented(this, CodexSpeech.VOICES, Prefs.speechVoice(this), false, v -> {
+                Prefs.setSpeechVoice(this, v);
+                render();
+                Voice.stopSpeaking();
+                Voice.speak(this, getString(R.string.setup_voice_sample));
+            });
+            vc.addView(voices, topGap(8));
+        }
+        vc.addView(fieldLabel(getString(R.string.setup_languages), Voice.languageName(Prefs.voiceLang(this))), topGap(16));
+        TextView lh = text(this, getString(R.string.setup_languages_hint), 13, MUTED);
+        vc.addView(lh, topGap(4));
+        java.util.List<String> chosen = new java.util.ArrayList<>(java.util.Arrays.asList(Prefs.voiceLangs(this).split(",")));
+        LinearLayout chipRow = null;
+        int inRow = 0;
+        for (String[] lang : Voice.LANGUAGES) {
+            if (chipRow == null || inRow == 3) {
+                chipRow = row(this);
+                vc.addView(chipRow, topGap(8));
+                inRow = 0;
+            }
+            boolean on = chosen.contains(lang[0]);
+            boolean def = lang[0].equals(Prefs.voiceLang(this));
+            TextView chip = text(this, (def ? "★ " : "") + lang[1], 13, on ? ACCENT_TEXT : TEXT);
+            chip.setTypeface(sans(this, on ? 600 : 400));
+            chip.setGravity(Gravity.CENTER);
+            chip.setSingleLine(true);
+            chip.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            chip.setPaddingRelative(dp(this, 8), dp(this, 8), dp(this, 8), dp(this, 8));
+            chip.setBackground(on ? outlined(this, ACCENT_SOFT, 10, Theme.withAlpha(ACCENT, 0x66), 1)
+                    : outlined(this, 0x00000000, 10, OUTLINE, 1));
+            chip.setOnClickListener(v -> {
+                java.util.List<String> cur = new java.util.ArrayList<>(java.util.Arrays.asList(Prefs.voiceLangs(this).split(",")));
+                if (cur.contains(lang[0])) {
+                    if (cur.size() == 1) return; // keep at least one
+                    cur.remove(lang[0]);
+                } else {
+                    cur.add(lang[0]);
+                }
+                Prefs.setVoiceLangs(this, android.text.TextUtils.join(",", cur));
+                render();
+            });
+            chip.setOnLongClickListener(v -> {
+                java.util.List<String> cur = new java.util.ArrayList<>(java.util.Arrays.asList(Prefs.voiceLangs(this).split(",")));
+                if (!cur.contains(lang[0])) cur.add(0, lang[0]);
+                Prefs.setVoiceLangs(this, android.text.TextUtils.join(",", cur));
+                Prefs.setVoiceLang(this, lang[0]);
+                render();
+                return true;
+            });
+            LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1);
+            if (inRow > 0) cp.setMarginStart(dp(this, 6));
+            chipRow.addView(chip, cp);
+            inRow++;
+        }
+        while (chipRow != null && inRow++ < 3) chipRow.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
+        // what long-pressing power does once Buddy is the phone's assistant app (AssistActivity)
+        vc.addView(fieldLabel(getString(R.string.setup_assist), null), topGap(16));
+        vc.addView(segmented(this, new String[][]{{"talk", getString(R.string.bubble_talk)},
+                {"live", getString(R.string.live_option)}}, Prefs.assistMode(this), false, v -> {
+            Prefs.setAssistMode(this, v);
+            render();
+        }), topGap(10));
+        vc.addView(text(this, getString(R.string.setup_assist_info), 13, MUTED), topGap(8));
+        vc.addView(switchRow(this, getString(R.string.setup_assist_unlocked), getString(R.string.setup_assist_unlocked_info),
+                Prefs.assistUnlockedOnly(this), on -> Prefs.setAssistUnlockedOnly(this, on)), topGap(8));
+        // the agent of the new chat that live voice starts from the hold menu or the power button
+        vc.addView(fieldLabel(getString(R.string.setup_live_agent), null), topGap(16));
+        vc.addView(segmented(this, new String[][]{{"", getString(R.string.setup_live_agent_default)},
+                        {"claude", "Claude Code"}, {"codex", "Codex"}, {"opencode", "OpenCode"}, {"agy", "Antigravity"},
+                        {"grok", "Grok"}, {"copilot", "Copilot"}, {"pi", "Pi"}}, Prefs.liveAgent(this), false, v -> {
+                    Prefs.setLiveAgent(this, v);
+                    render();
+                }, notReady(), v -> {
+                    Toast.makeText(this, getString(R.string.setup_set_up_first, Account.nameOf(v)), Toast.LENGTH_SHORT).show();
+                    openAgent(v);
+                }), topGap(10));
+        vc.addView(text(this, getString(R.string.setup_live_agent_info, Account.nameOf(Prefs.backend(this))), 13, MUTED),
+                topGap(8));
+        vc.addView(switchRow(this, getString(R.string.setup_live_continue), getString(R.string.setup_live_continue_info),
+                Prefs.liveContinue(this), on -> Prefs.setLiveContinue(this, on)), topGap(8));
+        addCard(vc);
+
+    }
+
+    /** Remote Control, the Codex session for the ChatGPT app, SSH; chats left from the Termux days. */
+    private void remoteSection() {
+        list.addView(sectionLabel(this, getString(R.string.setup_remote_control)));
+        LinearLayout rcc = card();
+        boolean claudeIn = SetupState.planSignedIn(this, "claude");
+        rcc.addView(switchRow(this, getString(R.string.setup_remote_session), getString(R.string.setup_remote_session_info),
+                Prefs.remoteSession(this), on -> {
+            if (on && !claudeIn) {
+                Toast.makeText(this, R.string.setup_remote_sign_in_first, Toast.LENGTH_LONG).show();
+                render();
+                return;
+            }
+            Prefs.setRemoteSession(this, on);
+            if (on) RemoteSession.ensure(this);
+            else RemoteSession.stop();
+            render();
+        }), full());
+        if (Prefs.remoteSession(this)) {
+            LinearLayout st = row(this);
+            st.setPaddingRelative(dp(this, 16), 0, dp(this, 16), dp(this, 14));
+            RemoteSession.State rs = RemoteSession.state;
+            st.addView(dot(this, rs == RemoteSession.State.ACTIVE ? OK : rs == RemoteSession.State.ERROR ? ERR : ACCENT, 8));
+            TextView stt = monoText(this, rs == RemoteSession.State.ACTIVE
+                    ? getString(R.string.setup_remote_active, Prefs.remoteName(this))
+                    : rs == RemoteSession.State.ERROR ? RemoteSession.detail
+                    : getString(rs == RemoteSession.State.STARTING ? R.string.setup_remote_starting
+                    : R.string.setup_remote_stopped), 12,
+                    rs == RemoteSession.State.ERROR ? ERR : MUTED);
+            stt.setPaddingRelative(dp(this, 8), 0, 0, 0);
+            st.addView(stt, weight1());
+            rcc.addView(st, full());
+            if (rs == RemoteSession.State.ACTIVE && RemoteSession.url != null) {
+                Button open = button(this, getString(R.string.setup_remote_open), false);
+                open.setOnClickListener(v -> {
+                    try {
+                        startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(RemoteSession.url)));
+                    } catch (Exception e) {
+                        Toast.makeText(this, R.string.setup_remote_open_failed, Toast.LENGTH_SHORT).show();
+                    }
+                });
+                LinearLayout.LayoutParams op = wrap();
+                op.setMargins(dp(this, 16), 0, dp(this, 16), dp(this, 14));
+                rcc.addView(open, op);
+            }
+        }
+        // a Codex session for the ChatGPT app (CodexRemote)
+        rcc.addView(divider(), lineParams());
+        boolean codexIn = SetupState.planSignedIn(this, "codex");
+        rcc.addView(switchRow(this, getString(R.string.setup_codex_session), getString(R.string.setup_codex_session_info),
+                Prefs.codexRemote(this), on -> {
+            if (on && !codexIn) {
+                Toast.makeText(this, getString(R.string.setup_set_up_first, "Codex"), Toast.LENGTH_LONG).show();
+                render();
+                return;
+            }
+            Prefs.setCodexRemote(this, on);
+            if (on) CodexRemote.ensure(this);
+            else CodexRemote.stop();
+            render();
+        }), full());
+        if (Prefs.codexRemote(this)) {
+            LinearLayout cs = row(this);
+            cs.setPaddingRelative(dp(this, 16), 0, dp(this, 16), dp(this, 14));
+            CodexRemote.State cr = CodexRemote.state;
+            cs.addView(dot(this, cr == CodexRemote.State.ACTIVE ? OK : cr == CodexRemote.State.ERROR ? ERR : ACCENT, 8));
+            TextView cst = monoText(this, cr == CodexRemote.State.ACTIVE ? getString(R.string.setup_codex_active)
+                    : cr == CodexRemote.State.ERROR ? CodexRemote.detail
+                    : getString(cr == CodexRemote.State.STARTING ? R.string.setup_remote_starting : R.string.setup_remote_stopped),
+                    12, cr == CodexRemote.State.ERROR ? ERR : MUTED);
+            cst.setPaddingRelative(dp(this, 8), 0, 0, 0);
+            cs.addView(cst, weight1());
+            rcc.addView(cs, full());
+            if (cr == CodexRemote.State.ACTIVE) {
+                Button pairBtn = button(this, getString(R.string.setup_codex_pair), false);
+                pairBtn.setOnClickListener(v -> codexPairSheet());
+                LinearLayout.LayoutParams pbp = wrap();
+                pbp.setMargins(dp(this, 16), 0, dp(this, 16), dp(this, 14));
+                rcc.addView(pairBtn, pbp);
+            }
+        }
+        // SSH into Buddy's Linux from Termux (SshServer)
+        rcc.addView(divider(), lineParams());
+        rcc.addView(switchRow(this, getString(R.string.setup_ssh), getString(R.string.setup_ssh_info),
+                Prefs.sshServer(this), on -> {
+            Prefs.setSshServer(this, on);
+            if (on) SshServer.ensure(this);
+            else SshServer.stop();
+            render();
+        }), full());
+        if (Prefs.sshServer(this)) {
+            LinearLayout st = row(this);
+            st.setPaddingRelative(dp(this, 16), 0, dp(this, 16), dp(this, 14));
+            SshServer.State ss = SshServer.state;
+            st.addView(dot(this, ss == SshServer.State.ACTIVE ? OK : ss == SshServer.State.ERROR ? ERR : ACCENT, 8));
+            TextView stt = monoText(this, ss == SshServer.State.ACTIVE ? getString(R.string.setup_ssh_active, SshServer.PORT)
+                    : ss == SshServer.State.ERROR ? SshServer.detail
+                    : getString(ss == SshServer.State.STARTING ? R.string.setup_remote_starting : R.string.setup_remote_stopped),
+                    12, ss == SshServer.State.ERROR ? ERR : MUTED);
+            stt.setPaddingRelative(dp(this, 8), 0, 0, 0);
+            st.addView(stt, weight1());
+            rcc.addView(st, full());
+            if (ss == SshServer.State.ACTIVE) {
+                LinearLayout how = column(this);
+                how.setPaddingRelative(dp(this, 16), 0, dp(this, 16), dp(this, 16));
+                how.addView(text(this, getString(R.string.setup_ssh_how), 13, MUTED));
+                // the one-time code is made when the command is copied, and masked here
+                how.addView(codeBlock(this, sshCommand("••••••••")), topGap(10));
+                Button sshCopy = button(this, getString(R.string.setup_copy_command), false);
+                sshCopy.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ms_content_copy, 0, 0, 0);
+                sshCopy.setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(TEXT));
+                sshCopy.setCompoundDrawablePadding(dp(this, 8));
+                sshCopy.setOnClickListener(v -> {
+                    ClipboardManager cm = getSystemService(ClipboardManager.class);
+                    cm.setPrimaryClip(ClipData.newPlainText("Buddy SSH", sshCommand(SshServer.newCode())));
+                    Toast.makeText(this, R.string.setup_command_copied, Toast.LENGTH_SHORT).show();
+                });
+                LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(this, 44));
+                sp.topMargin = dp(this, 12);
+                how.addView(sshCopy, sp);
+                rcc.addView(how, full());
+            }
+        }
+        addCard(rcc);
+
+        // chats from the Termux days: their conversations stayed in Termux, so agents can't continue them
+        final java.util.List<Sessions.Session> old = termuxChats();
+        if (!old.isEmpty()) {
+            LinearLayout oc = card();
+            LinearLayout r = listRow(this);
+            r.setGravity(Gravity.CENTER_VERTICAL);
+            r.setPaddingRelative(dp(this, 16), dp(this, 14), dp(this, 12), dp(this, 14));
+            LinearLayout t = column(this);
+            t.addView(title(this, getString(R.string.setup_old_chats_title), 15));
+            t.addView(text(this, getResources().getQuantityString(R.plurals.setup_old_chats_body, old.size(), old.size()),
+                    13, MUTED));
+            r.addView(t, weight1());
+            r.addView(icon(this, R.drawable.ms_chevron_right, MUTED, 22));
+            r.setOnClickListener(v -> confirmSheet(this,
+                    getResources().getQuantityString(R.plurals.setup_old_chats_remove, old.size(), old.size()),
+                    getString(R.string.setup_old_chats_remove_body), getString(R.string.setup_remove), true, () -> {
+                        ChatHub hub = ChatHub.get(this);
+                        for (Sessions.Session s : old) hub.delete(s);
+                        Toast.makeText(this, R.string.setup_removed, Toast.LENGTH_SHORT).show();
+                        render();
+                    }));
+            oc.addView(r, full());
+            addCard(oc);
+        }
+
+    }
+
+    /** Bubble and chat: the bubble itself, what a tap on it does, the panel's size. */
+    private void bubbleSection() {
+        LinearLayout ex = card();
+        ex.addView(switchRow(this, getString(R.string.setup_chat_bubble), getString(R.string.setup_chat_bubble_info),
+                Prefs.bubbleEnabled(this), on -> {
+            Prefs.setBubbleEnabled(this, on);
+            if (on) HiddenNotice.cancel(this);
+            BuddyService svc = BuddyService.get();
+            if (svc != null) svc.applyBubbleSetting();
+        }), full());
+        ex.addView(divider(), lineParams());
+        // not over Buddy's own screens (issue #73); this screen is one of them, so the change shows at once
+        ex.addView(switchRow(this, getString(R.string.setup_bubble_hide_in_app), getString(R.string.setup_bubble_hide_in_app_info),
+                Prefs.bubbleHideInApp(this), on -> {
+            Prefs.setBubbleHideInApp(this, on);
+            BuddyService svc = BuddyService.get();
+            if (svc != null) svc.applyBubbleSetting();
+        }), full());
+        ex.addView(divider(), lineParams());
+        // what a tap on the bubble does, and how big the chat panel is (issue #3)
+        LinearLayout tap = column(this);
+        tap.setPaddingRelative(dp(this, 16), dp(this, 14), dp(this, 16), dp(this, 14));
+        tap.addView(title(this, getString(R.string.setup_tap_action), 15));
+        String action = Prefs.tapAction(this);
+        tap.addView(segmented(this, new String[][]{{"panel", getString(R.string.setup_tap_panel)},
+                {"talk", getString(R.string.setup_tap_talk)}, {"app", getString(R.string.setup_tap_app)}}, action, false, v -> {
+            Prefs.setTapAction(this, v);
+            render();
+        }), topGap(10));
+        tap.addView(text(this, getString("talk".equals(action) ? R.string.setup_tap_to_talk_info : "app".equals(action)
+                ? R.string.setup_tap_app_info : R.string.setup_tap_panel_info), 13, MUTED), topGap(8));
+        tap.addView(title(this, getString(R.string.setup_panel_size), 15), topGap(18));
+        tap.addView(segmented(this, new String[][]{{"full", getString(R.string.setup_panel_full)},
+                {"compact", getString(R.string.setup_panel_compact)}}, Prefs.panelSize(this), false, v -> {
+            Prefs.setPanelSize(this, v);
+            render();
+        }), topGap(10));
+        tap.addView(text(this, getString(R.string.setup_panel_size_info), 13, MUTED), topGap(8));
+        ex.addView(tap, full());
+        addCard(ex);
+    }
+
     /** Reading replies aloud, and what goes with it. */
     private void readAloudSection() {
         LinearLayout ex = card();
