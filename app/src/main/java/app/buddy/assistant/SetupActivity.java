@@ -554,6 +554,7 @@ public class SetupActivity extends Screen implements Account.Listener, RemoteSes
         if (service != null) {
             service.stopAll();
         } else {
+            ChatHub.get(this).stopAll();
             Background.stopHelper(this);
             MicServer.stop();
             OnPhone.stopLater();
