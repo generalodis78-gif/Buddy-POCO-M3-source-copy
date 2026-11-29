@@ -40,7 +40,7 @@ final class BuddyNetworkDiagnostics {
 
         boolean mcp = service != null && service.mcpLocalListening();
         out.add(check(c, R.string.control_port_mcp, 8765, mcp, service != null,
-                service == null ? "" : service.mcpLocalError(), InetAddress.getLoopbackAddress()));
+                service == null ? "" : service.mcpLocalError(), loopback()));
 
         InetAddress tailnet = Tailnet.address(c);
         if (tailnet == null) {
@@ -53,20 +53,20 @@ final class BuddyNetworkDiagnostics {
         }
 
         out.add(check(c, R.string.control_port_microphone, 8766, MicServer.listening(), false,
-                MicServer.diagnostic(), InetAddress.getLoopbackAddress()));
+                MicServer.diagnostic(), loopback()));
 
         boolean backgroundPaired = Prefs.backgroundPaired(c);
         boolean backgroundAlive = backgroundPaired && mcp && Background.alive(c);
         out.add(check(c, R.string.control_port_background, 8771, backgroundAlive, backgroundPaired,
-                "", InetAddress.getLoopbackAddress()));
+                "", loopback()));
 
         out.add(check(c, R.string.control_port_model, 8772, OnPhone.listening(), false,
-                "", InetAddress.getLoopbackAddress()));
+                "", loopback()));
 
         out.add(check(c, R.string.control_port_adb, 5138, false, false,
-                "", InetAddress.getLoopbackAddress()));
+                "", loopback()));
         out.add(check(c, R.string.control_port_legacy_ssh, 8767, false, false,
-                "", InetAddress.getLoopbackAddress()));
+                "", loopback()));
         return out;
     }
 
