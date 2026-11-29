@@ -3100,7 +3100,7 @@
 
     <string name="settings_control">Buddy Control Center</string>
     <string name="settings_control_sub">Automatic setup, services, bridges and port diagnostics</string>
-    <string name="control_intro">Manage Buddy's built-in Linux, MCP and ChatGPT connection without external terminals.</string>
+    <string name="control_intro">Manage the built-in Linux environment, MCP and ChatGPT connection inside Buddy without external terminals.</string>
     <string name="control_auto_setup">Automatic setup</string>
     <string name="control_start_all">Start all</string>
     <string name="control_stop_all">Stop all</string>
@@ -3125,12 +3125,12 @@
     <string name="control_tailnet_unavailable">Tailscale address not available</string>
     <string name="control_port_foreign">Occupied by a listener not owned by Buddy; it will not be terminated.</string>
     <string name="control_port_value">%1$d · %2$s</string>
-    <string name="control_auto_need_accessibility">Enable Buddy's Accessibility service first.</string>
+    <string name="control_auto_need_accessibility">Enable the Buddy Accessibility service first.</string>
     <string name="control_open_accessibility">Open Accessibility settings</string>
-    <string name="control_linux_installing">Installing Buddy's Linux environment…</string>
+    <string name="control_linux_installing">Installing the built-in Linux environment…</string>
     <string name="control_linux_installed">Linux environment installed.</string>
     <string name="control_linux_failed">Linux installation failed: %1$s</string>
-    <string name="control_service_missing">Buddy's Accessibility service is not connected.</string>
+    <string name="control_service_missing">Buddy Accessibility service is not connected.</string>
     <string name="control_stopped_done">Buddy services stopped. Managed listeners and remote run tokens were closed.</string>
     <string name="control_started">Buddy runtime started.</string>
     <string name="control_no_token">MCP token is missing.</string>
