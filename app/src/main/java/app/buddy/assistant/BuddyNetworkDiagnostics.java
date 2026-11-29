@@ -29,6 +29,11 @@ final class BuddyNetworkDiagnostics {
 
     private BuddyNetworkDiagnostics() { }
 
+    private static InetAddress loopback() {
+        try { return InetAddress.getByName("127.0.0.1"); }
+        catch (IOException ignored) { return InetAddress.getLoopbackAddress(); }
+    }
+
     static List<PortStatus> inspect(Context c) {
         List<PortStatus> out = new ArrayList<>();
         BuddyService service = BuddyService.get();
@@ -51,7 +56,7 @@ final class BuddyNetworkDiagnostics {
                 MicServer.diagnostic(), InetAddress.getLoopbackAddress()));
 
         boolean backgroundPaired = Prefs.backgroundPaired(c);
-        boolean backgroundAlive = backgroundPaired && Background.alive(c);
+        boolean backgroundAlive = backgroundPaired && mcp && Background.alive(c);
         out.add(check(c, R.string.control_port_background, 8771, backgroundAlive, backgroundPaired,
                 "", InetAddress.getLoopbackAddress()));
 
