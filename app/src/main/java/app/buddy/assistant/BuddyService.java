@@ -85,6 +85,11 @@ public class BuddyService extends AccessibilityService implements McpServer.Hand
         }
     };
 
+    // Keep delayed service starts cancellable: a queued lambda must never revive a subsystem after Stop.
+    private final Runnable startRemoteSession = () -> RemoteSession.ensure(this);
+    private final Runnable startSshServer = () -> SshServer.ensure(this);
+    private final Runnable startCodexRemote = () -> CodexRemote.ensure(this);
+
     @Override
     protected void onServiceConnected() {
         super.onServiceConnected();
@@ -136,9 +141,9 @@ public class BuddyService extends AccessibilityService implements McpServer.Hand
         else registerReceiver(cardReceiver, cards);
         bubble.setLocked(getSystemService(KeyguardManager.class).isKeyguardLocked());
         if (!Prefs.onboarded(this)) main.postDelayed(this::showGuide, 600);
-        main.postDelayed(() -> RemoteSession.ensure(this), 4000);
-        main.postDelayed(() -> SshServer.ensure(this), 4000);
-        main.postDelayed(() -> CodexRemote.ensure(this), 4000);
+        main.postDelayed(startRemoteSession, 4000);
+        main.postDelayed(startSshServer, 4000);
+        main.postDelayed(startCodexRemote, 4000);
         main.postDelayed(updateCheck, 20_000);
         Schedules.serviceStarted(this); // scheduled tasks' alarms, again after an update or a restart
         Events.start(this); // and the events that start them (charger, Wi-Fi, Bluetooth, the day's first unlock)
@@ -476,6 +481,11 @@ public class BuddyService extends AccessibilityService implements McpServer.Hand
             getSystemService(android.hardware.display.DisplayManager.class).unregisterDisplayListener(screenListener);
         } catch (Exception ignored) {
         }
+        // Cancel delayed starts before stopping processes; otherwise a queued callback could restart them
+        // after the service has already entered its shutdown path.
+        main.removeCallbacks(startRemoteSession);
+        main.removeCallbacks(startSshServer);
+        main.removeCallbacks(startCodexRemote);
         RemoteSession.stop();
         SshServer.stop();
         CodexRemote.stop();
