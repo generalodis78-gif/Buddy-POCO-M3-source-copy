@@ -19,6 +19,8 @@ import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -143,6 +145,8 @@ final class McpServer {
     }
 
     private final ExecutorService pool = Executors.newCachedThreadPool();
+    /** Every accepted client, including authenticated long-running requests, so Stop closes them all. */
+    private final Set<Socket> clients = ConcurrentHashMap.newKeySet();
     private volatile ServerSocket socket;
     private volatile boolean running;
 
@@ -168,6 +172,14 @@ final class McpServer {
             if (tailnetSocket != null) tailnetSocket.close();
         } catch (IOException ignored) {
         }
+        // Closing listeners alone does not interrupt requests already accepted by worker threads.
+        for (Socket client : clients) {
+            try {
+                client.close();
+            } catch (IOException ignored) {
+            }
+        }
+        clients.clear();
         pool.shutdownNow();
     }
 
@@ -180,7 +192,13 @@ final class McpServer {
                 socket = ss;
                 while (running) {
                     final Socket s = ss.accept();
-                    pool.execute(() -> handle(s));
+                    clients.add(s);
+                    try {
+                        pool.execute(() -> handle(s));
+                    } catch (java.util.concurrent.RejectedExecutionException stopped) {
+                        clients.remove(s);
+                        try { s.close(); } catch (IOException ignored) { }
+                    }
                 }
             } catch (IOException e) {
                 if (!running) return;
@@ -217,7 +235,13 @@ final class McpServer {
                 while (running && at.equals(Tailnet.address(BuddyApp.context()))) {
                     try {
                         final Socket s = ss.accept();
-                        pool.execute(() -> handle(s, true));
+                        clients.add(s);
+                        try {
+                            pool.execute(() -> handle(s, true));
+                        } catch (java.util.concurrent.RejectedExecutionException stopped) {
+                            clients.remove(s);
+                            try { s.close(); } catch (IOException ignored) { }
+                        }
                     } catch (java.net.SocketTimeoutException again) {
                         // look at the address and the switch again
                     }
@@ -431,6 +455,7 @@ final class McpServer {
         } catch (Exception e) {
             Log.w(TAG, "request failed", e);
         } finally {
+            clients.remove(s);
             known(s);
             CALLER_GONE.remove();
             CALLER_CHAT.remove();
