@@ -73,6 +73,19 @@ jobs:
               assert "generation++" in source and "removeCallbacks(restart)" in source and "ticket != generation" in source, (
                   f"{name} can restart after Stop All"
               )
+          control = (root / "SetupActivity.java").read_text(encoding="utf-8")
+          diagnostics = (root / "BuddyNetworkDiagnostics.java").read_text(encoding="utf-8")
+          service = (root / "BuddyService.java").read_text(encoding="utf-8")
+          assert 'case "control"' in control and "BuddyNetworkDiagnostics.inspect(this)" in control, (
+              "Buddy Control Center must display the live network diagnostics"
+          )
+          assert "service.startAll()" in control and "service.stopAll()" in control, (
+              "Control Center buttons must call the real service lifecycle"
+          )
+          assert "ChatHub.get(this).stopAll()" in service, "Stop All must stop active chat sessions"
+          assert "ProcessBuilder" not in diagnostics and "destroyForcibly" not in diagnostics, (
+              "Diagnostics must never terminate an unrelated process to free a port"
+          )
           mcp = (root / "McpServer.java").read_text(encoding="utf-8")
           assert mcp.count(".bind(new InetSocketAddress") == 2, (
               "MCP must have exactly its loopback and Tailscale listeners"
