@@ -76,6 +76,22 @@ public class BuddyService extends AccessibilityService implements McpServer.Hand
         return instance;
     }
 
+    boolean mcpLocalListening() {
+        return runtime != null && runtime.mcpLocalListening();
+    }
+
+    boolean mcpTailnetListening() {
+        return runtime != null && runtime.mcpTailnetListening();
+    }
+
+    String mcpLocalError() {
+        return runtime == null ? "" : runtime.mcpLocalError();
+    }
+
+    String mcpTailnetError() {
+        return runtime == null ? "" : runtime.mcpTailnetError();
+    }
+
     /** Update notices: Updates.maybeCheck asks GitHub at most once a day. */
     private final Runnable updateCheck = new Runnable() {
         @Override
