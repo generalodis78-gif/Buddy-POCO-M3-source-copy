@@ -29,6 +29,7 @@ import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
@@ -165,9 +166,40 @@ public final class Shell {
                 main.postDelayed(this, 5_000);
             }
         }, 5_000);
+        // The helper runs as Android's shell user, outside Buddy's UID. Tie its lifetime to Buddy's
+        // MCP listener so it exits after Buddy is stopped or uninstalled instead of becoming an orphan.
+        main.postDelayed(new Runnable() {
+            private int misses;
+            @Override
+            public void run() {
+                if (buddyMcpAlive()) {
+                    misses = 0;
+                } else if (++misses >= 2) {
+                    System.err.println("BUDDY_SHELL owner unavailable; releasing displays and exiting");
+                    synchronized (screens) {
+                        for (String key : new ArrayList<>(screens.keySet())) close(key);
+                    }
+                    try { server.close(); } catch (Exception ignored) { }
+                    ht.quitSafely();
+                    System.exit(0);
+                    return;
+                }
+                main.postDelayed(this, 5_000);
+            }
+        }, 5_000);
         System.out.println("BUDDY_SHELL " + VERSION + " " + android.os.Process.myPid());
         System.out.flush();
         Looper.loop();
+    }
+
+    /** A TCP heartbeat to Buddy's own MCP endpoint; no request data or credentials are sent. */
+    private static boolean buddyMcpAlive() {
+        try (Socket probe = new Socket()) {
+            probe.connect(new InetSocketAddress("127.0.0.1", 8765), 1000);
+            return true;
+        } catch (Exception ignored) {
+            return false;
+        }
     }
 
     /** A DisplayManager that acts as the shell user: there is no app here, so its context is the system's, renamed. */
@@ -348,11 +380,6 @@ public final class Shell {
                 for (KeyEvent e : events) inject(e, s.id);
                 return "";
             }
-            case "stay": // USB debugging on: with it, Android keeps its debugging service (this helper's parent) running
-                // when Wireless debugging goes off, which it does whenever Wi-Fi drops. Without it the helper is
-                // stopped right then (seen on a OnePlus 12: no more background mode until the next Start now).
-                return String.valueOf(new ProcessBuilder("settings", "put", "global", "adb_enabled", "1")
-                        .redirectErrorStream(true).start().waitFor());
             case "quit":
                 synchronized (screens) {
                     for (String k : new ArrayList<>(screens.keySet())) close(k);
