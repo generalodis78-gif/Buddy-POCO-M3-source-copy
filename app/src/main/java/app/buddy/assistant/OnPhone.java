@@ -350,6 +350,11 @@ final class OnPhone {
 
     private static final ThreadLocal<Boolean> BEGUN = new ThreadLocal<>();
 
+    static boolean listening() {
+        Process p = proc;
+        return p != null && p.isAlive() && !running.isEmpty();
+    }
+
     /** A request the engine answers starts (see ensure); endIfBegun() when its answer is through (see Relay). */
     private static void begin() {
         inFlight.incrementAndGet();
