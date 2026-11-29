@@ -662,7 +662,7 @@ public class BuddyService extends AccessibilityService implements McpServer.Hand
     }
 
     void watchForLoginCode() {
-        codeWatchUntil = System.currentTimeMillis() + 10 * 60_000L; // the old Termux watcher also gave up eventually
+        codeWatchUntil = System.currentTimeMillis() + 10 * 60_000L; // the legacy setup watcher also gave up eventually
         main.removeCallbacks(codeWatch);
         main.postDelayed(codeWatch, 1500);
     }
