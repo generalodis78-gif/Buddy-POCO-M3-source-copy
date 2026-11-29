@@ -365,6 +365,7 @@ final class OnPhone {
     }
 
     static void stop() {
+        main.removeCallbacks(idleStop);
         synchronized (ENGINE_LOCK) {
             if (proc != null) {
                 proc.destroy();
