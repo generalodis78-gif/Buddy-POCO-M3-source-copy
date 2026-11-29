@@ -16,14 +16,12 @@ final class BuddyRuntime {
     private boolean stopped;
 
     private final Runnable startRemoteSession;
-    private final Runnable startSshServer;
     private final Runnable startCodexRemote;
 
     BuddyRuntime(BuddyService service, Handler main) {
         this.service = service;
         this.main = main;
         this.startRemoteSession = () -> RemoteSession.ensure(this.service);
-        this.startSshServer = () -> SshServer.ensure(this.service);
         this.startCodexRemote = () -> CodexRemote.ensure(this.service);
     }
 
@@ -36,7 +34,6 @@ final class BuddyRuntime {
         mcp.start();
 
         main.postDelayed(startRemoteSession, 4000);
-        main.postDelayed(startSshServer, 4000);
         main.postDelayed(startCodexRemote, 4000);
     }
 
@@ -46,11 +43,9 @@ final class BuddyRuntime {
         stopped = true;
 
         main.removeCallbacks(startRemoteSession);
-        main.removeCallbacks(startSshServer);
         main.removeCallbacks(startCodexRemote);
 
         RemoteSession.stop();
-        SshServer.stop();
         CodexRemote.stop();
 
         if (mcp != null) {
