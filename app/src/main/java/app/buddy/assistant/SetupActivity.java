@@ -225,6 +225,9 @@ public class SetupActivity extends Screen implements Account.Listener, RemoteSes
                 phoneToolsSection();
                 remoteSection();
                 break;
+            case "control":
+                controlSection();
+                break;
             case "appearance":
                 appearanceSection();
                 break;
@@ -244,6 +247,7 @@ public class SetupActivity extends Screen implements Account.Listener, RemoteSes
                 {"safety", R.drawable.ms_shield_person, R.string.settings_safety, R.string.settings_safety_sub},
                 {"background", R.drawable.ms_layers, R.string.settings_background, R.string.settings_background_sub},
                 {"tools", R.drawable.ms_terminal, R.string.settings_tools, R.string.settings_tools_sub},
+                {"control", R.drawable.ms_terminal, R.string.settings_control, R.string.settings_control_sub},
                 {"appearance", R.drawable.ms_image, R.string.setup_appearance, R.string.settings_appearance_sub},
                 {"about", R.drawable.ms_backup, R.string.settings_about, R.string.settings_about_sub},
         };
@@ -408,6 +412,185 @@ public class SetupActivity extends Screen implements Account.Listener, RemoteSes
     }
 
     /** Appearance: light or dark, the accent, the surface, Buddy's look. */
+    private void controlSection() {
+        TextView intro = text(this, getString(R.string.control_intro), 14, TEXT2);
+        intro.setPaddingRelative(dp(this, 20), dp(this, 4), dp(this, 20), dp(this, 12));
+        list.addView(intro, full());
+
+        LinearLayout actions = card();
+        addControlButton(actions, R.string.control_auto_setup, true, this::autoSetup);
+        addControlButton(actions, R.string.control_start_all, false, this::startAll);
+        addControlButton(actions, R.string.control_stop_all, false, this::stopAll);
+        addControlButton(actions, R.string.control_check, false, () -> {
+            render();
+            Toast.makeText(this, R.string.control_check, Toast.LENGTH_SHORT).show();
+        });
+        addControlButton(actions, R.string.control_diagnostics, false, this::showControlDiagnostics);
+        addCard(actions);
+
+        BuddyService service = BuddyService.get();
+        LinearLayout status = card();
+        addControlStatus(status, getString(R.string.control_service),
+                service == null ? getString(R.string.control_state_stopped) : getString(R.string.control_state_active),
+                service != null);
+        addControlStatus(status, getString(R.string.control_linux),
+                Linux.installed(this) ? getString(R.string.control_state_active) : getString(R.string.control_state_stopped),
+                Linux.installed(this));
+        boolean chatgpt = SetupState.planSignedIn(this, "codex");
+        addControlStatus(status, getString(R.string.control_chatgpt),
+                chatgpt ? getString(R.string.control_state_active) : getString(R.string.control_state_off), chatgpt);
+        boolean token = Prefs.token(this) != null && !Prefs.token(this).trim().isEmpty();
+        addControlStatus(status, getString(R.string.control_mcp_auth),
+                token ? getString(R.string.control_state_active) : getString(R.string.control_state_error), token);
+        addCard(status);
+
+        LinearLayout ports = card();
+        for (BuddyNetworkDiagnostics.PortStatus p : BuddyNetworkDiagnostics.inspect(this)) {
+            if (ports.getChildCount() > 0) ports.addView(divider(), lineParams());
+            String state = controlStateText(p.state);
+            String value = getString(R.string.control_port_value, p.port, state);
+            if (!p.detail.isEmpty()) value += " · " + p.detail;
+            addControlStatus(ports, getString(p.label), value,
+                    p.state == BuddyNetworkDiagnostics.State.ACTIVE);
+        }
+        addCard(ports);
+    }
+
+    private void addControlButton(LinearLayout parent, int label, boolean primary, Runnable action) {
+        Button b = button(this, getString(label), primary);
+        b.setOnClickListener(v -> action.run());
+        LinearLayout.LayoutParams lp = full();
+        lp.setMargins(dp(this, 12), dp(this, 5), dp(this, 12), dp(this, 5));
+        parent.addView(b, lp);
+    }
+
+    private void addControlStatus(LinearLayout parent, String label, String value, boolean active) {
+        LinearLayout r = row(this);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setPaddingRelative(dp(this, 16), dp(this, 11), dp(this, 16), dp(this, 11));
+        TextView left = text(this, label, 14, TEXT);
+        r.addView(left, weight1());
+        TextView right = text(this, value, 12, active ? ACCENT : TEXT2);
+        right.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        right.setMaxWidth(dp(this, 220));
+        r.addView(right);
+        parent.addView(r, full());
+    }
+
+    private String controlStateText(BuddyNetworkDiagnostics.State state) {
+        switch (state) {
+            case ACTIVE: return getString(R.string.control_state_active);
+            case CONFLICT: return getString(R.string.control_state_conflict);
+            case ERROR: return getString(R.string.control_state_error);
+            case STOPPED: return getString(R.string.control_state_stopped);
+            default: return getString(R.string.control_state_off);
+        }
+    }
+
+    private void openAccessibilityForControl() {
+        Toast.makeText(this, R.string.control_service_missing, Toast.LENGTH_LONG).show();
+        try {
+            startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+        } catch (Exception e) {
+            Toast.makeText(this, R.string.control_auto_need_accessibility, Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void autoSetup() {
+        if (!SetupState.accessibilityEnabled(this)) {
+            new android.app.AlertDialog.Builder(this)
+                    .setMessage(R.string.control_auto_need_accessibility)
+                    .setPositiveButton(R.string.control_open_accessibility, (d, w) -> openAccessibilityForControl())
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .show();
+            return;
+        }
+        BuddyService service = BuddyService.get();
+        if (service == null) {
+            openAccessibilityForControl();
+            return;
+        }
+        if (Linux.installed(this)) {
+            service.startAll();
+            renderControlSoon();
+            return;
+        }
+        Toast.makeText(this, R.string.control_linux_installing, Toast.LENGTH_LONG).show();
+        final Context app = getApplicationContext();
+        new Thread(() -> {
+            try {
+                Linux.install(app);
+                runOnUiThread(() -> {
+                    BuddyService current = BuddyService.get();
+                    if (current != null) current.startAll();
+                    Toast.makeText(this, R.string.control_linux_installed, Toast.LENGTH_LONG).show();
+                    renderControlSoon();
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> Toast.makeText(this,
+                        getString(R.string.control_linux_failed, String.valueOf(e.getMessage())),
+                        Toast.LENGTH_LONG).show());
+            }
+        }, "buddy-auto-setup").start();
+    }
+
+    private void startAll() {
+        BuddyService service = BuddyService.get();
+        if (service == null) {
+            openAccessibilityForControl();
+            return;
+        }
+        service.startAll();
+        renderControlSoon();
+        Toast.makeText(this, R.string.control_started, Toast.LENGTH_SHORT).show();
+    }
+
+    private void stopAll() {
+        Prefs.setRemoteSession(this, false);
+        Prefs.setCodexRemote(this, false);
+        Background.setRestart(this, false);
+        BuddyService service = BuddyService.get();
+        if (service != null) {
+            service.stopAll();
+        } else {
+            Background.stopHelper(this);
+            MicServer.stop();
+            OnPhone.stopLater();
+            RemoteSession.stop();
+            CodexRemote.stop();
+            McpServer.revokeAllRuns();
+        }
+        renderControlSoon();
+        Toast.makeText(this, R.string.control_stopped_done, Toast.LENGTH_LONG).show();
+    }
+
+    private void renderControlSoon() {
+        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
+            if ("control".equals(page) && !isFinishing() && !isDestroyed()) render();
+        }, 1200);
+    }
+
+    private void showControlDiagnostics() {
+        StringBuilder report = new StringBuilder();
+        BuddyService service = BuddyService.get();
+        report.append(getString(R.string.control_service)).append(": ")
+                .append(service == null ? getString(R.string.control_state_stopped) : getString(R.string.control_state_active))
+                .append("\n");
+        report.append(getString(R.string.control_linux)).append(": ")
+                .append(Linux.installed(this) ? getString(R.string.control_state_active) : getString(R.string.control_state_stopped))
+                .append("\n");
+        for (BuddyNetworkDiagnostics.PortStatus p : BuddyNetworkDiagnostics.inspect(this)) {
+            report.append("\n").append(getString(p.label)).append(" : ").append(p.port)
+                    .append(" — ").append(controlStateText(p.state));
+            if (!p.detail.isEmpty()) report.append("\n").append(p.detail);
+        }
+        new android.app.AlertDialog.Builder(this)
+                .setTitle(R.string.control_report_title)
+                .setMessage(report.toString())
+                .setPositiveButton(android.R.string.ok, null)
+                .show();
+    }
+
     private void appearanceSection() {
         LinearLayout ap = card();
         ap.setPaddingRelative(dp(this, 16), dp(this, 14), dp(this, 16), dp(this, 16));
