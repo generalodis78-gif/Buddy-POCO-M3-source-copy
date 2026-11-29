@@ -553,7 +553,6 @@ final class Background {
                 launch(c, Collections.singletonList(known));
                 for (int i = 0; i < 12; i++) {
                     if (alive(c)) {
-                        stay(c);
                         return null;
                     }
                     sleep(300);
@@ -588,7 +587,6 @@ final class Background {
                 out = launch(c, ports);
                 for (int i = 0; i < 20; i++) {
                     if (alive(c)) {
-                        stay(c);
                         return null;
                     }
                     sleep(300);
@@ -630,14 +628,6 @@ final class Background {
             return at < 0 ? null : "this phone doesn't let the helper make a screen of its own (" + p.substring(at + 12) + ")";
         } catch (IOException e) {
             return null;
-        }
-    }
-
-    /** The helper switches USB debugging on, so it outlives Wireless debugging going off (see Shell's "stay"). */
-    private static void stay(Context c) {
-        try {
-            call(c, "stay");
-        } catch (IOException ignored) {
         }
     }
 
@@ -1134,22 +1124,29 @@ final class Background {
         if (step == Step.WAITING) set(Step.IDLE, "");
     }
 
-    /** Forget the pairing and stop the helper (its displays go with it). */
-    static void remove(final Context c) {
-        Prefs.setBackgroundPaired(c, false);
+    /** Stop the shell-user helper without discarding its pairing; it also exits on its MCP heartbeat timeout. */
+    static void stopHelper(final Context c) {
         displays.clear();
         set(Step.IDLE, "");
         new Thread(() -> {
-            HiddenMute.restoreAllNow(c); // while the helper still runs: what Buddy silenced is heard again
+            HiddenMute.restoreAllNow(c);
             try {
                 call(c, "quit");
             } catch (IOException ignored) {
             }
+        }, "buddy-shell-stop").start();
+    }
+
+    /** Forget the pairing and stop the helper (its displays go with it). */
+    static void remove(final Context c) {
+        Prefs.setBackgroundPaired(c, false);
+        stopHelper(c);
+        new Thread(() -> {
             try {
                 Linux.exec(c, "rm -f /root/.android/adbkey /root/.android/adbkey.pub", 30);
             } catch (Exception ignored) {
             }
-        }).start();
+        }, "buddy-shell-remove").start();
     }
 
     // ------------------------------------------------------------------ Settings, walked by Buddy itself
