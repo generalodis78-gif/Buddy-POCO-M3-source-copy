@@ -215,8 +215,8 @@ jobs:
           apksigcopier compare --unsigned "$FDROID_APK" "$unsigned"
           echo "The F-Droid APK is reproducible"
 
-  # Install and exercise the arm64 APK on an Android 10 emulator. This checks the real
-  # accessibility-service lifecycle and verifies that Buddy owns only its intended listeners.
+  # Exercise Buddy's Java/UI/MCP lifecycle on an Android 10 x86_64 emulator.
+  # The release APK is ARM64; its native proot libraries are excluded from this smoke-test copy.
   emulator-smoke:
     needs: apk
     runs-on: ubuntu-latest
