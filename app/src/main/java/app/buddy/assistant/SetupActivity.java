@@ -1325,7 +1325,7 @@ public class SetupActivity extends Screen implements Account.Listener, RemoteSes
 
     }
 
-    /** Remote Control, the Codex session for the ChatGPT app, SSH; chats left from the Termux days. */
+    /** Remote Control and the Codex session for the ChatGPT app. */
     private void remoteSection() {
         list.addView(sectionLabel(this, getString(R.string.setup_remote_control)));
         LinearLayout rcc = card();
@@ -1405,74 +1405,7 @@ public class SetupActivity extends Screen implements Account.Listener, RemoteSes
                 rcc.addView(pairBtn, pbp);
             }
         }
-        // SSH into Buddy's Linux from Termux (SshServer)
-        rcc.addView(divider(), lineParams());
-        rcc.addView(switchRow(this, getString(R.string.setup_ssh), getString(R.string.setup_ssh_info),
-                Prefs.sshServer(this), on -> {
-            Prefs.setSshServer(this, on);
-            if (on) SshServer.ensure(this);
-            else SshServer.stop();
-            render();
-        }), full());
-        if (Prefs.sshServer(this)) {
-            LinearLayout st = row(this);
-            st.setPaddingRelative(dp(this, 16), 0, dp(this, 16), dp(this, 14));
-            SshServer.State ss = SshServer.state;
-            st.addView(dot(this, ss == SshServer.State.ACTIVE ? OK : ss == SshServer.State.ERROR ? ERR : ACCENT, 8));
-            TextView stt = monoText(this, ss == SshServer.State.ACTIVE ? getString(R.string.setup_ssh_active, SshServer.PORT)
-                    : ss == SshServer.State.ERROR ? SshServer.detail
-                    : getString(ss == SshServer.State.STARTING ? R.string.setup_remote_starting : R.string.setup_remote_stopped),
-                    12, ss == SshServer.State.ERROR ? ERR : MUTED);
-            stt.setPaddingRelative(dp(this, 8), 0, 0, 0);
-            st.addView(stt, weight1());
-            rcc.addView(st, full());
-            if (ss == SshServer.State.ACTIVE) {
-                LinearLayout how = column(this);
-                how.setPaddingRelative(dp(this, 16), 0, dp(this, 16), dp(this, 16));
-                how.addView(text(this, getString(R.string.setup_ssh_how), 13, MUTED));
-                // the one-time code is made when the command is copied, and masked here
-                how.addView(codeBlock(this, sshCommand("••••••••")), topGap(10));
-                Button sshCopy = button(this, getString(R.string.setup_copy_command), false);
-                sshCopy.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ms_content_copy, 0, 0, 0);
-                sshCopy.setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(TEXT));
-                sshCopy.setCompoundDrawablePadding(dp(this, 8));
-                sshCopy.setOnClickListener(v -> {
-                    ClipboardManager cm = getSystemService(ClipboardManager.class);
-                    cm.setPrimaryClip(ClipData.newPlainText("Buddy SSH", sshCommand(SshServer.newCode())));
-                    Toast.makeText(this, R.string.setup_command_copied, Toast.LENGTH_SHORT).show();
-                });
-                LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(this, 44));
-                sp.topMargin = dp(this, 12);
-                how.addView(sshCopy, sp);
-                rcc.addView(how, full());
-            }
-        }
         addCard(rcc);
-
-        // chats from the Termux days: their conversations stayed in Termux, so agents can't continue them
-        final java.util.List<Sessions.Session> old = termuxChats();
-        if (!old.isEmpty()) {
-            LinearLayout oc = card();
-            LinearLayout r = listRow(this);
-            r.setGravity(Gravity.CENTER_VERTICAL);
-            r.setPaddingRelative(dp(this, 16), dp(this, 14), dp(this, 12), dp(this, 14));
-            LinearLayout t = column(this);
-            t.addView(title(this, getString(R.string.setup_old_chats_title), 15));
-            t.addView(text(this, getResources().getQuantityString(R.plurals.setup_old_chats_body, old.size(), old.size()),
-                    13, MUTED));
-            r.addView(t, weight1());
-            r.addView(icon(this, R.drawable.ms_chevron_right, MUTED, 22));
-            r.setOnClickListener(v -> confirmSheet(this,
-                    getResources().getQuantityString(R.plurals.setup_old_chats_remove, old.size(), old.size()),
-                    getString(R.string.setup_old_chats_remove_body), getString(R.string.setup_remove), true, () -> {
-                        ChatHub hub = ChatHub.get(this);
-                        for (Sessions.Session s : old) hub.delete(s);
-                        Toast.makeText(this, R.string.setup_removed, Toast.LENGTH_SHORT).show();
-                        render();
-                    }));
-            oc.addView(r, full());
-            addCard(oc);
-        }
 
     }
 
