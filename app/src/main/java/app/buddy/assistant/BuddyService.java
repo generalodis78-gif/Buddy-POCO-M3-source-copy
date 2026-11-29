@@ -59,7 +59,7 @@ public class BuddyService extends AccessibilityService implements McpServer.Hand
     Tools tools() {
         return tools;
     }
-    private McpServer server;
+    private BuddyRuntime runtime;
     private AutoPause autoPause;
     private final KeepAwake keepAwake = new KeepAwake(this);
     private final WorkNotice workNotice = new WorkNotice(this);
@@ -84,11 +84,6 @@ public class BuddyService extends AccessibilityService implements McpServer.Hand
             main.postDelayed(this, 6 * 3600_000L);
         }
     };
-
-    // Keep delayed service starts cancellable: a queued lambda must never revive a subsystem after Stop.
-    private final Runnable startRemoteSession = () -> RemoteSession.ensure(this);
-    private final Runnable startSshServer = () -> SshServer.ensure(this);
-    private final Runnable startCodexRemote = () -> CodexRemote.ensure(this);
 
     @Override
     protected void onServiceConnected() {
@@ -123,8 +118,8 @@ public class BuddyService extends AccessibilityService implements McpServer.Hand
         workNotice.update(); // (clears one left by a process that was killed mid-run)
         bubble.show();
         McpServer.load(this); // the tokens of runs that outlived an earlier process of Buddy's
-        server = new McpServer(Prefs.token(this), this);
-        server.start();
+        runtime = new BuddyRuntime(this, main);
+        runtime.start();
 
         // Hide the bubble on the lock screen.
         IntentFilter f = new IntentFilter();
@@ -141,9 +136,6 @@ public class BuddyService extends AccessibilityService implements McpServer.Hand
         else registerReceiver(cardReceiver, cards);
         bubble.setLocked(getSystemService(KeyguardManager.class).isKeyguardLocked());
         if (!Prefs.onboarded(this)) main.postDelayed(this::showGuide, 600);
-        main.postDelayed(startRemoteSession, 4000);
-        main.postDelayed(startSshServer, 4000);
-        main.postDelayed(startCodexRemote, 4000);
         main.postDelayed(updateCheck, 20_000);
         Schedules.serviceStarted(this); // scheduled tasks' alarms, again after an update or a restart
         Events.start(this); // and the events that start them (charger, Wi-Fi, Bluetooth, the day's first unlock)
@@ -481,16 +473,11 @@ public class BuddyService extends AccessibilityService implements McpServer.Hand
             getSystemService(android.hardware.display.DisplayManager.class).unregisterDisplayListener(screenListener);
         } catch (Exception ignored) {
         }
-        // Cancel delayed starts before stopping processes; otherwise a queued callback could restart them
-        // after the service has already entered its shutdown path.
-        main.removeCallbacks(startRemoteSession);
-        main.removeCallbacks(startSshServer);
-        main.removeCallbacks(startCodexRemote);
-        RemoteSession.stop();
-        SshServer.stop();
-        CodexRemote.stop();
+        if (runtime != null) {
+            runtime.stop();
+            runtime = null;
+        }
         main.removeCallbacks(updateCheck);
-        if (server != null) server.stop();
         if (autoPause != null) autoPause.stop();
         keepAwake.remove();
         ChatHub.get(this).removeListener(workNotice);
