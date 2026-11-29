@@ -47,6 +47,7 @@ final class BuddyRuntime {
 
         RemoteSession.stop();
         CodexRemote.stop();
+        McpServer.revokeAllRuns();
 
         if (mcp != null) {
             mcp.stop();
