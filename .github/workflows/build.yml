@@ -54,6 +54,10 @@ jobs:
                   f"Legacy SSH bridge reference remains in {path}"
               )
               assert "termux" not in source.lower(), f"Termux integration remains in {path}"
+          for path in Path("app/src/main/res").rglob("strings.xml"):
+              assert "termux" not in path.read_text(encoding="utf-8").lower(), (
+                  f"Termux UI/resource text remains in {path}"
+              )
           background = (root / "Background.java").read_text(encoding="utf-8")
           shell = (root / "Shell.java").read_text(encoding="utf-8")
           assert "adb_enabled" not in background and '"stay"' not in shell, (
