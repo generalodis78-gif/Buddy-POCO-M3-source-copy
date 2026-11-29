@@ -49,6 +49,7 @@ jobs:
               assert "SshServer" not in source and "/ssh-key" not in source, (
                   f"Legacy SSH bridge reference remains in {path}"
               )
+              assert "termux" not in source.lower(), f"Termux integration remains in {path}"
           background = (root / "Background.java").read_text(encoding="utf-8")
           shell = (root / "Shell.java").read_text(encoding="utf-8")
           assert "adb_enabled" not in background and '"stay"' not in shell, (
