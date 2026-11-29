@@ -92,6 +92,31 @@ public class BuddyService extends AccessibilityService implements McpServer.Hand
         return runtime == null ? "" : runtime.mcpTailnetError();
     }
 
+    /** Start a fresh runtime after Stop All; a stopped runtime is intentionally never reused. */
+    void startAll() {
+        if (runtime != null) return;
+        runtime = new BuddyRuntime(this, main);
+        runtime.start();
+    }
+
+    /** Explicit user Stop All: disable automatic remote restarts before stopping every managed bridge. */
+    void stopAll() {
+        Prefs.setRemoteSession(this, false);
+        Prefs.setCodexRemote(this, false);
+        Background.setRestart(this, false);
+        if (runtime != null) {
+            runtime.stop();
+            runtime = null;
+        } else {
+            Background.stopHelper(this);
+            MicServer.stop();
+            OnPhone.stopLater();
+            RemoteSession.stop();
+            CodexRemote.stop();
+            McpServer.revokeAllRuns();
+        }
+    }
+
     /** Update notices: Updates.maybeCheck asks GitHub at most once a day. */
     private final Runnable updateCheck = new Runnable() {
         @Override
