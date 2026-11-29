@@ -293,7 +293,6 @@ final class McpServer {
         }
     }
 
-    private volatile ServerSocket tailnetSocket;
 
     private static void pause(long ms) {
         try {
