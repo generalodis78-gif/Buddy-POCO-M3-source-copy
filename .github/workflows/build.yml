@@ -174,14 +174,21 @@ jobs:
             adb shell cat /proc/net/tcp /proc/net/tcp6 > /tmp/buddy-tcp.txt
             python3 - <<'PY'
             ports = set()
+            mcp_listeners = []
             for line in open("/tmp/buddy-tcp.txt", encoding="utf-8"):
                 fields = line.split()
                 if len(fields) >= 4 and fields[3] == "0A":
-                    ports.add(int(fields[1].rsplit(":", 1)[1], 16))
-            assert 8765 in ports, f"Buddy MCP port 8765 is not listening: {sorted(ports)}"
+                    local = fields[1]
+                    port = int(local.rsplit(":", 1)[1], 16)
+                    ports.add(port)
+                    if port == 8765:
+                        mcp_listeners.append(local)
+            assert len(mcp_listeners) == 1 and mcp_listeners[0].startswith("0100007F:"), (
+                f"Expected exactly one loopback MCP listener on 8765, found: {mcp_listeners}"
+            )
             assert 8766 not in ports, "Microphone port 8766 must stay closed when Terminal is not active"
             assert 8767 not in ports, "Legacy Termux SSH port 8767 must not exist in standalone Buddy"
-            print("PASS: listener inventory is clean (8765 only; 8766 and 8767 closed)")
+            print("PASS: exactly one loopback MCP listener; microphone and legacy SSH ports are closed")
             PY
 
             adb forward --remove-all
