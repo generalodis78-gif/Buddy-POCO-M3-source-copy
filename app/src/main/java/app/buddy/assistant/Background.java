@@ -41,7 +41,7 @@ final class Background {
     static final int PORT = 8771;
     /** Where the helper's own output goes (the shell user's folder): read back when it doesn't start. */
     private static final String LOG = "/data/local/tmp/buddy-helper.log";
-    /** Buddy's adb keeps a server of its own: another app's (Termux's) on the usual port has other keys. */
+    /** Buddy's adb keeps a server of its own: another ADB client on the usual port may have different keys. */
     private static final String ADB = "export HOME=/root ANDROID_ADB_SERVER_PORT=5138; ";
     private static final String SECURE = "android.permission.WRITE_SECURE_SETTINGS";
 
@@ -73,7 +73,7 @@ final class Background {
     }
 
     /**
-     * The hidden screen of sessions outside Buddy (an agent in Termux, or on a PC over Tailscale): they have no chat,
+     * The hidden screen of sessions outside Buddy (an agent running outside Buddy, or on a PC over Tailscale): they have no chat,
      * so they share this one, when the user switched it on (Prefs.outsideBackground). It closes after OUTSIDE_IDLE_MS
      * without a call. A step for the user's own eyes brings its app to the real screen, and the session then works
      * there until it has been idle that long.
