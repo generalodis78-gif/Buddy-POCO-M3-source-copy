@@ -17,6 +17,8 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * The phone's microphone for programs in Buddy's Linux (Claude Code's /voice, Codex's dictation): raw 16-bit
@@ -47,9 +49,12 @@ final class MicServer {
     /** A recorder has received everything captured, after the capture stopped. */
     static volatile boolean drained;
     private static ServerSocket server;
+    private static Context app;
+    private static final Set<Socket> clients = ConcurrentHashMap.newKeySet();
     private static Host host;
     private static String token;
     private static volatile int active;
+    static volatile String bindError = "";
 
     private MicServer() {
     }
@@ -57,6 +62,7 @@ final class MicServer {
     /** Start accepting (Terminal visible). Writes a fresh token where the stand-in recorder reads it. */
     static synchronized void start(Context c, Host h) {
         host = h;
+        app = c.getApplicationContext();
         if (server != null) return;
         try {
             byte[] b = new byte[16];
@@ -70,8 +76,11 @@ final class MicServer {
                 o.write((token + "\n").getBytes(StandardCharsets.UTF_8));
             }
             server = new ServerSocket(PORT, 4, InetAddress.getByName("127.0.0.1"));
+            bindError = "";
         } catch (IOException e) {
             server = null;
+            bindError = e.getClass().getSimpleName() + ": " + String.valueOf(e.getMessage());
+            new File(Linux.root(c), "root/.buddy/mic-token").delete();
             return;
         }
         final ServerSocket s = server;
@@ -80,6 +89,7 @@ final class MicServer {
             while (!s.isClosed()) {
                 try {
                     Socket sock = s.accept();
+                    clients.add(sock);
                     new Thread(() -> serve(app, sock), "mic-client").start();
                 } catch (IOException e) {
                     break;
@@ -93,13 +103,32 @@ final class MicServer {
     /** Stop accepting and end any recording (Terminal left the screen). */
     static synchronized void stop() {
         host = null;
-        if (server != null) {
+        ServerSocket listener = server;
+        server = null;
+        if (listener != null) {
             try {
-                server.close();
+                listener.close();
             } catch (IOException ignored) {
             }
-            server = null;
         }
+        for (Socket client : clients) {
+            try {
+                client.close();
+            } catch (IOException ignored) {
+            }
+        }
+        clients.clear();
+        endCapture();
+        Context c = app;
+        app = null;
+        token = null;
+        bindError = "";
+        if (c != null) new File(Linux.root(c), "root/.buddy/mic-token").delete();
+    }
+
+    static boolean listening() {
+        ServerSocket s = server;
+        return s != null && s.isBound() && !s.isClosed();
     }
 
     /** Start recording now (the user tapped the mic). False if the microphone isn't available. */
@@ -258,6 +287,7 @@ final class MicServer {
             }
         } catch (Exception ignored) {
         } finally {
+            clients.remove(sock);
             if (rec != null) {
                 try {
                     rec.stop();
