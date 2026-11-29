@@ -57,7 +57,7 @@ import java.util.Map;
  */
 public final class Shell {
     /** Raised when the protocol changes: Buddy restarts a helper that answers another number. */
-    static final int VERSION = 13;
+    static final int VERSION = 14;
     /** A chat's display goes when nothing was asked of it for this long (Buddy keeps the ones in use alive). */
     private static final long IDLE_MS = 10 * 60_000;
 
@@ -118,6 +118,9 @@ public final class Shell {
     public static void main(String[] a) throws Exception {
         final int port = Integer.parseInt(a[0]);
         final String token = a[1];
+        final String mcpToken = a.length > 2 ? a[2] : "";
+        if (mcpToken.isEmpty() || !buddyMcpAlive(mcpToken))
+            throw new IllegalStateException("Buddy MCP listener unavailable or token rejected");
         Looper.prepareMainLooper();
         try {
             dm = displayManager();
@@ -172,7 +175,7 @@ public final class Shell {
             private int misses;
             @Override
             public void run() {
-                if (buddyMcpAlive()) {
+                if (buddyMcpAlive(mcpToken)) {
                     misses = 0;
                 } else if (++misses >= 2) {
                     System.err.println("BUDDY_SHELL owner unavailable; releasing displays and exiting");
@@ -192,11 +195,16 @@ public final class Shell {
         Looper.loop();
     }
 
-    /** A TCP heartbeat to Buddy's own MCP endpoint; no request data or credentials are sent. */
-    private static boolean buddyMcpAlive() {
+    /** Authenticate a loopback HTTP probe so an unrelated process on port 8765 cannot keep this helper alive. */
+    private static boolean buddyMcpAlive(String token) {
         try (Socket probe = new Socket()) {
             probe.connect(new InetSocketAddress("127.0.0.1", 8765), 1000);
-            return true;
+            probe.setSoTimeout(1000);
+            String request = "GET /mcp HTTP/1.1\\r\\nHost: 127.0.0.1\\r\\nAuthorization: Bearer "
+                    + token + "\\r\\nConnection: close\\r\\n\\r\\n";
+            probe.getOutputStream().write(request.getBytes(StandardCharsets.UTF_8));
+            String status = new BufferedReader(new InputStreamReader(probe.getInputStream(), StandardCharsets.UTF_8)).readLine();
+            return status != null && status.startsWith("HTTP/1.1 ") && !status.contains(" 401 ");
         } catch (Exception ignored) {
             return false;
         }
