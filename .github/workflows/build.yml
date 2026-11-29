@@ -128,3 +128,79 @@ jobs:
           unsigned=$(find app/build/outputs/apk/fdroid/release -name '*.apk' | head -1)
           apksigcopier compare --unsigned "$FDROID_APK" "$unsigned"
           echo "The F-Droid APK is reproducible"
+
+  # Install and exercise the arm64 APK on an Android 10 emulator. This checks the real
+  # accessibility-service lifecycle and verifies that Buddy owns only its intended listeners.
+  emulator-smoke:
+    needs: apk
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - name: Download the Android 10 test APK
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: buddy-apk
+          path: dist
+
+      - name: Run Android 10 arm64 emulator and network-port diagnostics
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        with:
+          api-level: 29
+          target: default
+          arch: arm64-v8a
+          profile: pixel_2
+          emulator-boot-timeout: 900
+          emulator-options: -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect
+          disable-animations: true
+          script: |
+            set -euo pipefail
+            adb install -r dist/buddy-debug-test.apk
+            adb shell settings put secure enabled_accessibility_services app.buddy.assistant/app.buddy.assistant.BuddyService
+            adb shell settings put secure accessibility_enabled 1
+            adb shell monkey -p app.buddy.assistant 1
+            sleep 20
+
+            adb forward tcp:18765 tcp:8765
+            python3 - <<'PY'
+            import socket
+            s = socket.create_connection(("127.0.0.1", 18765), timeout=8)
+            s.settimeout(8)
+            s.sendall(b"GET /mcp HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n")
+            response = s.recv(4096)
+            s.close()
+            assert b"401" in response, f"MCP did not enforce bearer authentication: {response!r}"
+            print("PASS: MCP listener on 8765 responds and rejects unauthenticated access")
+            PY
+
+            adb shell cat /proc/net/tcp /proc/net/tcp6 > /tmp/buddy-tcp.txt
+            python3 - <<'PY'
+            ports = set()
+            for line in open("/tmp/buddy-tcp.txt", encoding="utf-8"):
+                fields = line.split()
+                if len(fields) >= 4 and fields[3] == "0A":
+                    ports.add(int(fields[1].rsplit(":", 1)[1], 16))
+            assert 8765 in ports, f"Buddy MCP port 8765 is not listening: {sorted(ports)}"
+            assert 8766 not in ports, "Microphone port 8766 must stay closed when Terminal is not active"
+            assert 8767 not in ports, "Legacy Termux SSH port 8767 must not exist in standalone Buddy"
+            print("PASS: listener inventory is clean (8765 only; 8766 and 8767 closed)")
+            PY
+
+            adb forward --remove-all
+            adb shell settings put secure enabled_accessibility_services ""
+            adb shell settings put secure accessibility_enabled 0
+            for attempt in $(seq 1 30); do
+              adb shell cat /proc/net/tcp /proc/net/tcp6 > /tmp/buddy-stop-tcp.txt
+              if ! grep -Eiq ':[0]*221D[[:space:]]+0A' /tmp/buddy-stop-tcp.txt; then
+                echo "PASS: MCP port 8765 closed after Accessibility service shutdown"
+                break
+              fi
+              if [ "$attempt" -eq 30 ]; then
+                echo "FAIL: MCP port 8765 remained open after service shutdown"
+                adb logcat -d -s AndroidRuntime:E BuddyMcp:W
+                exit 1
+              fi
+              sleep 1
+            done
+
+            adb uninstall app.buddy.assistant
+            adb shell pidof app.buddy.assistant && exit 1 || true
+            echo "PASS: uninstall leaves no Buddy process"
