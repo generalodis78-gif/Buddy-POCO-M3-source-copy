@@ -36,12 +36,12 @@ Base: `poco-m3-android10`. This work is isolated on `feature/buddy-standalone`; 
 
 ## Implementation sequence
 
-1. **Auto Connect foundation** — define explicit setup states/results and a serialized coordinator. Preflight Android version/ABI, private storage, bundled proot, Alpine integrity, network/DNS, MCP prerequisites and port availability. No destructive port killing: only terminate a process that can be positively identified as Buddy-owned.
-2. **Service supervisor** — register every Buddy-owned process through one lifecycle owner; prevent duplicate starts; drain/close stdin/stdout/stderr; terminate descendants; cancel retry callbacks; expose readiness and failure reasons. Migrate MCP, SSH (if retained), remote session and tunnel processes incrementally.
-3. **Standalone SSH decision** — remove Termux command generation and Termux-specific instructions. If SSH is not required for Buddy's own features, keep it disabled by default or remove it. If retained, provide an in-app key import/enrollment flow and bind only to the intended interface.
-4. **Tunnel manager** — implement only tunnels required by supported Buddy integrations. Keep credentials in Android app-private protected storage; never expose tokens in Linux command-line arguments or logs.
-5. **Control Center** — add a dedicated screen with Auto Setup, Start All, Stop All, Test Connection and Diagnostics, plus real service health indicators.
-6. **Clean install verification** — automate JVM/unit and instrumentation checks where possible; run GitHub Actions build and artifact checks; perform device tests on POCO M3 / Android 10 for first install, repeated setup, occupied ports, network loss, Stop All, force-stop, uninstall and reinstall.
+1. **Auto Setup foundation** — partially implemented: the Control Center installs and verifies the Alpine rootfs, then starts the supervised runtime. Preflight checks for storage, ABI, DNS, dependencies and all optional integrations remain to be completed.
+2. **Service supervisor** — BuddyRuntime owns MCP, remote session, Codex Remote, microphone, on-device model shutdown and the background helper. MCP and microphone client sockets are tracked and closed; Claude/Codex retry callbacks use generation tokens so they cannot restart after Stop All. Further process-descendant and race testing remains required.
+3. **Standalone SSH decision** — completed for this branch: removed the Termux-only SSH server, its UI, saved preference and unauthenticated /ssh-key route. Legacy port 8767 is expected to remain closed.
+4. **Tunnel manager** — Tailscale MCP binding is present on its own interface; a complete tunnel health/recovery manager and credential lifecycle are still pending.
+5. **Control Center** — initial screen added with Auto Setup, Start All, Stop All, Check Connection and Diagnostics. It reports real listener reachability and conflicts; it does not kill foreign processes.
+6. **Clean install verification** — GitHub Actions now runs helper tests, a static port/bridge audit, APK metadata/signature checks and an Android 10 emulator smoke test. POCO M3 physical-device testing is still required.
 
 ## Acceptance tests
 
@@ -53,6 +53,23 @@ Base: `poco-m3-android10`. This work is isolated on `feature/buddy-standalone`; 
 - Reinstall starts from app-private clean state and can run Auto Setup without stale runtime state.
 - CI builds APKs with minSdk 29, targetSdk as configured, and arm64-v8a native libraries; APK signature verification passes.
 
+## Network listener inventory
+
+| Port | Owner / purpose | Expected lifecycle |
+|---:|---|---|
+| 8765 | MCP loopback listener and Tailscale listener | Same MCP service/port on two distinct IP addresses; not a duplicate bind |
+| 8766 | Microphone bridge | Only while the microphone terminal feature is active |
+| 8771 | Background display helper (Android shell UID) | Started only for background mode; authenticated heartbeat to Buddy MCP; explicit shutdown sends quit; watchdog exits after Buddy disappears |
+| 8772 | On-device model engine | Only while the local model is running |
+| 5138 | Temporary in-app ADB server | Used during helper launch and followed by adb kill-server |
+| 8767 | Legacy Termux SSH | Removed; must remain closed |
+
+The background helper is not an app-UID process. Android does not provide an uninstall callback, so the helper now authenticates a heartbeat against this Buddy instance's MCP endpoint and exits after two missed checks (about 10 seconds). The previous behavior that forced global adb_enabled=1 has been removed. A graceful Stop All sends the helper an immediate quit request. Buddy never kills a listener merely because its port is occupied.
+
 ## Current status
 
-Planning and source audit only. No application behavior has been changed yet. A green APK build alone is not evidence that the standalone acceptance tests pass.
+- Implemented on feature/buddy-standalone: BuddyRuntime lifecycle owner, MCP accepted-client shutdown, explicit run-token revocation, cancellable Claude/Codex retries, microphone and local-model shutdown hooks, background-helper heartbeat/cleanup, removal of the Termux SSH bridge, and the initial Control Center.
+- Static CI port/bridge audit passed on an intermediate revision. That audit checks unique declarations for 8765, 8766, 8771 and 8772, verifies the temporary ADB server is killed, and rejects Termux/legacy SSH references.
+- An intermediate APK build and Android 10 metadata/signature check passed. Later Control Center and diagnostics changes are awaiting their own build result; that earlier APK is not the latest build and is not being presented as final.
+- The emulator job is being adjusted to use an x86_64 Android 10 emulator for Java/UI/MCP smoke testing. The temporary emulator copy omits native libraries only; the production APK remains arm64-v8a. This does not test the native proot/Linux layer or replace a POCO M3 device test.
+- A green APK build alone is not evidence that the standalone acceptance tests pass. Do not merge the draft PR or claim POCO hardware validation until those tests are complete.
