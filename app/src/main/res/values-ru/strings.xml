@@ -2902,4 +2902,5 @@
     <string name="control_started">Среда Buddy запущена.</string>
     <string name="control_no_token">Отсутствует токен MCP.</string>
     <string name="control_report_title">Диагностика Buddy</string>
+    <string name="control_port_unreachable">Buddy сообщает, что служба работает, но TCP-порт недоступен.</string>
 </resources>
