@@ -122,13 +122,16 @@ final class MicServer {
         Context c = app;
         app = null;
         token = null;
-        bindError = "";
         if (c != null) new File(Linux.root(c), "root/.buddy/mic-token").delete();
     }
 
     static boolean listening() {
         ServerSocket s = server;
         return s != null && s.isBound() && !s.isClosed();
+    }
+
+    static String diagnostic() {
+        return bindError;
     }
 
     /** Start recording now (the user tapped the mic). False if the microphone isn't available. */
