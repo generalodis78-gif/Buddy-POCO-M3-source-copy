@@ -2,6 +2,7 @@ package app.buddy.assistant;
 
 import android.app.Dialog;
 import android.content.ClipData;
+import android.content.Context;
 import android.content.ClipboardManager;
 import android.content.Intent;
 import android.net.Uri;
