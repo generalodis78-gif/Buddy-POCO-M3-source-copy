@@ -1909,7 +1909,7 @@ public class SetupActivity extends Screen implements Account.Listener, RemoteSes
         });
     }
 
-    private java.util.List<Sessions.Session> termuxChats() {
+    private java.util.List<Sessions.Session> orphanedChats() {
         java.util.List<Sessions.Session> out = new java.util.ArrayList<>();
         if (!Linux.installed(this)) return out;
         java.io.File dir = new java.io.File(Linux.root(this), "root/.buddy/sessions");
@@ -1951,7 +1951,6 @@ public class SetupActivity extends Screen implements Account.Listener, RemoteSes
     }
 
     /** Which agent the "phone tools in your own sessions" command is for. */
-    private String mcpAgent = "claude";
 
     /** Agents that can't answer chats yet (not installed or not signed in): greyed out in pickers. */
     private java.util.Set<String> notReady() {
