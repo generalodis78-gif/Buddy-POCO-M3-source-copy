@@ -200,8 +200,8 @@ public final class Shell {
         try (Socket probe = new Socket()) {
             probe.connect(new InetSocketAddress("127.0.0.1", 8765), 1000);
             probe.setSoTimeout(1000);
-            String request = "GET /mcp HTTP/1.1\\r\\nHost: 127.0.0.1\\r\\nAuthorization: Bearer "
-                    + token + "\\r\\nConnection: close\\r\\n\\r\\n";
+            String request = "GET /mcp HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer "
+                    + token + "\r\nConnection: close\r\n\r\n";
             probe.getOutputStream().write(request.getBytes(StandardCharsets.UTF_8));
             String status = new BufferedReader(new InputStreamReader(probe.getInputStream(), StandardCharsets.UTF_8)).readLine();
             return status != null && status.startsWith("HTTP/1.1 ") && !status.contains(" 401 ");
