@@ -104,6 +104,7 @@ public class BuddyService extends AccessibilityService implements McpServer.Hand
         Prefs.setRemoteSession(this, false);
         Prefs.setCodexRemote(this, false);
         Background.setRestart(this, false);
+        ChatHub.get(this).stopAll();
         if (runtime != null) {
             runtime.stop();
             runtime = null;
