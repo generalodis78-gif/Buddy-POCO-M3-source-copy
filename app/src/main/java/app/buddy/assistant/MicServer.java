@@ -48,11 +48,11 @@ final class MicServer {
     private static volatile boolean captureOn, recording;
     /** A recorder has received everything captured, after the capture stopped. */
     static volatile boolean drained;
-    private static ServerSocket server;
-    private static Context app;
+    private static volatile ServerSocket server;
+    private static volatile Context app;
     private static final Set<Socket> clients = ConcurrentHashMap.newKeySet();
-    private static Host host;
-    private static String token;
+    private static volatile Host host;
+    private static volatile String token;
     private static volatile int active;
     static volatile String bindError = "";
 
