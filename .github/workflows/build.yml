@@ -227,8 +227,10 @@ jobs:
           name: buddy-apk
           path: dist
 
-      - name: Run Android 10 arm64 emulator and network-port diagnostics
+      - name: Run Android 10 x86_64 emulator and network-port diagnostics
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        env:
+          ANDROID_I_WANT_MY_TCG: "yes"
         with:
           api-level: 29
           target: default
