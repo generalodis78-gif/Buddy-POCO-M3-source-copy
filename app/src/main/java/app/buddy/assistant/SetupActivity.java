@@ -31,7 +31,7 @@ import static app.buddy.assistant.Ui.*;
  * models, bubble and chat, voice, safety and approvals, background and automation, tools and connections,
  * appearance, backup and about. One long screen of everything had become hard to find anything on.
  */
-public class SetupActivity extends Screen implements Account.Listener, RemoteSession.Listener, SshServer.Listener,
+public class SetupActivity extends Screen implements Account.Listener, RemoteSession.Listener,
         CodexRemote.Listener, Browser.Listener, Connections.Listener {
     private ScrollView scroll;
     private LinearLayout list;
@@ -80,7 +80,6 @@ public class SetupActivity extends Screen implements Account.Listener, RemoteSes
         Account.addListener(this);
         if (GitHub.login == null && Linux.installed(this)) GitHub.refresh(this); // for the GitHub row, next time it's drawn
         RemoteSession.addListener(this);
-        SshServer.addListener(this);
         CodexRemote.addListener(this);
         Browser.addListener(this);
         Connections.addListener(this);
@@ -98,7 +97,6 @@ public class SetupActivity extends Screen implements Account.Listener, RemoteSes
     protected void onPause() {
         Account.removeListener(this);
         RemoteSession.removeListener(this);
-        SshServer.removeListener(this);
         CodexRemote.removeListener(this);
         Browser.removeListener(this);
         Connections.removeListener(this);
@@ -130,11 +128,6 @@ public class SetupActivity extends Screen implements Account.Listener, RemoteSes
     @Override
     public void onConnectionsChanged() {
         if ("agents".equals(page) && !isFinishing() && !isDestroyed()) render();
-    }
-
-    @Override
-    public void onSshChanged() {
-        if ("tools".equals(page) && !isFinishing() && !isDestroyed()) render();
     }
 
     @Override
@@ -1196,48 +1189,7 @@ public class SetupActivity extends Screen implements Account.Listener, RemoteSes
                 rcc.addView(pairBtn, pbp);
             }
         }
-        // SSH into Buddy's Linux from Termux (SshServer)
-        rcc.addView(divider(), lineParams());
-        rcc.addView(switchRow(this, getString(R.string.setup_ssh), getString(R.string.setup_ssh_info),
-                Prefs.sshServer(this), on -> {
-            Prefs.setSshServer(this, on);
-            if (on) SshServer.ensure(this);
-            else SshServer.stop();
-            render();
-        }), full());
-        if (Prefs.sshServer(this)) {
-            LinearLayout st = row(this);
-            st.setPaddingRelative(dp(this, 16), 0, dp(this, 16), dp(this, 14));
-            SshServer.State ss = SshServer.state;
-            st.addView(dot(this, ss == SshServer.State.ACTIVE ? OK : ss == SshServer.State.ERROR ? ERR : ACCENT, 8));
-            TextView stt = monoText(this, ss == SshServer.State.ACTIVE ? getString(R.string.setup_ssh_active, SshServer.PORT)
-                    : ss == SshServer.State.ERROR ? SshServer.detail
-                    : getString(ss == SshServer.State.STARTING ? R.string.setup_remote_starting : R.string.setup_remote_stopped),
-                    12, ss == SshServer.State.ERROR ? ERR : MUTED);
-            stt.setPaddingRelative(dp(this, 8), 0, 0, 0);
-            st.addView(stt, weight1());
-            rcc.addView(st, full());
-            if (ss == SshServer.State.ACTIVE) {
-                LinearLayout how = column(this);
-                how.setPaddingRelative(dp(this, 16), 0, dp(this, 16), dp(this, 16));
-                how.addView(text(this, getString(R.string.setup_ssh_how), 13, MUTED));
-                // the one-time code is made when the command is copied, and masked here
-                how.addView(codeBlock(this, sshCommand("••••••••")), topGap(10));
-                Button sshCopy = button(this, getString(R.string.setup_copy_command), false);
-                sshCopy.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ms_content_copy, 0, 0, 0);
-                sshCopy.setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(TEXT));
-                sshCopy.setCompoundDrawablePadding(dp(this, 8));
-                sshCopy.setOnClickListener(v -> {
-                    ClipboardManager cm = getSystemService(ClipboardManager.class);
-                    cm.setPrimaryClip(ClipData.newPlainText("Buddy SSH", sshCommand(SshServer.newCode())));
-                    Toast.makeText(this, R.string.setup_command_copied, Toast.LENGTH_SHORT).show();
-                });
-                LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(this, 44));
-                sp.topMargin = dp(this, 12);
-                how.addView(sshCopy, sp);
-                rcc.addView(how, full());
-            }
-        }
+        // No external SSH/Termux bridge in the standalone build; port 8767 stays closed.
         addCard(rcc);
 
         // chats from the Termux days: their conversations stayed in Termux, so agents can't continue them
@@ -2022,17 +1974,6 @@ public class SetupActivity extends Screen implements Account.Listener, RemoteSes
                 Toast.makeText(this, R.string.signin_code_copied, Toast.LENGTH_SHORT).show();
             });
         });
-    }
-
-    /** The Termux command that lets Termux in (SshServer): its key, sent with the one-time code, then `ssh buddy`. */
-    private static String sshCommand(String code) {
-        return "{ command -v ssh && command -v curl; } >/dev/null || pkg install -y openssh curl;"
-                + " mkdir -p ~/.ssh && { [ -f ~/.ssh/id_ed25519 ] || ssh-keygen -q -t ed25519 -N '' -f ~/.ssh/id_ed25519; }"
-                + " && curl -sS --fail-with-body -H 'Authorization: Bearer " + code + "' --data-binary @$HOME/.ssh/id_ed25519.pub"
-                + " http://127.0.0.1:" + McpServer.PORT + "/ssh-key"
-                + " && { grep -qx 'Host buddy' ~/.ssh/config 2>/dev/null || printf '\\nHost buddy\\n  HostName 127.0.0.1\\n  Port "
-                + SshServer.PORT + "\\n  User root\\n' >> ~/.ssh/config; }"
-                + " && ssh -o StrictHostKeyChecking=accept-new buddy true";
     }
 
     private java.util.List<Sessions.Session> termuxChats() {
