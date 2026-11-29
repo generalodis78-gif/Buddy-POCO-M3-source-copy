@@ -45,6 +45,9 @@ final class BuddyRuntime {
         main.removeCallbacks(startRemoteSession);
         main.removeCallbacks(startCodexRemote);
 
+        Background.stopHelper(service);
+        MicServer.stop();
+        OnPhone.stopLater();
         RemoteSession.stop();
         CodexRemote.stop();
         McpServer.revokeAllRuns();
