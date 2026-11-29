@@ -1022,279 +1022,28 @@ public class SetupActivity extends Screen implements Account.Listener, RemoteSes
         return dr;
     }
 
-    /** The command that gives an agent in another terminal Buddy's phone tools. */
+    /** The MCP phone tools are managed inside Buddy; no external terminal setup is needed. */
     private void phoneToolsSection() {
         list.addView(sectionLabel(this, getString(R.string.setup_phone_tools)));
         LinearLayout mcp = card();
         mcp.setPaddingRelative(dp(this, 16), dp(this, 14), dp(this, 16), dp(this, 16));
         mcp.addView(text(this, getString(R.string.setup_phone_tools_info), 14, MUTED));
-        mcp.addView(segmented(this, new String[][]{{"claude", "claude"}, {"codex", "codex"}, {"opencode", "opencode"},
-                        {"agy", "agy"}, {"grok", "grok"}, {"copilot", "copilot"}, {"pi", "pi"}},
-                mcpAgent, true, v -> {
-                    mcpAgent = v;
-                    render();
-                }), topGap(12));
-        String token = Prefs.token(this);
-        String url = "http://127.0.0.1:" + McpServer.PORT + "/mcp";
-        // each agent gets a 10-minute tool timeout: an approval card may wait for the user (the default is a minute)
-        final String cmd = "codex".equals(mcpAgent)
-                // Codex reads the bearer token from an environment variable, so save it in ~/.bashrc too; `codex mcp
-                // add` has no timeout option, so that line goes under the table it just wrote
-                ? "codex mcp add phone --url " + url + " --bearer-token-env-var BUDDY_TOKEN"
-                + " && sed -i '/^\\[mcp_servers\\.phone\\]$/a tool_timeout_sec = 600' ~/.codex/config.toml"
-                + " && echo 'export BUDDY_TOKEN=" + token + "' >> ~/.bashrc && export BUDDY_TOKEN=" + token
-                : "opencode".equals(mcpAgent)
-                // OpenCode reads extra config from OPENCODE_CONFIG_CONTENT; keep it for every shell
-                ? "echo 'export OPENCODE_CONFIG_CONTENT='\\''{\"mcp\":{\"phone\":{\"type\":\"remote\",\"url\":\"" + url
-                + "\",\"oauth\":false,\"timeout\":600000,\"headers\":{\"Authorization\":\"Bearer " + token
-                + "\"}}}}'\\''' >> ~/.bashrc && . ~/.bashrc"
-                : "agy".equals(mcpAgent)
-                // Antigravity keeps it in ~/.gemini/config/mcp_config.json
-                ? "agy mcp add --header 'Authorization: Bearer " + token + "' phone " + url
-                : "grok".equals(mcpAgent)
-                // Grok keeps it in ~/.grok/config.toml; as for Codex, the timeout line goes under the table it just wrote
-                // (running it again rewrites the table, so the line is never doubled)
-                ? "grok mcp add --transport http phone " + url + " --header 'Authorization: Bearer " + token + "'"
-                + " && sed -i '/^\\[mcp_servers\\.phone\\]$/a tool_timeout_sec = 600' ~/.grok/config.toml"
-                : "copilot".equals(mcpAgent)
-                // Copilot keeps it in ~/.copilot/mcp-config.json. `copilot mcp add` can't write that file in Buddy's Linux
-                // (proot turns its lock's hard link into a symlink, which it refuses), so Node, which Copilot runs on,
-                // adds the phone itself and keeps the other servers (run again to update)
-                ? "node -e 'const fs=require(\"fs\"),f=require(\"os\").homedir()+\"/.copilot/mcp-config.json\";let c={};"
-                + "try{c=JSON.parse(fs.readFileSync(f,\"utf8\").replace(/^\\s*\\/\\/.*$/gm,\"\"))}catch(e){}"
-                + "c.mcpServers=c.mcpServers||{};c.mcpServers.phone={type:\"http\",url:\"" + url + "\",headers:{Authorization:\"Bearer "
-                + token + "\"},tools:[\"*\"],timeout:600000};fs.mkdirSync(require(\"path\").dirname(f),{recursive:true});"
-                + "fs.writeFileSync(f,JSON.stringify(c,null,2)+\"\\n\")'"
-                : "pi".equals(mcpAgent)
-                // Pi keeps it in ~/.pi/agent/mcp.json, its timeout in seconds; "direct" declares the tools to the model
-                // (otherwise they are reached through its code tool)
-                ? "pi mcp add phone --url " + url + " --header 'Authorization=Bearer " + token + "' --exposure direct"
-                + " && f=~/.pi/agent/mcp.json && jq '.mcpServers.phone.timeout = 600' $f > $f.new && mv $f.new $f"
-                // add-json refuses a name that's already there, so the earlier setup goes first (run again to update)
-                : "claude mcp remove -s user phone >/dev/null 2>&1; claude mcp add-json -s user phone '{\"type\":\"http\",\"url\":\"" + url
-                + "\",\"headers\":{\"Authorization\":\"Bearer " + token + "\"},\"timeout\":600000}'";
-        // the token is masked on screen so screenshots never leak it
-        mcp.addView(codeBlock(this, cmd.replace(token, token.substring(0, 4) + "••••••••")), topGap(12));
-        Button copy = button(this, getString(R.string.setup_copy_command), false);
-        copy.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ms_content_copy, 0, 0, 0);
-        copy.setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(TEXT));
-        copy.setCompoundDrawablePadding(dp(this, 8));
-        copy.setOnClickListener(v -> {
-            ClipboardManager cm = getSystemService(ClipboardManager.class);
-            cm.setPrimaryClip(ClipData.newPlainText("Buddy MCP", cmd));
-            Toast.makeText(this, R.string.setup_command_copied, Toast.LENGTH_SHORT).show();
+        BuddyService service = BuddyService.get();
+        boolean ready = service != null && service.mcpLocalListening();
+        String status = ready ? getString(R.string.control_state_active)
+                : getString(R.string.control_state_stopped);
+        mcp.addView(text(this, getString(R.string.control_port_value, McpServer.PORT, status), 13,
+                ready ? ACCENT : MUTED), topGap(10));
+        Button control = button(this, getString(R.string.settings_control), false);
+        control.setOnClickListener(v -> {
+            page = "control";
+            render();
         });
-        LinearLayout.LayoutParams cpp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(this, 44));
-        cpp.topMargin = dp(this, 12);
-        mcp.addView(copy, cpp);
-        // those sessions on a hidden screen of their own, as a chat in background mode (issue #48)
-        mcp.addView(protect(switchRow(this, getString(R.string.setup_outside_background),
-                getString(R.string.setup_outside_background_info), Prefs.outsideBackground(this),
-                on -> Prefs.setOutsideBackground(this, on))), topGap(12));
+        mcp.addView(control, topGap(12));
         addCard(mcp);
-        tailnetCard();
-
     }
 
-    /**
-     * Phone tools on Tailscale (see Tailnet): a switch, the phone's Tailscale address, and the computers paired for
-     * it, each with the command that gives Claude Code there the phone tools, and Remove.
-     */
-    private void tailnetCard() {
-        LinearLayout tn = card();
-        tn.setPaddingRelative(dp(this, 16), dp(this, 6), dp(this, 16), dp(this, 16));
-        boolean on = Prefs.tailnetTools(this);
-        tn.addView(protect(switchRow(this, getString(R.string.setup_tailnet), getString(R.string.setup_tailnet_info), on,
-                v -> {
-                    Prefs.setTailnetTools(this, v);
-                    render();
-                })));
-        if (on) {
-            java.net.InetAddress at = Tailnet.address(this);
-            tn.addView(text(this, at == null ? getString(R.string.setup_tailnet_no_address)
-                    : getString(R.string.setup_tailnet_address, at.getHostAddress()), 13, at == null ? ERR : MUTED), topGap(8));
-            // pairing starts on the computer: this command asks the phone, the user approves it on a card here, and the
-            // key goes straight into Claude Code's settings there (it never shows, nor goes through the clipboard)
-            if (at != null) {
-                tn.addView(text(this, getString(R.string.setup_tailnet_pair_info), 14, MUTED), topGap(10));
-                // paired again (a new key replaces the computer's old one, see Tailnet.add), the old entry goes first
-                String url = "http://" + at.getHostAddress() + ":" + McpServer.PORT + "/pair?name=";
-                String unix = "c=\"$(curl -sf -X POST \"" + url + "$(hostname)\")\" && { claude mcp remove -s user phone "
-                        + ">/dev/null 2>&1; claude mcp add-json -s user phone \"$c\"; } || echo \"Not paired\"";
-                // Windows PowerShell has no && or $( ), its curl is another tool, and it drops the quotes inside JSON
-                // handed to a program: the answer is read as an object, and Claude Code gets the key as a header
-                String windows = "$r = $null; $r = Invoke-RestMethod -Method Post \"" + url + "$env:COMPUTERNAME\"; "
-                        + "if ($r) { claude mcp remove -s user phone 2>$null; claude mcp add -s user --transport http phone "
-                        + "$r.url --header (\"Authorization: \" + $r.headers.Authorization) }";
-                // any other MCP app: the npm bridge, which pairs the same way on its first tool call (mcp-bridge/README.md)
-                String other = "npx -y buddy-phone-bridge\nBUDDY_URL=http://" + at.getHostAddress() + ":" + McpServer.PORT;
-                for (String[] k : new String[][]{{"Claude Code · Mac · Linux · WSL", unix}, {"Claude Code · Windows PowerShell", windows},
-                        {"Other MCP apps (Node.js 18+): command and environment", other}}) {
-                    final String cmd = k[1];
-                    tn.addView(sectionLabel(this, k[0]), topGap(12));
-                    tn.addView(codeBlock(this, cmd), topGap(6));
-                    Button copy = button(this, getString(R.string.setup_copy_command), false);
-                    copy.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ms_content_copy, 0, 0, 0);
-                    copy.setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(TEXT));
-                    copy.setCompoundDrawablePadding(dp(this, 8));
-                    copy.setOnClickListener(v -> {
-                        getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Buddy pairing", cmd));
-                        Toast.makeText(this, R.string.setup_command_copied, Toast.LENGTH_SHORT).show();
-                    });
-                    LinearLayout.LayoutParams cpp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(this, 44));
-                    cpp.topMargin = dp(this, 8);
-                    tn.addView(copy, cpp);
-                }
-            }
-            for (Tailnet.Device d : Tailnet.devices(this)) {
-                LinearLayout r = row(this);
-                r.setGravity(Gravity.CENTER_VERTICAL);
-                r.addView(text(this, d.name, 15, TEXT), weight1());
-                Button rm = button(this, getString(R.string.schedule_remove), false);
-                rm.setTextColor(ERR);
-                rm.setOnClickListener(v -> {
-                    Tailnet.remove(this, d.id);
-                    render();
-                });
-                r.addView(rm, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(this, 40)));
-                tn.addView(r, topGap(10));
-            }
-        }
-        addCard(tn);
-    }
-
-    /** Voice: how Buddy listens and speaks, its languages, the assistant gesture, live voice. */
-    private void voiceSection() {
-        LinearLayout vc = card();
-        vc.setPaddingRelative(dp(this, 16), dp(this, 14), dp(this, 16), dp(this, 16));
-        vc.addView(fieldLabel(getString(R.string.setup_voice_input), null));
-        String engine = Prefs.voiceEngine(this);
-        // Claude's dictation needs Claude Code signed in, ChatGPT's voice needs Codex: otherwise greyed out
-        java.util.Set<String> noVoice = new java.util.HashSet<>();
-        if (!SetupState.planSignedIn(this, "claude")) noVoice.add("claude");
-        if (!SetupState.planSignedIn(this, "codex")) noVoice.add("chatgpt");
-        vc.addView(segmented(this, new String[][]{{"phone", getString(R.string.setup_voice_phone)}, {"claude", "Claude"},
-                        {"chatgpt", "ChatGPT"}},
-                engine, false, v -> {
-                    Prefs.setVoiceEngine(this, v);
-                    render();
-                }, noVoice, this::needSignIn), topGap(8));
-        String engineNote = getString("claude".equals(engine) ? R.string.setup_voice_input_claude
-                : "chatgpt".equals(engine) ? R.string.setup_voice_input_chatgpt : R.string.setup_voice_input_phone);
-        vc.addView(text(this, engineNote, 13, MUTED), topGap(8));
-        // when listening ends: the engine waits for quiet, which noise around never gives (#60)
-        vc.addView(fieldLabel(getString(R.string.setup_voice_pause), null), topGap(16));
-        vc.addView(segmented(this, new String[][]{{"0", getString(R.string.setup_voice_auto)},
-                        {"1000", getString(R.string.rules_seconds, 1)}, {"2000", getString(R.string.rules_seconds, 2)},
-                        {"3000", getString(R.string.rules_seconds, 3)}},
-                String.valueOf(Prefs.voicePauseMs(this)), false, v -> {
-                    Prefs.setVoicePauseMs(this, Long.parseLong(v));
-                    render();
-                }), topGap(8));
-        vc.addView(text(this, getString(R.string.setup_voice_pause_info), 13, MUTED), topGap(8));
-        vc.addView(fieldLabel(getString(R.string.setup_voice_max), null), topGap(16));
-        vc.addView(segmented(this, new String[][]{{"0", getString(R.string.setup_voice_no_limit)},
-                        {"60000", getString(R.string.rules_minutes, 1)}, {"120000", getString(R.string.rules_minutes, 2)},
-                        {"300000", getString(R.string.rules_minutes, 5)}},
-                String.valueOf(Prefs.voiceMaxMs(this)), false, v -> {
-                    Prefs.setVoiceMaxMs(this, Long.parseLong(v));
-                    render();
-                }), topGap(8));
-        vc.addView(fieldLabel(getString(R.string.setup_voice_output), null), topGap(16));
-        String speech = Prefs.speechEngine(this);
-        vc.addView(segmented(this, new String[][]{{"phone", getString(R.string.setup_voice_phone)}, {"chatgpt", "ChatGPT"}},
-                speech, false, v -> {
-            Prefs.setSpeechEngine(this, v);
-            render();
-        }, noVoice, this::needSignIn), topGap(8));
-        vc.addView(text(this, getString("chatgpt".equals(speech) ? R.string.setup_voice_output_chatgpt
-                : R.string.setup_voice_output_phone), 13, MUTED), topGap(8));
-        if ("chatgpt".equals(speech)) {
-            LinearLayout voices = segmented(this, CodexSpeech.VOICES, Prefs.speechVoice(this), false, v -> {
-                Prefs.setSpeechVoice(this, v);
-                render();
-                Voice.stopSpeaking();
-                Voice.speak(this, getString(R.string.setup_voice_sample));
-            });
-            vc.addView(voices, topGap(8));
-        }
-        vc.addView(fieldLabel(getString(R.string.setup_languages), Voice.languageName(Prefs.voiceLang(this))), topGap(16));
-        TextView lh = text(this, getString(R.string.setup_languages_hint), 13, MUTED);
-        vc.addView(lh, topGap(4));
-        java.util.List<String> chosen = new java.util.ArrayList<>(java.util.Arrays.asList(Prefs.voiceLangs(this).split(",")));
-        LinearLayout chipRow = null;
-        int inRow = 0;
-        for (String[] lang : Voice.LANGUAGES) {
-            if (chipRow == null || inRow == 3) {
-                chipRow = row(this);
-                vc.addView(chipRow, topGap(8));
-                inRow = 0;
-            }
-            boolean on = chosen.contains(lang[0]);
-            boolean def = lang[0].equals(Prefs.voiceLang(this));
-            TextView chip = text(this, (def ? "★ " : "") + lang[1], 13, on ? ACCENT_TEXT : TEXT);
-            chip.setTypeface(sans(this, on ? 600 : 400));
-            chip.setGravity(Gravity.CENTER);
-            chip.setSingleLine(true);
-            chip.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            chip.setPaddingRelative(dp(this, 8), dp(this, 8), dp(this, 8), dp(this, 8));
-            chip.setBackground(on ? outlined(this, ACCENT_SOFT, 10, Theme.withAlpha(ACCENT, 0x66), 1)
-                    : outlined(this, 0x00000000, 10, OUTLINE, 1));
-            chip.setOnClickListener(v -> {
-                java.util.List<String> cur = new java.util.ArrayList<>(java.util.Arrays.asList(Prefs.voiceLangs(this).split(",")));
-                if (cur.contains(lang[0])) {
-                    if (cur.size() == 1) return; // keep at least one
-                    cur.remove(lang[0]);
-                } else {
-                    cur.add(lang[0]);
-                }
-                Prefs.setVoiceLangs(this, android.text.TextUtils.join(",", cur));
-                render();
-            });
-            chip.setOnLongClickListener(v -> {
-                java.util.List<String> cur = new java.util.ArrayList<>(java.util.Arrays.asList(Prefs.voiceLangs(this).split(",")));
-                if (!cur.contains(lang[0])) cur.add(0, lang[0]);
-                Prefs.setVoiceLangs(this, android.text.TextUtils.join(",", cur));
-                Prefs.setVoiceLang(this, lang[0]);
-                render();
-                return true;
-            });
-            LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1);
-            if (inRow > 0) cp.setMarginStart(dp(this, 6));
-            chipRow.addView(chip, cp);
-            inRow++;
-        }
-        while (chipRow != null && inRow++ < 3) chipRow.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
-        // what long-pressing power does once Buddy is the phone's assistant app (AssistActivity)
-        vc.addView(fieldLabel(getString(R.string.setup_assist), null), topGap(16));
-        vc.addView(segmented(this, new String[][]{{"talk", getString(R.string.bubble_talk)},
-                {"live", getString(R.string.live_option)}}, Prefs.assistMode(this), false, v -> {
-            Prefs.setAssistMode(this, v);
-            render();
-        }), topGap(10));
-        vc.addView(text(this, getString(R.string.setup_assist_info), 13, MUTED), topGap(8));
-        vc.addView(switchRow(this, getString(R.string.setup_assist_unlocked), getString(R.string.setup_assist_unlocked_info),
-                Prefs.assistUnlockedOnly(this), on -> Prefs.setAssistUnlockedOnly(this, on)), topGap(8));
-        // the agent of the new chat that live voice starts from the hold menu or the power button
-        vc.addView(fieldLabel(getString(R.string.setup_live_agent), null), topGap(16));
-        vc.addView(segmented(this, new String[][]{{"", getString(R.string.setup_live_agent_default)},
-                        {"claude", "Claude Code"}, {"codex", "Codex"}, {"opencode", "OpenCode"}, {"agy", "Antigravity"},
-                        {"grok", "Grok"}, {"copilot", "Copilot"}, {"pi", "Pi"}}, Prefs.liveAgent(this), false, v -> {
-                    Prefs.setLiveAgent(this, v);
-                    render();
-                }, notReady(), v -> {
-                    Toast.makeText(this, getString(R.string.setup_set_up_first, Account.nameOf(v)), Toast.LENGTH_SHORT).show();
-                    openAgent(v);
-                }), topGap(10));
-        vc.addView(text(this, getString(R.string.setup_live_agent_info, Account.nameOf(Prefs.backend(this))), 13, MUTED),
-                topGap(8));
-        vc.addView(switchRow(this, getString(R.string.setup_live_continue), getString(R.string.setup_live_continue_info),
-                Prefs.liveContinue(this), on -> Prefs.setLiveContinue(this, on)), topGap(8));
-        addCard(vc);
-
-    }
-
-    /** Remote Control, the Codex session for the ChatGPT app, SSH; chats left from the Termux days. */
+    /** Remote Control sessions for Claude and Codex, plus cleanup of orphaned local chat records. */
     private void remoteSection() {
         list.addView(sectionLabel(this, getString(R.string.setup_remote_control)));
         LinearLayout rcc = card();
@@ -1376,8 +1125,8 @@ public class SetupActivity extends Screen implements Account.Listener, RemoteSes
         }
         addCard(rcc);
 
-        // chats from the Termux days: their conversations stayed in Termux, so agents can't continue them
-        final java.util.List<Sessions.Session> old = termuxChats();
+        // Orphaned chat records without a local conversation directory can be removed here.
+        final java.util.List<Sessions.Session> old = orphanedChats();
         if (!old.isEmpty()) {
             LinearLayout oc = card();
             LinearLayout r = listRow(this);
@@ -2057,7 +1806,7 @@ public class SetupActivity extends Screen implements Account.Listener, RemoteSes
         return p;
     }
 
-    /** Chats with messages but no conversation folder in Buddy's Linux: they ran in Termux. */
+    /** Chat records with messages but no local conversation directory. */
     /** A fresh pairing code for the Codex session, to enter in ChatGPT on a phone or a computer. */
     /** The background browser (Browser): the switch, its state, the user's own tab and the sites it's signed in to. */
     private void browserSection() {
