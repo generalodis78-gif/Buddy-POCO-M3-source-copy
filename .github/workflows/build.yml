@@ -10,6 +10,10 @@ on:
 permissions:
   contents: write # needed to attach the APK to a GitHub release on tags
 
+concurrency:
+  group: buddy-standalone-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   # buddy-run's translation of each agent's output, on recorded runs (linux/test/run.sh); jq comes with the runner
   helper-tests:
