@@ -37,6 +37,22 @@ final class BuddyRuntime {
         main.postDelayed(startCodexRemote, 4000);
     }
 
+    boolean mcpLocalListening() {
+        return mcp != null && mcp.localListening();
+    }
+
+    boolean mcpTailnetListening() {
+        return mcp != null && mcp.tailnetListening();
+    }
+
+    String mcpLocalError() {
+        return mcp == null ? "" : mcp.localError();
+    }
+
+    String mcpTailnetError() {
+        return mcp == null ? "" : mcp.tailnetError();
+    }
+
     /** Idempotent orderly shutdown. Delayed starts are cancelled before child services are stopped. */
     synchronized void stop() {
         if (stopped) return;
