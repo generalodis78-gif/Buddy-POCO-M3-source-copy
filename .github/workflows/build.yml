@@ -224,14 +224,25 @@ jobs:
         with:
           api-level: 29
           target: default
-          arch: arm64-v8a
+          arch: x86_64
           profile: pixel_2
-          emulator-boot-timeout: 900
+          emulator-boot-timeout: 300
           emulator-options: -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect
           disable-animations: true
           script: |
             set -euo pipefail
-            adb install -r dist/buddy-debug-test.apk
+            # This smoke test exercises Java/UI/MCP lifecycle on x86_64. The production APK remains ARM64;
+            # native proot libraries are omitted only from this temporary emulator copy.
+            mkdir -p /tmp/buddy-smoke-apk
+            unzip -q dist/buddy-debug-test.apk -d /tmp/buddy-smoke-apk
+            rm -rf /tmp/buddy-smoke-apk/lib /tmp/buddy-smoke-apk/META-INF
+            (cd /tmp/buddy-smoke-apk && zip -qr /tmp/buddy-smoke-unsigned.apk .)
+            SDK_ROOT="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+            BUILD_TOOLS="$(find "$SDK_ROOT/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+            "$BUILD_TOOLS/zipalign" -f -p 4 /tmp/buddy-smoke-unsigned.apk /tmp/buddy-smoke-aligned.apk
+            keytool -genkeypair -keystore /tmp/buddy-smoke.keystore -storepass android -keypass android -alias buddytest -dname "CN=Buddy Emulator Test" -keyalg RSA -keysize 2048 -validity 10000 -noprompt
+            "$BUILD_TOOLS/apksigner" sign --ks /tmp/buddy-smoke.keystore --ks-key-alias buddytest --ks-pass pass:android --key-pass pass:android --out /tmp/buddy-smoke.apk /tmp/buddy-smoke-aligned.apk
+            adb install -r /tmp/buddy-smoke.apk
             adb shell settings put secure enabled_accessibility_services app.buddy.assistant/app.buddy.assistant.BuddyService
             adb shell settings put secure accessibility_enabled 1
             adb shell monkey -p app.buddy.assistant 1
