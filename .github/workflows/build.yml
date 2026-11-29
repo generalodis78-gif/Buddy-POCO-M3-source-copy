@@ -28,7 +28,7 @@ jobs:
           declarations = {}
           for path in root.glob("*.java"):
               source = path.read_text(encoding="utf-8")
-              match = re.search(r"static final int PORT\\s*=\\s*(\\d+)", source)
+              match = re.search(r"static final int PORT\s*=\s*(\d+)", source)
               if match:
                   declarations[path.name] = int(match.group(1))
 
