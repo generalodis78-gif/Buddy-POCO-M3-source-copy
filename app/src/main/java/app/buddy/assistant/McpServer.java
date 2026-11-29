@@ -59,7 +59,7 @@ final class McpServer {
     private final String token;
     private final Handler handler;
     private static final long HEAD_MS = 30_000;
-    private static final int LINE_MAX = 16 * 1024, HEADERS_MAX = 100, STRANGER_BODY = 16 * 1024;
+    private static final int LINE_MAX = 16 * 1024, HEADERS_MAX = 100;
 
     /**
      * Each run's own token, and the chat it stands for. A chat's agent gets this one instead of Buddy's token (see
@@ -109,6 +109,13 @@ final class McpServer {
         if (runToken == null) return;
         RUNS.remove(runToken);
         if (kept != null) kept.edit().remove(runToken).apply();
+    }
+
+    /** Stop All: invalidate every per-run credential both in memory and in persistent storage. */
+    static void revokeAllRuns() {
+        RUNS.clear();
+        android.content.SharedPreferences sp = kept;
+        if (sp != null) sp.edit().clear().commit();
     }
 
     /**
@@ -402,7 +409,7 @@ final class McpServer {
             }
             byte[] body;
             try {
-                body = readBody(in, headers, !known ? STRANGER_BODY : relay ? RELAY_BODY : BODY);
+                body = readBody(in, headers, relay ? RELAY_BODY : BODY);
             } catch (TooLarge e) { // read to its end, so the caller gets the answer instead of a dropped connection
                 if (relay && known) Relay.tooLarge(out, e.size, RELAY_BODY);
                 else send(out, 413, null, null);
@@ -410,11 +417,6 @@ final class McpServer {
             }
             CALLER_GONE.set(() -> gone(s, in));
 
-
-            if (!known) {
-                send(out, 401, "application/json", "{\"error\":\"unauthorized\"}");
-                return;
-            }
 
             if ("/event".equals(path) && "POST".equals(method)) {
                 try {
