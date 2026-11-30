@@ -16,6 +16,7 @@ import static app.buddy.assistant.Ui.*;
 /** Settings → Background mode: Shizuku starts Buddy's helper as Android shell UID. */
 public class BackgroundActivity extends Screen {
     private LinearLayout body;
+    private String screenError = "";
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -46,7 +47,11 @@ public class BackgroundActivity extends Screen {
 
     @Override protected void onResume() {
         super.onResume();
-        ShizukuBridge.register();
+        try {
+            ShizukuBridge.register();
+        } catch (Throwable t) {
+            screenError = "Shizuku initialization: " + t.getClass().getSimpleName() + ": " + String.valueOf(t.getMessage());
+        }
         render();
     }
 
@@ -63,7 +68,31 @@ public class BackgroundActivity extends Screen {
     }
 
     private void render() {
+        if (body == null || isFinishing() || isDestroyed()) return;
+        try {
+            renderContent();
+        } catch (Throwable t) {
+            screenError = "Ошибка экрана фонового режима: " + t.getClass().getSimpleName() + ": " + String.valueOf(t.getMessage());
+            renderFailure();
+        }
+    }
+
+    private void renderFailure() {
+        try {
+            body.removeAllViews();
+            body.addView(title(this, "Не удалось открыть настройки фонового режима", 17), full());
+            body.addView(text(this, screenError + "\n\nПроверьте запуск Shizuku через USB ADB. Сам экран должен открываться и без Shizuku.", 13, ERR), gap(12));
+            Button retry = button(this, "Повторить", true);
+            retry.setOnClickListener(v -> { screenError = ""; render(); });
+            body.addView(retry, big(12));
+        } catch (Throwable ignored) {
+            android.util.Log.e("BuddyBackground", "Could not render background error screen", ignored);
+        }
+    }
+
+    private void renderContent() {
         body.removeAllViews();
+        if (!screenError.isEmpty()) body.addView(text(this, screenError, 12, ERR), gap(6));
         body.addView(text(this,
                 "Фоновый режим даёт каждому агенту отдельный скрытый экран. Вы можете продолжать пользоваться телефоном.",
                 14, TEXT), full());
