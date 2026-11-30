@@ -17,7 +17,7 @@ import rikka.shizuku.Shizuku;
 
 /**
  * Owns the Shizuku lifecycle for Background mode. The helper is started as a UserService,
- * never through Wireless debugging, Termux, or a shell command line.
+ * never through Wireless debugging or a shell command line.
  */
 final class ShizukuBridge {
     private static final int REQUEST_CODE = 1701;
