@@ -248,8 +248,8 @@ jobs:
             rm -rf /tmp/buddy-smoke-apk/lib /tmp/buddy-smoke-apk/META-INF
             (cd /tmp/buddy-smoke-apk && zip -qr /tmp/buddy-smoke-unsigned.apk .)
             sdkmanager --sdk_root=/usr/local/lib/android/sdk --install "build-tools;35.0.0"
-            BUILD_TOOLS="$(find /usr/local/lib/android/sdk/build-tools -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
-            "$BUILD_TOOLS/zipalign" -f -p 4 /tmp/buddy-smoke-unsigned.apk /tmp/buddy-smoke-aligned.apk
+            test -x /usr/local/lib/android/sdk/build-tools/35.0.0/zipalign
+            /usr/local/lib/android/sdk/build-tools/35.0.0/zipalign -f -p 4 /tmp/buddy-smoke-unsigned.apk /tmp/buddy-smoke-aligned.apk
             keytool -genkeypair -keystore /tmp/buddy-smoke.keystore -storepass android -keypass android -alias buddytest -dname "CN=Buddy Emulator Test" -keyalg RSA -keysize 2048 -validity 10000 -noprompt
             "$BUILD_TOOLS/apksigner" sign --ks /tmp/buddy-smoke.keystore --ks-key-alias buddytest --ks-pass pass:android --key-pass pass:android --out /tmp/buddy-smoke.apk /tmp/buddy-smoke-aligned.apk
             adb install -r /tmp/buddy-smoke.apk
