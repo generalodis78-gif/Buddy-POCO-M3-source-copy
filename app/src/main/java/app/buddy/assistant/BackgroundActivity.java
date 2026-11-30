@@ -65,28 +65,28 @@ public class BackgroundActivity extends Screen {
     private void render() {
         body.removeAllViews();
         body.addView(text(this,
-                "Background mode gives each agent a separate hidden display, so you can keep using the phone.",
+                "Фоновый режим даёт каждому агенту отдельный скрытый экран. Вы можете продолжать пользоваться телефоном.",
                 14, TEXT), full());
-        body.addView(title(this, "Shizuku connection", 16), gap(18));
+        body.addView(title(this, "Подключение Shizuku", 16), gap(18));
 
         boolean available = ShizukuBridge.available();
         boolean permission = ShizukuBridge.hasPermission();
         boolean alive = Background.alive(this);
         int uid = ShizukuBridge.serverUid();
-        String state = !available ? "Shizuku is not running."
-                : !permission ? "Shizuku is running, but Buddy has no permission."
-                : alive ? "Buddy helper is running."
-                : "Shizuku is ready. Buddy helper is stopped.";
+        String state = !available ? "Shizuku не запущен."
+                : !permission ? "Shizuku запущен, но Buddy ещё не получил разрешение."
+                : alive ? "Фоновый модуль Buddy запущен."
+                : "Shizuku готов. Фоновый модуль Buddy остановлен.";
         body.addView(text(this, state, 14, alive ? OK : available ? TEXT : ERR), gap(6));
         if (available) body.addView(text(this, "Shizuku identity UID: " + uid
-                + (uid == 2000 ? " (ADB shell)" : uid == 0 ? " (root)" : " (unsupported)"), 12, MUTED), gap(4));
+                + (uid == 2000 ? " (ADB shell)" : uid == 0 ? " (root)" : " (неподдерживаемый режим)"), 12, MUTED), gap(4));
 
-        Button open = button(this, "Open Shizuku", false);
+        Button open = button(this, "Открыть Shizuku", false);
         open.setOnClickListener(v -> openShizuku());
         body.addView(open, big(16));
 
         if (available && !permission) {
-            Button grant = button(this, "Grant Buddy permission", true);
+            Button grant = button(this, "Разрешить доступ Buddy", true);
             grant.setOnClickListener(v -> {
                 ShizukuBridge.requestPermission();
                 body.postDelayed(this::render, 900);
@@ -95,10 +95,10 @@ public class BackgroundActivity extends Screen {
         }
 
         if (available && permission && !alive) {
-            Button start = button(this, "Start Buddy helper", true);
+            Button start = button(this, "Запустить фоновый модуль Buddy", true);
             start.setOnClickListener(v -> {
                 start.setEnabled(false);
-                start.setText("Starting…");
+                start.setText("Запуск…");
                 ShizukuBridge.start(this, error -> runOnUiThread(() -> {
                     if (error == null) {
                         Prefs.setBackgroundPaired(this, true);
@@ -114,7 +114,7 @@ public class BackgroundActivity extends Screen {
         }
 
         if (alive) {
-            Button stop = button(this, "Stop helper", false);
+            Button stop = button(this, "Остановить модуль", false);
             stop.setOnClickListener(v -> {
                 Background.stopHelper(this);
                 body.postDelayed(this::render, 700);
@@ -122,7 +122,7 @@ public class BackgroundActivity extends Screen {
             body.addView(stop, big(8));
         }
 
-        body.addView(title(this, "First-time setup on Android 10", 16), gap(22));
+        body.addView(title(this, "Первоначальная настройка на Android 10", 16), gap(22));
         body.addView(text(this,
                 "1. Install the Shizuku app on the phone and open it.\n"
                 + "2. Enable Developer options and USB debugging in Android Settings.\n"
@@ -132,10 +132,10 @@ public class BackgroundActivity extends Screen {
                 + "6. Tap Start Buddy helper. The helper is then managed by Buddy itself.",
                 13, TEXT), gap(8));
         body.addView(text(this,
-                "Important: Android 10 cannot start Shizuku from Buddy alone on a non-rooted phone. The computer is needed only to start Shizuku after a phone reboot. Buddy does not use a terminal app on the phone. Shizuku started through ADB normally runs as shell UID 2000, not root.",
+                "Важно: на нерутированном Android 10 Buddy не может самостоятельно запустить Shizuku. Компьютер нужен только для повторного запуска Shizuku после перезагрузки телефона. На телефоне не требуется вводить команды. При запуске через ADB Shizuku обычно работает с UID shell 2000, а не с root-доступом.",
                 12, MUTED), gap(12));
 
-        body.addView(title(this, "Background behavior", 16), gap(20));
+        body.addView(title(this, "Настройки фонового режима", 16), gap(20));
         LinearLayout defaultSwitch = switchRow(this, getString(R.string.background_default),
                 getString(R.string.background_default_info), Prefs.backgroundDefault(this),
                 on -> Prefs.setBackgroundDefault(this, on));
@@ -169,7 +169,7 @@ public class BackgroundActivity extends Screen {
 
         Button remove = button(this, getString(R.string.background_remove), false);
         remove.setOnClickListener(v -> confirmSheet(this, getString(R.string.background_remove),
-                "Stop Buddy's helper and clear the local Shizuku setup state?",
+                "Остановить фоновый модуль Buddy и сбросить локальную настройку Shizuku?",
                 getString(R.string.background_remove), true, () -> {
                     Background.remove(this);
                     render();
