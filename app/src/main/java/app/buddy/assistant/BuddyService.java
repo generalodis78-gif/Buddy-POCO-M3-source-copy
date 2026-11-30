@@ -182,7 +182,7 @@ public class BuddyService extends AccessibilityService implements McpServer.Hand
         Schedules.serviceStarted(this); // scheduled tasks' alarms, again after an update or a restart
         Events.start(this); // and the events that start them (charger, Wi-Fi, Bluetooth, the day's first unlock)
         HiddenMute.check(this); // apps an earlier Buddy silenced on a hidden screen are heard again
-        DebugLock.start(this); // Wireless debugging back on when the phone switches it off
+        // Shizuku lifecycle is managed by Background mode; no Wireless debugging watcher.
         // background mode's helper, when the phone was restarted and the user asked for that (not right away: the
         // phone is still busy starting up, and Wi-Fi may not be there yet)
         main.postDelayed(() -> Background.afterRestart(this), 20_000);
