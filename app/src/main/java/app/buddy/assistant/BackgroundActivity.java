@@ -124,12 +124,12 @@ public class BackgroundActivity extends Screen {
 
         body.addView(title(this, "Первоначальная настройка на Android 10", 16), gap(22));
         body.addView(text(this,
-                "1. Install the Shizuku app on the phone and open it.\n"
-                + "2. Enable Developer options and USB debugging in Android Settings.\n"
-                + "3. Connect the phone to a computer with a USB cable and approve the computer's debugging prompt.\n"
-                + "4. On the computer, run the Shizuku start command shown by the Shizuku app's Start via USB debugging instructions.\n"
-                + "5. Return here, tap Open Shizuku if needed, then Grant Buddy permission.\n"
-                + "6. Tap Start Buddy helper. The helper is then managed by Buddy itself.",
+                "1. Установите приложение Shizuku на телефон и откройте его.\n"
+                + "2. В настройках Android включите «Для разработчиков» и «Отладку по USB».\n"
+                + "3. Подключите телефон к компьютеру USB-кабелем и подтвердите запрос на отладку на телефоне.\n"
+                + "4. На компьютере выполните команду запуска Shizuku, которую показывает само приложение в разделе запуска через USB.\n"
+                + "5. Вернитесь сюда, откройте Shizuku и выдайте Buddy разрешение.\n"
+                + "6. Нажмите «Запустить фоновый модуль Buddy». Дальше модулем управляет сама Buddy.",
                 13, TEXT), gap(8));
         body.addView(text(this,
                 "Важно: на нерутированном Android 10 Buddy не может самостоятельно запустить Shizuku. Компьютер нужен только для повторного запуска Shizuku после перезагрузки телефона. На телефоне не требуется вводить команды. При запуске через ADB Shizuku обычно работает с UID shell 2000, а не с root-доступом.",
