@@ -66,8 +66,27 @@ jobs:
           assert "buddyMcpAlive" in shell and "8765" in shell, (
               "The shell-user helper must exit when Buddy's MCP owner disappears"
           )
-          assert "ANDROID_ADB_SERVER_PORT=5138" in background and "adb kill-server" in background, (
-              "The temporary in-app ADB server must be stopped after helper launch"
+          shizuku = (root / "ShizukuBridge.java").read_text(encoding="utf-8")
+          activity = (root / "BackgroundActivity.java").read_text(encoding="utf-8")
+          manifest = Path("app/src/main/AndroidManifest.xml").read_text(encoding="utf-8")
+          gradle = Path("app/build.gradle.kts").read_text(encoding="utf-8")
+          assert "ShizukuBridge.start" in background and "ShizukuBridge.stop" in background, (
+              "Background lifecycle must use the Shizuku bridge"
+          )
+          assert "bindUserService" in shizuku and "ShellUserService.class" in shizuku, (
+              "Shizuku must launch the shell helper as a UserService"
+          )
+          assert "getUid()" in shizuku and "uid != 2000" in shizuku, (
+              "Shizuku must validate shell/root identity before starting the helper"
+          )
+          assert "rikka.shizuku.ShizukuProvider" in manifest and "INTERACT_ACROSS_USERS_FULL" in manifest, (
+              "Shizuku provider must be registered with its documented access permission"
+          )
+          assert "dev.rikka.shizuku:api" in gradle and "dev.rikka.shizuku:provider" in gradle, (
+              "Shizuku API and provider dependencies must be included"
+          )
+          assert "Wireless debugging" not in activity and "Pair device with pairing code" not in activity, (
+              "Background mode UI must not expose the Android 11+ wireless pairing flow"
           )
           assert "new ServerSocket(port" in shell, "The background helper must bind its registered port"
           assert "Authorization: Bearer " in shell and "Prefs.token(c)" in background, (
