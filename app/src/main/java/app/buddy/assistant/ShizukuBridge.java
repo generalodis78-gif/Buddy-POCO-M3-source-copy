@@ -46,6 +46,13 @@ final class ShizukuBridge {
             binding.set(false);
             connection = null;
         });
+        Shizuku.addRequestPermissionResultListener((requestCode, result) -> {
+            if (requestCode == REQUEST_CODE) {
+                lastError = result == PackageManager.PERMISSION_GRANTED
+                        ? ""
+                        : "Buddy's Shizuku permission was denied. Grant it in Shizuku and try again.";
+            }
+        });
     }
 
     static boolean available() {
