@@ -71,3 +71,11 @@ android {
         buildConfig = false
     }
 }
+
+dependencies {
+    // Shizuku API: starts Buddy's background helper as Android's shell user (UID 2000).
+    // Keep API and provider on the same version; Android 10 / API 29 is supported.
+    val shizukuVersion = "13.1.5"
+    implementation("dev.rikka.shizuku:api:$shizukuVersion")
+    implementation("dev.rikka.shizuku:provider:$shizukuVersion")
+}
