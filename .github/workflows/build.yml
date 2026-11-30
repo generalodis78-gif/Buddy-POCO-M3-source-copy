@@ -32,7 +32,7 @@ jobs:
           declarations = {}
           for path in root.glob("*.java"):
               source = path.read_text(encoding="utf-8")
-              match = re.search(r"static final int PORT\\s*=\\s*(\\d+)", source)
+              match = re.search(r"static final int PORT\s*=\s*(\d+)", source)
               if match:
                   declarations[path.name] = int(match.group(1))
 
@@ -56,7 +56,7 @@ jobs:
               assert "termux" not in source.lower(), f"Termux integration remains in {path}"
           for path in Path("app/src/main/res").rglob("strings.xml"):
               assert "termux" not in path.read_text(encoding="utf-8").lower(), (
-                  f"Legacy Termux UI/resource text remains in {path}"
+                  f"Termux UI/resource text remains in {path}"
               )
           background = (root / "Background.java").read_text(encoding="utf-8")
           shell = (root / "Shell.java").read_text(encoding="utf-8")
@@ -119,6 +119,7 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6
 
+      # proot, talloc, libandroid-shmem and the pty helper, from source with a fixed NDK
       - name: Build native libraries
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION" >/dev/null
@@ -126,6 +127,8 @@ jobs:
         env:
           NDK_VERSION: 27.2.12479018
 
+      # Release signing is optional: add the BUDDY_KEYSTORE_BASE64 and BUDDY_KEYSTORE_PASSWORD
+      # repository secrets to get a signed APK; otherwise the APK is unsigned.
       - name: Decode signing key
         env:
           KEYSTORE_BASE64: ${{ secrets.BUDDY_KEYSTORE_BASE64 }}
@@ -134,6 +137,8 @@ jobs:
           echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
           echo "BUDDY_KEYSTORE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
 
+      # github: the release here. fdroid: F-Droid builds it from this source too, and ships this signed copy when its
+      # own build comes out identical (reproducible builds), so users can switch between the two.
       - name: Build release APKs (GitHub and F-Droid)
         env:
           BUDDY_KEYSTORE_PASSWORD: ${{ secrets.BUDDY_KEYSTORE_PASSWORD }}
@@ -143,13 +148,16 @@ jobs:
         run: |
           mkdir -p dist
           apk=$(find app/build/outputs/apk/github/release -name '*.apk' | head -1)
-          cp "$apk" "dist/buddy-${GITHUB_REF_NAME//\\//-}.apk"
+          cp "$apk" "dist/buddy-${GITHUB_REF_NAME//\//-}.apk"
+          # fixed name too, so releases/latest/download/buddy.apk always gets the newest version
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then cp "$apk" dist/buddy.apk; fi
+          # Debug is signed by Gradle's temporary debug key: suitable for a first-install test, not stable updates.
           debug=$(find app/build/outputs/apk/github/debug -name '*.apk' | head -1)
           cp "$debug" dist/buddy-debug-test.apk
           fd=$(find app/build/outputs/apk/fdroid/release -name '*.apk' | head -1)
-          cp "$fd" "dist/fdroid-check-only-${GITHUB_REF_NAME//\\//-}.apk"
-          echo "FDROID_APK=$PWD/dist/fdroid-check-only-${GITHUB_REF_NAME//\\//-}.apk" >> "$GITHUB_ENV"
+          # named so nobody picks it by mistake: it doesn't update itself (F-Droid's Binaries line must match this name)
+          cp "$fd" "dist/fdroid-check-only-${GITHUB_REF_NAME//\//-}.apk"
+          echo "FDROID_APK=$PWD/dist/fdroid-check-only-${GITHUB_REF_NAME//\//-}.apk" >> "$GITHUB_ENV"
           ls -l dist
 
       - name: Verify Android 10 test APK metadata and signature
@@ -162,14 +170,132 @@ jobs:
           grep -q "native-code: 'arm64-v8a'" dist/buddy-debug-test.badging.txt
           "$build_tools/apksigner" verify --verbose dist/buddy-debug-test.apk
 
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: buddy-apks
-          path: dist/
-          if-no-files-found: error
-          retention-days: 14
+          name: buddy-apk
+          path: dist/*.apk
 
-      - name: Publish F-Droid build metadata
+      - name: Publish GitHub release
         if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        # a release made by hand first (with its own notes) just gets the CI-built APKs attached
         run: |
-          echo "F-Droid reproducible build APK: $FDROID_APK"
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" dist/*.apk --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" dist/*.apk --title "Buddy $GITHUB_REF_NAME" --generate-notes
+          fi
+          # which of the APKs to download, at the end of the notes (once)
+          notes=$(gh release view "$GITHUB_REF_NAME" --json body -q .body)
+          case "$notes" in
+            *"Which file?"*) ;;
+            *) printf '%s\n\n%s\n' "$notes" "**Which file?** Download \`buddy.apk\`: it updates itself. Buddy is also on [F-Droid](https://f-droid.org/packages/app.buddy.assistant/), where each version arrives a few days after it is released here. \`fdroid-check-only-$GITHUB_REF_NAME.apk\` is only there for F-Droid's reproducible-build check, and doesn't update itself." \
+                 | gh release edit "$GITHUB_REF_NAME" --notes-file - ;;
+          esac
+
+      # What F-Droid will do: build the fdroid APK again, unsigned, somewhere else, and check it matches the signed one
+      # above but for the signature. After publishing, so a mismatch shows up red without holding the release back.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          submodules: true
+          path: rebuild-check # a second copy at another path, as F-Droid's build machine would have
+
+      # This comparison needs the signed GitHub/F-Droid APK produced with the repository keystore.
+      # Without signing secrets both release APKs are unsigned, so apksigcopier cannot compare signatures.
+      - name: Check the F-Droid APK is reproducible
+        if: env.BUDDY_KEYSTORE != ''
+        run: |
+          pip install --quiet apksigcopier
+          export PATH="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1):$PATH" # apksigner
+          cd rebuild-check
+          ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018" native/build.sh
+          env -u BUDDY_KEYSTORE ./gradlew --no-daemon assembleFdroidRelease
+          unsigned=$(find app/build/outputs/apk/fdroid/release -name '*.apk' | head -1)
+          apksigcopier compare --unsigned "$FDROID_APK" "$unsigned"
+          echo "The F-Droid APK is reproducible"
+
+  # Exercise Buddy's Java/UI/MCP lifecycle on an Android 10 x86_64 emulator.
+  # The release APK is ARM64; its native proot libraries are excluded from this smoke-test copy.
+  emulator-smoke:
+    needs: apk
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download the Android 10 test APK
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: buddy-apk
+          path: dist
+
+      - name: Run Android 10 x86_64 emulator and network-port diagnostics
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        env:
+          ANDROID_I_WANT_MY_TCG: "yes"
+        with:
+          api-level: 29
+          target: default
+          arch: x86_64
+          profile: pixel_2
+          emulator-boot-timeout: 300
+          emulator-options: -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect
+          disable-animations: true
+          script: |
+            set -euo pipefail
+            # This smoke test exercises Java/UI/MCP lifecycle on x86_64. The production APK remains ARM64;
+            # native proot libraries are omitted only from this temporary emulator copy.
+            mkdir -p /tmp/buddy-smoke-apk
+            unzip -q dist/buddy-debug-test.apk -d /tmp/buddy-smoke-apk
+            rm -rf /tmp/buddy-smoke-apk/lib /tmp/buddy-smoke-apk/META-INF
+            (cd /tmp/buddy-smoke-apk && zip -qr /tmp/buddy-smoke-unsigned.apk .)
+            sdkmanager --sdk_root=/usr/local/lib/android/sdk --install "build-tools;35.0.0"
+            sdkmanager --sdk_root=/usr/local/lib/android/sdk --list_installed
+            test -x /usr/local/lib/android/sdk/build-tools/35.0.0/zipalign
+            test -x /usr/local/lib/android/sdk/build-tools/35.0.0/apksigner
+            /usr/local/lib/android/sdk/build-tools/35.0.0/zipalign -f -p 4 /tmp/buddy-smoke-unsigned.apk /tmp/buddy-smoke-aligned.apk
+            keytool -genkeypair -keystore /tmp/buddy-smoke.keystore -storepass android -keypass android -alias buddytest -dname "CN=Buddy Emulator Test" -keyalg RSA -keysize 2048 -validity 10000 -noprompt
+            /usr/local/lib/android/sdk/build-tools/35.0.0/apksigner sign --ks /tmp/buddy-smoke.keystore --ks-key-alias buddytest --ks-pass pass:android --key-pass pass:android --out /tmp/buddy-smoke.apk /tmp/buddy-smoke-aligned.apk
+            adb install -r /tmp/buddy-smoke.apk
+            adb shell settings put secure enabled_accessibility_services app.buddy.assistant/app.buddy.assistant.BuddyService
+            adb shell settings put secure accessibility_enabled 1
+            adb shell monkey -p app.buddy.assistant 1
+            sleep 20
+
+            adb forward tcp:18765 tcp:8765
+            python3 -c 'import socket; s=socket.create_connection(("127.0.0.1",18765),timeout=8); s.settimeout(8); s.sendall(b"GET /mcp HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"); response=s.recv(4096); s.close(); assert b"401" in response, f"MCP auth check failed: {response!r}"; print("PASS: MCP listener on 8765 responds and rejects unauthenticated access")'
+
+            adb shell cat /proc/net/tcp /proc/net/tcp6 > /tmp/buddy-tcp.txt
+            python3 -c 'lines=open("/tmp/buddy-tcp.txt",encoding="utf-8"); rows=[x.split() for x in lines if len(x.split())>=4 and x.split()[3]=="0A"]; listeners=[x[1] for x in rows if int(x[1].rsplit(":",1)[1],16)==8765]; ports={int(x[1].rsplit(":",1)[1],16) for x in rows}; assert len(listeners)==1 and listeners[0].startswith("0100007F:"), f"Expected one loopback MCP listener, got {listeners}"; assert not ports.intersection({8766,8767,8771,8772,5138}), f"Unexpected idle Buddy listener ports: {ports.intersection({8766,8767,8771,8772,5138})}"; print("PASS: one MCP listener; idle auxiliary ports are closed")'
+
+            # Verify the Accessibility-backed runtime survives app backgrounding and screen-off.
+            adb shell input keyevent 3
+            sleep 20
+            python3 -c 'import socket; s=socket.create_connection(("127.0.0.1",18765),timeout=8); s.settimeout(8); s.sendall(b"GET /mcp HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"); response=s.recv(4096); s.close(); assert b"401" in response, f"MCP unavailable after HOME: {response!r}"; print("PASS: MCP remains available after HOME backgrounding")'
+            adb shell input keyevent 26
+            sleep 15
+            python3 -c 'import socket; s=socket.create_connection(("127.0.0.1",18765),timeout=8); s.settimeout(8); s.sendall(b"GET /mcp HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"); response=s.recv(4096); s.close(); assert b"401" in response, f"MCP unavailable with screen off: {response!r}"; print("PASS: MCP remains available with screen off")'
+            adb shell input keyevent 26
+
+            adb forward --remove-all
+            adb shell settings put secure enabled_accessibility_services ""
+            adb shell settings put secure accessibility_enabled 0
+            for attempt in $(seq 1 30); do
+              adb shell cat /proc/net/tcp /proc/net/tcp6 > /tmp/buddy-stop-tcp.txt
+              if python3 -c 'rows=[x.split() for x in open("/tmp/buddy-stop-tcp.txt",encoding="utf-8")]; ports={int(x[1].rsplit(":",1)[1],16) for x in rows if len(x)>=4 and x[3]=="0A"}; raise SystemExit(0 if not ports.intersection({8765,8766,8767,8771,8772,5138}) else 1)'
+              then
+                echo "PASS: Buddy listener ports closed after Accessibility service shutdown"
+                break
+              fi
+              if [ "$attempt" -eq 30 ]; then
+                echo "FAIL: Buddy listener ports remained open after service shutdown"
+                adb logcat -d -s AndroidRuntime:E BuddyMcp:W
+                exit 1
+              fi
+              sleep 1
+            done
+
+            adb uninstall app.buddy.assistant
+            if adb shell pidof app.buddy.assistant >/dev/null 2>&1; then
+              echo "FAIL: Buddy process remains after uninstall"
+              exit 1
+            fi
+            echo "PASS: uninstall leaves no Buddy process"
