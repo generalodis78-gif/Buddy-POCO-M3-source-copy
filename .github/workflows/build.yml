@@ -339,38 +339,47 @@ jobs:
 
             # Open the exact screen that previously closed Buddy when Shizuku/ADB was unavailable.
             adb logcat -c
-            # Reproduce the actual Settings -> Background and automation -> Background mode navigation.
-            adb shell am start -n app.buddy.assistant/.SetupActivity --es page background
-            sleep 3
-            adb shell uiautomator dump /sdcard/buddy-settings.xml >/dev/null
-            adb exec-out cat /sdcard/buddy-settings.xml > /tmp/buddy-settings.xml
+            # Navigate only through the exported launcher + real UI taps. Settings screens are private Activities.
             python3 - <<'PY'
-            import re
-            import xml.etree.ElementTree as ET
-            root = ET.parse("/tmp/buddy-settings.xml").getroot()
-            match = next((n for n in root.iter("node") if n.attrib.get("text") == "Background mode"), None)
-            if match is None:
-                raise SystemExit("FAIL: Background mode row not found on Settings page")
-            bounds = re.search(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", match.attrib["bounds"])
-            if bounds is None:
-                raise SystemExit("FAIL: Could not parse Background mode row bounds")
-            x1, y1, x2, y2 = map(int, bounds.groups())
-            print(f"Tap Background mode row at {((x1+x2)//2, (y1+y2)//2)}")
-            open("/tmp/buddy-background-tap.txt", "w").write(f"{(x1+x2)//2} {(y1+y2)//2}")
-            PY
-            read tap_x tap_y < /tmp/buddy-background-tap.txt
-            adb shell input tap "$tap_x" "$tap_y"
-            sleep 4
-            adb shell dumpsys activity activities | grep -q 'BackgroundActivity'
-            adb shell pidof app.buddy.assistant >/dev/null
-            if adb logcat -d -s AndroidRuntime:E | grep -q 'FATAL EXCEPTION'; then
-              adb logcat -d -s AndroidRuntime:E
-              echo "FAIL: BackgroundActivity crashed on Android 10 without Shizuku"
-              exit 1
-            fi
-            echo "PASS: Settings navigation opens and retains BackgroundActivity without Shizuku"
+            import subprocess, time, xml.etree.ElementTree as ET, re
 
-            adb forward tcp:18765 tcp:8765
+            def adb(*args, capture=False):
+                if capture:
+                    return subprocess.check_output(["adb", *args], text=True)
+                subprocess.run(["adb", *args], check=True)
+
+            def tap_text(label):
+                adb("shell", "uiautomator", "dump", "/sdcard/buddy-ui.xml")
+                xml = adb("exec-out", "cat", "/sdcard/buddy-ui.xml", capture=True)
+                root = ET.fromstring(xml)
+                node = next((n for n in root.iter("node") if n.attrib.get("text") == label and n.attrib.get("clickable") == "true"), None)
+                if node is None:
+                    node = next((n for n in root.iter("node") if n.attrib.get("text") == label), None)
+                if node is None:
+                    raise SystemExit(f"FAIL: UI text not found: {label}")
+                m = re.search(r"\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]", node.attrib["bounds"])
+                if not m:
+                    raise SystemExit(f"FAIL: Could not parse bounds for {label}")
+                x1,y1,x2,y2 = map(int,m.groups())
+                adb("shell","input","tap",str((x1+x2)//2),str((y1+y2)//2))
+                time.sleep(3)
+                print(f"Tapped: {label}")
+
+            tap_text("Settings")
+            tap_text("Background and automation")
+            tap_text("Background mode")
+            activities = adb("shell","dumpsys","activity","activities",capture=True)
+            if "BackgroundActivity" not in activities:
+                raise SystemExit("FAIL: BackgroundActivity is not the foreground activity after UI navigation")
+            adb("shell","pidof","app.buddy.assistant")
+            logs = adb("logcat","-d","-s","AndroidRuntime:E",capture=True)
+            if "FATAL EXCEPTION" in logs:
+                print(logs)
+                raise SystemExit("FAIL: BackgroundActivity crashed on Android 10 without Shizuku")
+            print("PASS: Settings -> Background and automation -> Background mode opens BackgroundActivity without Shizuku")
+            PY
+
+                        adb forward tcp:18765 tcp:8765
             python3 -c 'import socket; s=socket.create_connection(("127.0.0.1",18765),timeout=8); s.settimeout(8); s.sendall(b"GET /mcp HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"); response=s.recv(4096); s.close(); assert b"401" in response, f"MCP auth check failed: {response!r}"; print("PASS: MCP listener on 8765 responds and rejects unauthenticated access")'
 
             adb shell cat /proc/net/tcp /proc/net/tcp6 > /tmp/buddy-tcp.txt
