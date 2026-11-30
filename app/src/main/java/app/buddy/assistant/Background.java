@@ -520,7 +520,9 @@ final class Background {
     static boolean alive(Context c) {
         try {
             return call(c, "ping").trim().startsWith(Shell.VERSION + " ");
-        } catch (IOException e) {
+        } catch (Throwable e) {
+            // A missing/stopped Shizuku helper is a normal setup state, not a reason to crash Settings.
+            android.util.Log.w("BuddyBackground", "Helper health check failed", e);
             return false;
         }
     }
