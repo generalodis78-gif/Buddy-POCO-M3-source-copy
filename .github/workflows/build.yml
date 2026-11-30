@@ -247,17 +247,13 @@ jobs:
             unzip -q dist/buddy-debug-test.apk -d /tmp/buddy-smoke-apk
             rm -rf /tmp/buddy-smoke-apk/lib /tmp/buddy-smoke-apk/META-INF
             (cd /tmp/buddy-smoke-apk && zip -qr /tmp/buddy-smoke-unsigned.apk .)
-            yes | sdkmanager --sdk_root=/usr/local/lib/android/sdk --install "build-tools;35.0.0"
-            BUILD_TOOLS=/usr/local/lib/android/sdk/build-tools/35.0.0
-            if [ ! -x "$BUILD_TOOLS/zipalign" ] || [ ! -x "$BUILD_TOOLS/apksigner" ]; then
-              echo "Requested Android Build Tools are not installed; listing available tools"
-              ls -la /usr/local/lib/android/sdk/build-tools || true
-              sdkmanager --sdk_root=/usr/local/lib/android/sdk --list_installed
-              exit 1
-            fi
-            "$BUILD_TOOLS/zipalign" -f -p 4 /tmp/buddy-smoke-unsigned.apk /tmp/buddy-smoke-aligned.apk
+            sdkmanager --sdk_root=/usr/local/lib/android/sdk --install "build-tools;35.0.0"
+            sdkmanager --sdk_root=/usr/local/lib/android/sdk --list_installed
+            test -x /usr/local/lib/android/sdk/build-tools/35.0.0/zipalign
+            test -x /usr/local/lib/android/sdk/build-tools/35.0.0/apksigner
+            /usr/local/lib/android/sdk/build-tools/35.0.0/zipalign -f -p 4 /tmp/buddy-smoke-unsigned.apk /tmp/buddy-smoke-aligned.apk
             keytool -genkeypair -keystore /tmp/buddy-smoke.keystore -storepass android -keypass android -alias buddytest -dname "CN=Buddy Emulator Test" -keyalg RSA -keysize 2048 -validity 10000 -noprompt
-            "$BUILD_TOOLS/apksigner" sign --ks /tmp/buddy-smoke.keystore --ks-key-alias buddytest --ks-pass pass:android --key-pass pass:android --out /tmp/buddy-smoke.apk /tmp/buddy-smoke-aligned.apk
+            /usr/local/lib/android/sdk/build-tools/35.0.0/apksigner sign --ks /tmp/buddy-smoke.keystore --ks-key-alias buddytest --ks-pass pass:android --key-pass pass:android --out /tmp/buddy-smoke.apk /tmp/buddy-smoke-aligned.apk
             adb install -r /tmp/buddy-smoke.apk
             adb shell settings put secure enabled_accessibility_services app.buddy.assistant/app.buddy.assistant.BuddyService
             adb shell settings put secure accessibility_enabled 1
