@@ -132,7 +132,7 @@ public class BackgroundActivity extends Screen {
                 + "6. Tap Start Buddy helper. The helper is then managed by Buddy itself.",
                 13, TEXT), gap(8));
         body.addView(text(this,
-                "Important: Android 10 cannot start Shizuku from Buddy alone on a non-rooted phone. The computer is needed only to start Shizuku after a phone reboot. No Termux commands are used. Shizuku started through ADB normally runs as shell UID 2000, not root.",
+                "Important: Android 10 cannot start Shizuku from Buddy alone on a non-rooted phone. The computer is needed only to start Shizuku after a phone reboot. Buddy does not use a terminal app on the phone. Shizuku started through ADB normally runs as shell UID 2000, not root.",
                 12, MUTED), gap(12));
 
         body.addView(title(this, "Background behavior", 16), gap(20));
