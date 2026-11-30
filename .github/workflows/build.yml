@@ -247,7 +247,7 @@ jobs:
             unzip -q dist/buddy-debug-test.apk -d /tmp/buddy-smoke-apk
             rm -rf /tmp/buddy-smoke-apk/lib /tmp/buddy-smoke-apk/META-INF
             (cd /tmp/buddy-smoke-apk && zip -qr /tmp/buddy-smoke-unsigned.apk .)
-            SDK_ROOT="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+            SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
             sdkmanager --install "build-tools;35.0.0"
             BUILD_TOOLS="$(find "$SDK_ROOT/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
             "$BUILD_TOOLS/zipalign" -f -p 4 /tmp/buddy-smoke-unsigned.apk /tmp/buddy-smoke-aligned.apk
