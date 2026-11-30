@@ -351,7 +351,7 @@ jobs:
             match = next((n for n in root.iter("node") if n.attrib.get("text") == "Background mode"), None)
             if match is None:
                 raise SystemExit("FAIL: Background mode row not found on Settings page")
-            bounds = re.search(r"\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]", match.attrib["bounds"])
+            bounds = re.search(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", match.attrib["bounds"])
             if bounds is None:
                 raise SystemExit("FAIL: Could not parse Background mode row bounds")
             x1, y1, x2, y2 = map(int, bounds.groups())
