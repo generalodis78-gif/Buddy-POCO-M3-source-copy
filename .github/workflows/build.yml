@@ -355,20 +355,30 @@ jobs:
             adb forward --remove-all
             adb shell settings delete secure enabled_accessibility_services
             adb shell settings put secure accessibility_enabled 0
-            for attempt in $(seq 1 30); do
-              adb shell cat /proc/net/tcp /proc/net/tcp6 > /tmp/buddy-stop-tcp.txt
-              if python3 -c 'rows=[x.split() for x in open("/tmp/buddy-stop-tcp.txt",encoding="utf-8")]; ports={int(x[1].rsplit(":",1)[1],16) for x in rows if len(x)>=4 and x[3]=="0A"}; raise SystemExit(0 if not ports.intersection({8765,8766,8767,8771,8772,5138}) else 1)'
-              then
-                echo "PASS: Buddy listener ports closed after Accessibility service shutdown"
-                break
-              fi
-              if [ "$attempt" -eq 30 ]; then
-                echo "FAIL: Buddy listener ports remained open after service shutdown"
-                adb logcat -d -s AndroidRuntime:E BuddyMcp:W
-                exit 1
-              fi
-              sleep 1
-            done
+            python3 - <<'PY'
+            import subprocess
+            import time
+
+            watched = {8765, 8766, 8767, 8771, 8772, 5138}
+            for attempt in range(30):
+                raw = subprocess.check_output(
+                    ["adb", "shell", "cat", "/proc/net/tcp", "/proc/net/tcp6"],
+                    text=True,
+                )
+                listeners = set()
+                for line in raw.splitlines():
+                    fields = line.split()
+                    if len(fields) >= 4 and fields[3] == "0A":
+                        listeners.add(int(fields[1].rsplit(":", 1)[1], 16))
+                remaining = listeners & watched
+                if not remaining:
+                    print("PASS: Buddy listener ports closed after Accessibility service shutdown")
+                    break
+                if attempt == 29:
+                    subprocess.run(["adb", "logcat", "-d", "-s", "AndroidRuntime:E", "BuddyMcp:W"])
+                    raise SystemExit(f"FAIL: Buddy listener ports remained open: {sorted(remaining)}")
+                time.sleep(1)
+            PY
 
             adb uninstall app.buddy.assistant
             if adb shell pidof app.buddy.assistant >/dev/null 2>&1; then
