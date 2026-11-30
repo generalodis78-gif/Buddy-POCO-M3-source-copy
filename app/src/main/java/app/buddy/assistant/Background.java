@@ -801,10 +801,10 @@ final class Background {
      * The switch "Start again after a restart". Turned on, it is for the restarts to come: the boot the phone is in
      * counts as done, so a helper that isn't running now is still the user's to start.
      */
+    /** Automatic restart is intentionally disabled: Android 10 Shizuku must be restarted from USB ADB after reboot. */
     static void setRestart(Context c, boolean on) {
-        Prefs.setBackgroundRestart(c, on);
+        Prefs.setBackgroundRestart(c, false);
         restartNote = null;
-        if (on) Prefs.setBackgroundRestartTries(c, boot(c), RESTART_TRIES);
     }
 
     /** Why the helper wasn't started again after this restart, for the Background mode screen, or null. */
@@ -823,27 +823,9 @@ final class Background {
      * user instead), or the pairing is gone. Nothing is said to the user; the Background mode screen shows why.
      */
     static void afterRestart(final BuddyService svc) {
-        if (BuddyService.get() != svc || !Prefs.backgroundRestart(svc) || !setUp(svc) || restarting) return;
-        final int boot = boot(svc);
-        if (boot < 0) return;
-        if (Prefs.backgroundRestartBoot(svc) != boot) Prefs.setBackgroundRestartTries(svc, boot, 0);
-        if (Prefs.backgroundRestartTries(svc) >= RESTART_TRIES) return;
-        if (android.os.SystemClock.elapsedRealtime() < restartNotBefore) return; // (its turn comes: see below)
-        if (svc.getSystemService(android.app.KeyguardManager.class).isKeyguardLocked()) return; // again when it's unlocked
-        restarting = true;
-        new Thread(() -> {
-            long again = 0;
-            try {
-                again = restartTry(svc, boot);
-            } catch (Exception ignored) {
-            } finally {
-                restarting = false;
-            }
-            if (again > 0) {
-                restartNotBefore = android.os.SystemClock.elapsedRealtime() + again;
-                svc.mainHandler().postDelayed(() -> afterRestart(svc), again + 500);
-            }
-        }, "background-restart").start();
+        // Shizuku's ADB-launched server does not survive a reboot on a non-rooted Android 10 device.
+        // Do not fall back to the removed Wireless debugging automation.
+        if (svc != null && Prefs.backgroundRestart(svc)) Prefs.setBackgroundRestart(svc, false);
     }
 
     /** One try. When to try again (ms from now), or 0: it runs, it waits for Wi-Fi, or it's given up for this boot. */
