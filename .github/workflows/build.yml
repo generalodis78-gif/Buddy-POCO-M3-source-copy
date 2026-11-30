@@ -295,7 +295,7 @@ jobs:
             adb shell input keyevent 26
 
             adb forward --remove-all
-            adb shell settings put secure enabled_accessibility_services ""
+            adb shell settings delete secure enabled_accessibility_services
             adb shell settings put secure accessibility_enabled 0
             for attempt in $(seq 1 30); do
               adb shell cat /proc/net/tcp /proc/net/tcp6 > /tmp/buddy-stop-tcp.txt
