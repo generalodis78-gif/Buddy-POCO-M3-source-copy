@@ -124,6 +124,63 @@ jobs:
           print("PASS: ports 8765/8766/8771/8772 are unique; legacy SSH removed; helper is owner-bound; MCP interfaces are intentional")
           PY
 
+  shizuku-contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Audit Shizuku API, permission and Binder contract
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          root = Path("app/src/main/java/app/buddy/assistant")
+          bridge = (root / "ShizukuBridge.java").read_text(encoding="utf-8")
+          service = (root / "ShellUserService.java").read_text(encoding="utf-8")
+          manifest = Path("app/src/main/AndroidManifest.xml").read_text(encoding="utf-8")
+          gradle = Path("app/build.gradle.kts").read_text(encoding="utf-8")
+          assert "addBinderReceivedListenerSticky" in bridge and "addBinderDeadListener" in bridge
+          assert "addRequestPermissionResultListener" in bridge, "Permission result must be observed explicitly"
+          assert "requestPermission(REQUEST_CODE)" in bridge
+          assert "checkSelfPermission()" in bridge and "getUid()" in bridge
+          assert "uid != 2000" in bridge and "uid != 0" in bridge
+          assert "bindUserService(ARGS, conn)" in bridge and "unbindUserService(ARGS, conn, true)" in bridge
+          assert "new ComponentName(" in bridge and "ShellUserService.class.getName()" in bridge
+          assert "IBinder.FIRST_CALL_TRANSACTION" in service and "16777115" in service
+          assert "data.enforceInterface(DESCRIPTOR)" in service
+          assert "Shell.main(new String[]{String.valueOf(port), helperToken, mcpToken})" in service
+          assert "attachInterface(null, DESCRIPTOR)" in service
+          assert "rikka.shizuku.ShizukuProvider" in manifest
+          assert 'android:authorities="${applicationId}.shizuku"' in manifest
+          assert "android.permission.INTERACT_ACROSS_USERS_FULL" in manifest
+          assert "dev.rikka.shizuku:api" in gradle and "dev.rikka.shizuku:provider" in gradle
+          print("PASS: Shizuku permission, UID, provider, Binder start and destroy contracts")
+          PY
+
+  background-lifecycle-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Audit helper lifecycle, port ownership and legacy path removal
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          root = Path("app/src/main/java/app/buddy/assistant")
+          background = (root / "Background.java").read_text(encoding="utf-8")
+          activity = (root / "BackgroundActivity.java").read_text(encoding="utf-8")
+          shell = (root / "Shell.java").read_text(encoding="utf-8")
+          bridge = (root / "ShizukuBridge.java").read_text(encoding="utf-8")
+          assert "ShizukuBridge.start" in bridge and "ShizukuBridge.stop" in background
+          assert "static final int PORT = 8771" in background
+          assert 'InetAddress.getByName("127.0.0.1")' in shell
+          assert "buddyMcpAlive(mcpToken)" in shell
+          assert "Prefs.backgroundToken(app)" in bridge and "Prefs.token(app)" in bridge
+          assert "Prefs.setBackgroundPaired(app, true)" in bridge
+          assert "ShizukuBridge.stop(c)" in background
+          assert "settings put" not in activity.lower()
+          assert "Wireless debugging" not in activity and "Pair device with pairing code" not in activity
+          assert "Termux" not in activity
+          print("PASS: helper starts only through Shizuku, stays loopback-bound, and is stopped with its owner")
+          PY
+
   apk:
     runs-on: ubuntu-latest
     steps:
