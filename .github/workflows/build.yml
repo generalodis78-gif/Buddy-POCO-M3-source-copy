@@ -168,7 +168,8 @@ jobs:
           activity = (root / "BackgroundActivity.java").read_text(encoding="utf-8")
           shell = (root / "Shell.java").read_text(encoding="utf-8")
           bridge = (root / "ShizukuBridge.java").read_text(encoding="utf-8")
-          assert "ShizukuBridge.start" in bridge and "ShizukuBridge.stop" in background
+          assert "static void start(Context context, Callback callback)" in bridge
+          assert "ShizukuBridge.start" in background and "ShizukuBridge.stop" in background
           assert "static final int PORT = 8771" in background
           assert 'InetAddress.getByName("127.0.0.1")' in shell
           assert "buddyMcpAlive(mcpToken)" in shell
