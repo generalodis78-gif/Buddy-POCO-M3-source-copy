@@ -248,8 +248,10 @@ jobs:
             rm -rf /tmp/buddy-smoke-apk/lib /tmp/buddy-smoke-apk/META-INF
             (cd /tmp/buddy-smoke-apk && zip -qr /tmp/buddy-smoke-unsigned.apk .)
             sdkmanager --sdk_root=/usr/local/lib/android/sdk --install "build-tools;35.0.0"
-            test -x /usr/local/lib/android/sdk/build-tools/35.0.0/zipalign
-            /usr/local/lib/android/sdk/build-tools/35.0.0/zipalign -f -p 4 /tmp/buddy-smoke-unsigned.apk /tmp/buddy-smoke-aligned.apk
+            BUILD_TOOLS=/usr/local/lib/android/sdk/build-tools/35.0.0
+            test -x "$BUILD_TOOLS/zipalign"
+            test -x "$BUILD_TOOLS/apksigner"
+            "$BUILD_TOOLS/zipalign" -f -p 4 /tmp/buddy-smoke-unsigned.apk /tmp/buddy-smoke-aligned.apk
             keytool -genkeypair -keystore /tmp/buddy-smoke.keystore -storepass android -keypass android -alias buddytest -dname "CN=Buddy Emulator Test" -keyalg RSA -keysize 2048 -validity 10000 -noprompt
             "$BUILD_TOOLS/apksigner" sign --ks /tmp/buddy-smoke.keystore --ks-key-alias buddytest --ks-pass pass:android --key-pass pass:android --out /tmp/buddy-smoke.apk /tmp/buddy-smoke-aligned.apk
             adb install -r /tmp/buddy-smoke.apk
@@ -289,6 +291,33 @@ jobs:
                 assert port not in ports, f"Buddy auxiliary port {port} must be closed while its feature is idle"
             print("PASS: one MCP listener; microphone, shell helper, local model, ADB and legacy SSH ports are closed")
             PY
+
+            # Verify the Accessibility-backed runtime survives app backgrounding and screen-off.
+            adb shell input keyevent 3
+            sleep 20
+            python3 - <<'PY'
+            import socket
+            s = socket.create_connection(("127.0.0.1", 18765), timeout=8)
+            s.settimeout(8)
+            s.sendall(b"GET /mcp HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n")
+            response = s.recv(4096)
+            s.close()
+            assert b"401" in response, f"MCP listener unavailable after HOME: {response!r}"
+            print("PASS: MCP remains available after HOME backgrounding")
+            PY
+            adb shell input keyevent 26
+            sleep 15
+            python3 - <<'PY'
+            import socket
+            s = socket.create_connection(("127.0.0.1", 18765), timeout=8)
+            s.settimeout(8)
+            s.sendall(b"GET /mcp HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n")
+            response = s.recv(4096)
+            s.close()
+            assert b"401" in response, f"MCP listener unavailable after screen-off: {response!r}"
+            print("PASS: MCP remains available with screen off")
+            PY
+            adb shell input keyevent 26
 
             adb forward --remove-all
             adb shell settings put secure enabled_accessibility_services ""
