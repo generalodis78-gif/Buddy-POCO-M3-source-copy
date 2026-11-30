@@ -110,6 +110,16 @@ final class ShizukuBridge {
             callback.onResult("Buddy's Shizuku helper is already starting. Wait a few seconds and check again.");
             return;
         }
+        // A previous helper may have exited after its MCP owner disappeared. Remove its stale
+        // UserService before binding a fresh one; otherwise its old Binder connection can linger.
+        ServiceConnection previous = connection;
+        if (previous != null) {
+            try {
+                Shizuku.unbindUserService(ARGS, previous, true);
+            } catch (Throwable ignored) {
+            }
+            connection = null;
+        }
 
         final Context app = context.getApplicationContext();
         ServiceConnection conn = new ServiceConnection() {
@@ -136,6 +146,7 @@ final class ShizukuBridge {
                             if (Background.alive(app)) {
                                 Prefs.setBackgroundPaired(app, true);
                                 lastError = "";
+                                binding.set(false);
                                 callback.onResult(null);
                                 return;
                             }
@@ -157,6 +168,7 @@ final class ShizukuBridge {
 
             @Override public void onServiceDisconnected(ComponentName name) {
                 binding.set(false);
+                connection = null;
                 lastError = "Buddy's Shizuku UserService disconnected.";
             }
         };
