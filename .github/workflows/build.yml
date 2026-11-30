@@ -357,7 +357,7 @@ jobs:
                     node = next((n for n in root.iter("node") if n.attrib.get("text") == label), None)
                 if node is None:
                     raise SystemExit(f"FAIL: UI text not found: {label}")
-                m = re.search(r"\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]", node.attrib["bounds"])
+                m = re.search(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", node.attrib["bounds"])
                 if not m:
                     raise SystemExit(f"FAIL: Could not parse bounds for {label}")
                 x1,y1,x2,y2 = map(int,m.groups())
