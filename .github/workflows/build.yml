@@ -339,7 +339,24 @@ jobs:
 
             # Open the exact screen that previously closed Buddy when Shizuku/ADB was unavailable.
             adb logcat -c
-            adb shell am start -n app.buddy.assistant/.BackgroundActivity
+            # Reproduce the actual Settings -> Background and automation -> Background mode navigation.
+            adb shell am start -n app.buddy.assistant/.SetupActivity --es page background
+            sleep 3
+            adb shell uiautomator dump /sdcard/buddy-settings.xml >/dev/null
+            adb exec-out cat /sdcard/buddy-settings.xml > /tmp/buddy-settings.xml
+            python3 - <<'PY'
+            import re
+            xml = open("/tmp/buddy-settings.xml", encoding="utf-8").read()
+            nodes = re.findall(r'<node[^>]*text="([^"]*)"[^>]*bounds="\\[([0-9]+),([0-9]+)\\]\\[([0-9]+),([0-9]+)\\]"', xml)
+            match = next((n for n in nodes if n[0] == "Background mode"), None)
+            if match is None:
+                raise SystemExit("FAIL: Background mode row not found on Settings page")
+            _, x1, y1, x2, y2 = match
+            print(f"Tap Background mode row at {((int(x1)+int(x2))//2, (int(y1)+int(y2))//2)}")
+            open("/tmp/buddy-background-tap.txt", "w").write(f"{(int(x1)+int(x2))//2} {(int(y1)+int(y2))//2}")
+            PY
+            read tap_x tap_y < /tmp/buddy-background-tap.txt
+            adb shell input tap "$tap_x" "$tap_y"
             sleep 4
             adb shell dumpsys activity activities | grep -q 'BackgroundActivity'
             adb shell pidof app.buddy.assistant >/dev/null
@@ -348,7 +365,7 @@ jobs:
               echo "FAIL: BackgroundActivity crashed on Android 10 without Shizuku"
               exit 1
             fi
-            echo "PASS: BackgroundActivity opens without Shizuku and Buddy stays alive"
+            echo "PASS: Settings navigation opens and retains BackgroundActivity without Shizuku"
 
             adb forward tcp:18765 tcp:8765
             python3 -c 'import socket; s=socket.create_connection(("127.0.0.1",18765),timeout=8); s.settimeout(8); s.sendall(b"GET /mcp HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"); response=s.recv(4096); s.close(); assert b"401" in response, f"MCP auth check failed: {response!r}"; print("PASS: MCP listener on 8765 responds and rejects unauthenticated access")'
