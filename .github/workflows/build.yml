@@ -335,7 +335,20 @@ jobs:
             adb shell settings put secure enabled_accessibility_services app.buddy.assistant/app.buddy.assistant.BuddyService
             adb shell settings put secure accessibility_enabled 1
             adb shell monkey -p app.buddy.assistant 1
-            sleep 20
+            sleep 8
+
+            # Open the exact screen that previously closed Buddy when Shizuku/ADB was unavailable.
+            adb logcat -c
+            adb shell am start -n app.buddy.assistant/.BackgroundActivity
+            sleep 4
+            adb shell dumpsys activity activities | grep -q 'BackgroundActivity'
+            adb shell pidof app.buddy.assistant >/dev/null
+            if adb logcat -d -s AndroidRuntime:E | grep -q 'FATAL EXCEPTION'; then
+              adb logcat -d -s AndroidRuntime:E
+              echo "FAIL: BackgroundActivity crashed on Android 10 without Shizuku"
+              exit 1
+            fi
+            echo "PASS: BackgroundActivity opens without Shizuku and Buddy stays alive"
 
             adb forward tcp:18765 tcp:8765
             python3 -c 'import socket; s=socket.create_connection(("127.0.0.1",18765),timeout=8); s.settimeout(8); s.sendall(b"GET /mcp HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"); response=s.recv(4096); s.close(); assert b"401" in response, f"MCP auth check failed: {response!r}"; print("PASS: MCP listener on 8765 responds and rejects unauthenticated access")'
@@ -355,30 +368,20 @@ jobs:
             adb forward --remove-all
             adb shell settings delete secure enabled_accessibility_services
             adb shell settings put secure accessibility_enabled 0
-            python3 - <<'PY'
-            import subprocess
-            import time
-
-            watched = {8765, 8766, 8767, 8771, 8772, 5138}
-            for attempt in range(30):
-                raw = subprocess.check_output(
-                    ["adb", "shell", "cat", "/proc/net/tcp", "/proc/net/tcp6"],
-                    text=True,
-                )
-                listeners = set()
-                for line in raw.splitlines():
-                    fields = line.split()
-                    if len(fields) >= 4 and fields[3] == "0A":
-                        listeners.add(int(fields[1].rsplit(":", 1)[1], 16))
-                remaining = listeners & watched
-                if not remaining:
-                    print("PASS: Buddy listener ports closed after Accessibility service shutdown")
-                    break
-                if attempt == 29:
-                    subprocess.run(["adb", "logcat", "-d", "-s", "AndroidRuntime:E", "BuddyMcp:W"])
-                    raise SystemExit(f"FAIL: Buddy listener ports remained open: {sorted(remaining)}")
-                time.sleep(1)
-            PY
+            for attempt in $(seq 1 30); do
+              adb shell cat /proc/net/tcp /proc/net/tcp6 > /tmp/buddy-tcp-cleanup.txt
+              remaining=$(python3 -c 'watched={8765,8766,8767,8771,8772,5138}; lines=open("/tmp/buddy-tcp-cleanup.txt",encoding="utf-8"); ports={int(x.split()[1].rsplit(":",1)[1],16) for x in lines if len(x.split())>=4 and x.split()[3]=="0A"}; print(",".join(map(str,sorted(ports & watched))))')
+              if [ -z "$remaining" ]; then
+                echo "PASS: Buddy listener ports closed after Accessibility service shutdown"
+                break
+              fi
+              if [ "$attempt" -eq 30 ]; then
+                adb logcat -d -s AndroidRuntime:E BuddyMcp:W
+                echo "FAIL: Buddy listener ports remained open: $remaining"
+                exit 1
+              fi
+              sleep 1
+            done
 
             adb uninstall app.buddy.assistant
             if adb shell pidof app.buddy.assistant >/dev/null 2>&1; then
