@@ -24,7 +24,7 @@ final class ShizukuBridge {
     private static final String DESCRIPTOR = "app.buddy.assistant.IShellUserService";
     private static final Shizuku.UserServiceArgs ARGS = new Shizuku.UserServiceArgs(
             new ComponentName("app.buddy.assistant", ShellUserService.class.getName()))
-            .daemon(false).version(2).tag("buddy-shell-v2");
+            .daemon(false).processNameSuffix("buddy").version(2).tag("buddy-shell-v2");
 
     private static volatile ServiceConnection connection;
     private static final AtomicBoolean binding = new AtomicBoolean(false);
