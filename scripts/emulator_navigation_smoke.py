@@ -27,9 +27,9 @@ def tap_text(labels):
         node = next((n for n in nodes if any(label.lower() in n.attrib.get("text", "").lower()
                                              for label in labels)), None)
     if node is None:
-        print(f"UI hierarchy while looking for {labels}:\\n{xml}")
+        print(f"UI hierarchy while looking for {labels}:\n{xml}")
         raise SystemExit(f"FAIL: UI text not found: {labels}")
-    match = re.search(r"\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]", node.attrib["bounds"])
+    match = re.search(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", node.attrib["bounds"])
     if match is None:
         raise SystemExit(f"FAIL: Could not parse bounds for {labels}: {node.attrib.get('bounds')}")
     x1, y1, x2, y2 = map(int, match.groups())
@@ -46,8 +46,8 @@ time.sleep(4)
 # from the emulator's actual dimensions/density instead of assuming a fixed resolution.
 size = adb("shell", "wm", "size", capture=True)
 density = adb("shell", "wm", "density", capture=True)
-size_match = re.search(r"(\\d+)x(\\d+)", size)
-density_match = re.search(r"(\\d+)", density)
+size_match = re.search(r"(\d+)x(\d+)", size)
+density_match = re.search(r"(\d+)", density)
 if not size_match or not density_match:
     raise SystemExit(f"FAIL: Could not read emulator dimensions: {size!r}, {density!r}")
 width, height = map(int, size_match.groups())
