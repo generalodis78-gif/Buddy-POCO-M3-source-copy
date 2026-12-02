@@ -124,10 +124,34 @@ for cycle in range(1, 4):
         time.sleep(2)
 
 
-# The page rows are below the setup card; scroll to the actual Settings page row.
-adb("shell", "input", "swipe", "540", "1450", "540", "500", "550")
-time.sleep(2)
-tap_text(["Background and automation", "Фон и автоматизация"], exact_only=True)
+def tap_exact_after_scroll(labels, max_swipes=8):
+    # The settings page is a ScrollView with a fixed bottom navigation bar.
+    # Search the current hierarchy first; if the exact row is not visible,
+    # swipe inside the ScrollView and retry instead of assuming one gesture
+    # moved far enough on every emulator density/layout.
+    for attempt in range(max_swipes + 1):
+        xml = dump_ui()
+        root = ET.fromstring(xml)
+        bounds_re = re.compile(r"\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]")
+        for node in root.iter("node"):
+            if node.attrib.get("text") not in labels:
+                continue
+            bounds = bounds_re.fullmatch(node.attrib.get("bounds", ""))
+            if not bounds:
+                continue
+            x1, y1, x2, y2 = map(int, bounds.groups())
+            adb("shell", "input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2))
+            time.sleep(3)
+            print(f"Tapped exact row: {node.attrib.get('text')}")
+            return
+        if attempt == max_swipes:
+            print(f"UI hierarchy after {max_swipes} scroll attempts for {labels}:\\n{xml}")
+            raise SystemExit(f"FAIL: exact UI text not found after scrolling: {labels}")
+        adb("shell", "input", "swipe", "800", "1400", "800", "450", "650")
+        time.sleep(1)
+
+
+tap_exact_after_scroll(["Background and automation", "Фон и автоматизация"])
 tap_text(["Background mode", "Фоновый режим"], exact_only=True)
 
 activities = adb("shell", "dumpsys", "activity", "activities", capture=True)
