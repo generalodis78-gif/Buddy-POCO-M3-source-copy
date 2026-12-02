@@ -7,8 +7,11 @@ import xml.etree.ElementTree as ET
 def adb(*args, capture=False, check=True):
     command = ["adb", *args]
     if capture:
-        return subprocess.check_output(command, text=True, stderr=subprocess.STDOUT)
-    result = subprocess.run(command, check=False, text=True, capture_output=True)
+        return subprocess.check_output(command, text=True, stderr=subprocess.STDOUT, timeout=45)
+    try:
+        result = subprocess.run(command, check=False, text=True, capture_output=True, timeout=45)
+    except subprocess.TimeoutExpired as exc:
+        raise SystemExit(f"FAIL: ADB command timed out after 45s: {command}") from exc
     if check and result.returncode:
         if result.stdout:
             print(result.stdout)
@@ -75,8 +78,7 @@ def open_settings():
     # Seed only the debuggable CI package's preference; production app code is untouched.
     # Create the preferences directory and seed the onboarding flag in one
     # run-as shell. The directory may not exist on a fresh Android 10 install.
-    adb("shell", "run-as", "app.buddy.assistant", "sh", "-c",
-        "mkdir -p shared_prefs && printf '%s' '<map><boolean name=\"onboarded\" value=\"true\" /></map>' > shared_prefs/buddy.xml")
+    adb("shell", "run-as app.buddy.assistant sh -c 'mkdir -p shared_prefs && printf \\\"%s\\\" \\\"<map><boolean name=\\\\\\\"onboarded\\\\\\\" value=\\\\\\\"true\\\\\\\" /></map>\\\" > shared_prefs/buddy.xml'")
     adb("shell", "am", "start", "-n", "app.buddy.assistant/.MainActivity")
     time.sleep(3)
 
