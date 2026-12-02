@@ -76,7 +76,7 @@ def open_settings():
     # CI APK is the debuggable test variant; no production app code is changed.
     adb("shell", "run-as", "app.buddy.assistant", "mkdir", "-p", "shared_prefs")
     adb("shell", "run-as", "app.buddy.assistant", "sh", "-c",
-        "printf '%s' '<map><boolean name=\\"onboarded\\" value=\\"true\\" /></map>' > shared_prefs/buddy.xml")
+        """printf '%s' '<map><boolean name="onboarded" value="true" /></map>' > shared_prefs/buddy.xml""")
     adb("shell", "am", "start", "-n", "app.buddy.assistant/.MainActivity")
     time.sleep(3)
 
