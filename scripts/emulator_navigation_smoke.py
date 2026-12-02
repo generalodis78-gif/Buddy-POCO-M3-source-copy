@@ -76,11 +76,9 @@ def open_settings():
     # Dismiss it through the same visible confirmation the user sees; don't
     # mistake its first screen for a broken/missing bottom navigation bar.
     ui = dump_ui()
-    # The welcome page is a separate first-run screen with only Get started;
-    # advance once so the persistent Skip setup control becomes available.
-    if "Get started" in ui:
-        tap_text(["Get started"])
-        ui = dump_ui()
+    # The clean-install welcome page already exposes Skip setup.
+    # Use that explicit visible action instead of Get started: on API 29
+    # Get started can leave the welcome page unchanged in the smoke emulator.
     if "Skip setup" in ui:
         tap_text(["Skip setup"], exact_only=True)
         time.sleep(1)
