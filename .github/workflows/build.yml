@@ -316,6 +316,9 @@ jobs:
           arch: x86_64
           profile: pixel_2
           emulator-boot-timeout: 300
+          cores: 4
+          ram-size: 4096
+          heap-size: 512
           emulator-options: -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect
           disable-animations: true
           script: |
