@@ -55,6 +55,11 @@ android {
     }
 
     buildTypes {
+        // The CI emulator smoke test seeds first-run preferences with run-as.
+        // Keep this explicit so the debug test APK remains debuggable after repackaging.
+        debug {
+            isDebuggable = true
+        }
         release {
             isMinifyEnabled = false
             vcsInfo.include = false
