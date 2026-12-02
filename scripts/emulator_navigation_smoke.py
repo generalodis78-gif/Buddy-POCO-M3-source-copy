@@ -16,48 +16,45 @@ def dump_ui():
     return adb("exec-out", "cat", "/sdcard/buddy-ui.xml", capture=True)
 
 
-def tap_text(labels):
+def tap_text(labels, prefer_bottom=False):
     if isinstance(labels, str):
         labels = [labels]
     xml = dump_ui()
     root = ET.fromstring(xml)
     nodes = list(root.iter("node"))
-    node = next((n for n in nodes if n.attrib.get("text") in labels), None)
-    if node is None:
-        node = next((n for n in nodes if any(label.lower() in n.attrib.get("text", "").lower()
-                                             for label in labels)), None)
-    if node is None:
-        print(f"UI hierarchy while looking for {labels}:\n{xml}")
+    matches = [n for n in nodes if n.attrib.get("text") in labels]
+    if not matches:
+        matches = [n for n in nodes if any(label.lower() in n.attrib.get("text", "").lower()
+                                           for label in labels)]
+    if not matches:
+        print(f"UI hierarchy while looking for {labels}:\\n{xml}")
         raise SystemExit(f"FAIL: UI text not found: {labels}")
-    match = re.search(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", node.attrib["bounds"])
+    bounds_re = re.compile(r"\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]")
+    if prefer_bottom:
+        matches.sort(key=lambda n: int(bounds_re.search(n.attrib["bounds"]).group(4)), reverse=True)
+    node = matches[0]
+    parents = {child: parent for parent in nodes for child in list(parent)}
+    target = node
+    while target in parents and target.attrib.get("clickable") != "true":
+        target = parents[target]
+    match = bounds_re.search(target.attrib["bounds"])
     if match is None:
-        raise SystemExit(f"FAIL: Could not parse bounds for {labels}: {node.attrib.get('bounds')}")
+        raise SystemExit(f"FAIL: Could not parse bounds for {labels}: {target.attrib.get('bounds')}")
     x1, y1, x2, y2 = map(int, match.groups())
     adb("shell", "input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2))
     time.sleep(3)
-    print(f"Tapped: {node.attrib.get('text')}")
+    print(f"Tapped: {node.attrib.get('text')} (target: {target.attrib.get('class')})")
 
 
 # MainActivity is exported; SetupActivity is intentionally private. Navigate as a user would.
 adb("shell", "am", "start", "-n", "app.buddy.assistant/.MainActivity")
 time.sleep(4)
 
-# Select the third (Settings) item in Buddy's bottom navigation. Calculate its center
-# from the emulator's actual dimensions/density instead of assuming a fixed resolution.
-size = adb("shell", "wm", "size", capture=True)
-density = adb("shell", "wm", "density", capture=True)
-size_match = re.search(r"(\d+)x(\d+)", size)
-density_match = re.search(r"(\d+)", density)
-if not size_match or not density_match:
-    raise SystemExit(f"FAIL: Could not read emulator dimensions: {size!r}, {density!r}")
-width, height = map(int, size_match.groups())
-dpi = int(density_match.group(1))
-settings_x = width * 5 // 6
-settings_y = height - round(42 * dpi / 160)
-adb("shell", "input", "tap", str(settings_x), str(settings_y))
-time.sleep(4)
-
+# Select Settings from the UI hierarchy. Prefer the bottom-most match because
+# the main screen can also contain a Settings-related setup card.
+tap_text(["Settings", "Настройки", "Paramètres", "Ajustes"], prefer_bottom=True)
 activities = adb("shell", "dumpsys", "activity", "activities", capture=True)
+
 if "SetupActivity" not in activities:
     tap_text(["Settings", "Настройки", "Paramètres", "Ajustes"])
     time.sleep(2)
