@@ -16,7 +16,7 @@ def dump_ui():
     return adb("exec-out", "cat", "/sdcard/buddy-ui.xml", capture=True)
 
 
-def tap_text(labels, prefer_bottom=False):
+def tap_text(labels, prefer_bottom=False, exact_only=False):
     if isinstance(labels, str):
         labels = [labels]
     xml = dump_ui()
@@ -29,7 +29,7 @@ def tap_text(labels, prefer_bottom=False):
         return bounds_re.fullmatch(value) is not None
 
     matches = [n for n in nodes if n.attrib.get("text") in labels]
-    if not matches:
+    if not matches and not exact_only:
         matches = [n for n in nodes if any(label.lower() in n.attrib.get("text", "").lower()
                                            for label in labels)]
     # Ignore virtual/accessibility nodes without usable screen coordinates.
@@ -82,10 +82,22 @@ def open_settings():
         tap_text(["Get started"])
         ui = dump_ui()
     if "Skip setup" in ui:
-        tap_text(["Skip setup"])
+        tap_text(["Skip setup"], exact_only=True)
         time.sleep(1)
-        tap_text(["Skip"])
-        time.sleep(3)
+        confirm_ui = dump_ui()
+        if "Skip the setup guide?" not in confirm_ui:
+            print("UI after selecting Skip setup:\\n" + confirm_ui)
+            raise SystemExit("FAIL: Skip setup confirmation sheet did not open")
+        # Use exact matching: substring matching for "Skip" would hit "Skip setup" again.
+        tap_text(["Skip"], exact_only=True)
+        for _ in range(10):
+            time.sleep(1)
+            ui = dump_ui()
+            if "Skip setup" not in ui and "Get started" not in ui:
+                break
+        if "Skip setup" in ui or "Get started" in ui:
+            print("UI after confirming Skip:\\n" + ui)
+            raise SystemExit("FAIL: first-run guide did not close after confirming Skip")
         adb("shell", "am", "start", "-n", "app.buddy.assistant/.MainActivity")
         time.sleep(3)
 
