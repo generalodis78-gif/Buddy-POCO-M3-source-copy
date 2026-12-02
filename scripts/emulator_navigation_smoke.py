@@ -75,7 +75,14 @@ def open_settings():
     # A clean install opens the six-step first-run guide above MainActivity.
     # Dismiss it through the same visible confirmation the user sees; don't
     # mistake its first screen for a broken/missing bottom navigation bar.
-    ui = dump_ui()
+    # Wait for the first-run UI to finish rendering before deciding whether onboarding is present.
+    ui = ""
+    for _ in range(15):
+        time.sleep(1)
+        ui = dump_ui()
+        if any(marker in ui for marker in ("Skip setup", "Get started", *settings_labels)):
+            break
+    bounds_re = re.compile(r"\[(\d+),(\\d+)\]\\[(\\d+),(\\d+)\\]")
     bounds_re = re.compile(r"\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]")
     # The clean-install welcome page already exposes Skip setup.
     # Use that explicit visible action instead of Get started: on API 29
