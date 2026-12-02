@@ -22,24 +22,40 @@ def tap_text(labels, prefer_bottom=False):
     xml = dump_ui()
     root = ET.fromstring(xml)
     nodes = list(root.iter("node"))
+    bounds_re = re.compile(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]")
+
+    def valid_bounds(node):
+        value = node.attrib.get("bounds", "")
+        return bounds_re.fullmatch(value) is not None
+
     matches = [n for n in nodes if n.attrib.get("text") in labels]
     if not matches:
         matches = [n for n in nodes if any(label.lower() in n.attrib.get("text", "").lower()
                                            for label in labels)]
+    # Ignore virtual/accessibility nodes without usable screen coordinates.
+    matches = [n for n in matches if valid_bounds(n)]
     if not matches:
-        print(f"UI hierarchy while looking for {labels}:\\n{xml}")
-        raise SystemExit(f"FAIL: UI text not found: {labels}")
-    bounds_re = re.compile(r"\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]")
+        print(f"UI hierarchy while looking for {labels}:\n{xml}")
+        raise SystemExit(f"FAIL: UI text with valid bounds not found: {labels}")
+
     if prefer_bottom:
-        matches.sort(key=lambda n: int(bounds_re.search(n.attrib["bounds"]).group(4)), reverse=True)
+        matches.sort(key=lambda n: int(bounds_re.fullmatch(n.attrib["bounds"]).group(4)),
+                     reverse=True)
+
     node = matches[0]
     parents = {child: parent for parent in nodes for child in list(parent)}
     target = node
-    while target in parents and target.attrib.get("clickable") != "true":
-        target = parents[target]
-    match = bounds_re.search(target.attrib["bounds"])
-    if match is None:
-        raise SystemExit(f"FAIL: Could not parse bounds for {labels}: {target.attrib.get('bounds')}")
+    while target.attrib.get("clickable") != "true" and target in parents:
+        parent = parents[target]
+        # Only promote to a clickable ancestor if it has usable bounds.
+        if parent.attrib.get("clickable") == "true" and valid_bounds(parent):
+            target = parent
+            break
+        target = parent if valid_bounds(parent) else target
+
+    if not valid_bounds(target):
+        target = node
+    match = bounds_re.fullmatch(target.attrib["bounds"])
     x1, y1, x2, y2 = map(int, match.groups())
     adb("shell", "input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2))
     time.sleep(3)
