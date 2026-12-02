@@ -124,8 +124,11 @@ for cycle in range(1, 4):
         time.sleep(2)
 
 
-tap_text(["Background and automation", "Фон и автоматизация", "Background"])
-tap_text(["Background mode", "Фоновый режим", "Background mode"])
+# The page rows are below the setup card; scroll to the actual Settings page row.
+adb("shell", "input", "swipe", "540", "1450", "540", "500", "550")
+time.sleep(2)
+tap_text(["Background and automation", "Фон и автоматизация"], exact_only=True)
+tap_text(["Background mode", "Фоновый режим"], exact_only=True)
 
 activities = adb("shell", "dumpsys", "activity", "activities", capture=True)
 if "BackgroundActivity" not in activities:
