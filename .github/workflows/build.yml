@@ -338,14 +338,21 @@ jobs:
             keytool -genkeypair -keystore /tmp/buddy-smoke.keystore -storepass android -keypass android -alias buddytest -dname "CN=Buddy Emulator Test" -keyalg RSA -keysize 2048 -validity 10000 -noprompt
             /usr/local/lib/android/sdk/build-tools/35.0.0/apksigner sign --ks /tmp/buddy-smoke.keystore --ks-key-alias buddytest --ks-pass pass:android --key-pass pass:android --out /tmp/buddy-smoke.apk /tmp/buddy-smoke-aligned.apk
             adb install -r /tmp/buddy-smoke.apk
-            adb shell settings put secure enabled_accessibility_services app.buddy.assistant/app.buddy.assistant.BuddyService
-            adb shell settings put secure accessibility_enabled 1
+            # First exercise the UI without binding the heavy Accessibility runtime.
+            # BuddyService starts networking, providers and UI overlays on connection; keeping it
+            # out of the navigation phase avoids an emulator System UI ANR during cold startup.
             adb shell monkey -p app.buddy.assistant 1
             sleep 8
 
             # Exercise the actual Settings navigation with a standalone Python script.
             adb logcat -c
             python3 scripts/emulator_navigation_smoke.py
+
+            # Start the real Accessibility-backed runtime only after navigation has passed.
+            adb logcat -c
+            adb shell settings put secure enabled_accessibility_services app.buddy.assistant/app.buddy.assistant.BuddyService
+            adb shell settings put secure accessibility_enabled 1
+            sleep 12
 
             adb forward tcp:18765 tcp:8765
             python3 -c 'import socket; s=socket.create_connection(("127.0.0.1",18765),timeout=8); s.settimeout(8); s.sendall(b"GET /mcp HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"); response=s.recv(4096); s.close(); assert b"401" in response, f"MCP auth check failed: {response!r}"; print("PASS: MCP listener on 8765 responds and rejects unauthenticated access")'
