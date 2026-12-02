@@ -78,7 +78,7 @@ def open_settings():
     # Seed only the debuggable CI package's preference; production app code is untouched.
     # Create the preferences directory and seed the onboarding flag in one
     # run-as shell. The directory may not exist on a fresh Android 10 install.
-    adb("shell", "run-as app.buddy.assistant sh -c 'mkdir -p shared_prefs && printf \\\"%s\\\" \\\"<map><boolean name=\\\\\\\"onboarded\\\\\\\" value=\\\\\\\"true\\\\\\\" /></map>\\\" > shared_prefs/buddy.xml'")
+    adb("shell", "run-as app.buddy.assistant sh -c \"mkdir -p shared_prefs && echo '<map><boolean name=\\\"onboarded\\\" value=\\\"true\\\" /></map>' > shared_prefs/buddy.xml\"")
     adb("shell", "am", "start", "-n", "app.buddy.assistant/.MainActivity")
     time.sleep(3)
 
