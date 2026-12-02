@@ -41,7 +41,7 @@ def tap_text(labels, prefer_bottom=False, exact_only=False):
     xml = dump_ui()
     root = ET.fromstring(xml)
     nodes = list(root.iter("node"))
-    bounds_re = re.compile(r"\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]")
+    bounds_re = re.compile(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]")
 
     def valid_bounds(node):
         value = node.attrib.get("bounds", "")
@@ -53,7 +53,7 @@ def tap_text(labels, prefer_bottom=False, exact_only=False):
                                            for label in labels)]
     matches = [n for n in matches if valid_bounds(n)]
     if not matches:
-        print(f"UI hierarchy while looking for {labels}:\\n{xml}")
+        print(f"UI hierarchy while looking for {labels}:\n{xml}")
         raise SystemExit(f"FAIL: UI text with valid bounds not found: {labels}")
 
     if prefer_bottom:
@@ -98,7 +98,7 @@ def open_settings():
 
     ui = dump_ui()
     if not any(label.lower() in ui.lower() for label in settings_labels):
-        print("UI before Settings navigation:\\n" + ui)
+        print("UI before Settings navigation:\n" + ui)
         print("Activity state:")
         print(adb("shell", "dumpsys", "activity", "activities", capture=True)[-6000:])
         raise SystemExit("FAIL: MainActivity bottom navigation is not visible")
@@ -111,8 +111,8 @@ def open_settings():
         if "SetupActivity" in activities:
             break
     if "SetupActivity" not in activities:
-        print("Activity state after tapping Settings:\\n" + activities[-6000:])
-        print("Visible UI after tapping Settings:\\n" + dump_ui())
+        print("Activity state after tapping Settings:\n" + activities[-6000:])
+        print("Visible UI after tapping Settings:\n" + dump_ui())
         raise SystemExit("FAIL: Settings menu (SetupActivity) did not open from bottom navigation")
 
 
