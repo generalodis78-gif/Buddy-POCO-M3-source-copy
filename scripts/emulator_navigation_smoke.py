@@ -40,7 +40,6 @@ def tap_text(labels, prefer_bottom=False, exact_only=False):
     if not matches and not exact_only:
         matches = [n for n in nodes if any(label.lower() in n.attrib.get("text", "").lower()
                                            for label in labels)]
-    # Ignore virtual/accessibility nodes without usable screen coordinates.
     matches = [n for n in matches if valid_bounds(n)]
     if not matches:
         print(f"UI hierarchy while looking for {labels}:\n{xml}")
@@ -52,8 +51,6 @@ def tap_text(labels, prefer_bottom=False, exact_only=False):
 
     node = matches[0]
     parents = {child: parent for parent in nodes for child in list(parent)}
-    # Tap the nearest clickable ancestor. Never drift up to the screen/root
-    # container: that would tap its center and silently miss the navigation row.
     target = node
     ancestor = node
     while ancestor in parents:
@@ -71,19 +68,15 @@ def tap_text(labels, prefer_bottom=False, exact_only=False):
     print(f"Tapped: {node.attrib.get('text')} (target: {target.attrib.get('class')})")
 
 
-# MainActivity is exported; SetupActivity is intentionally private. Exercise the
-# Settings navigation repeatedly through visible UI controls, not direct activity launch.
 settings_labels = ["Settings", "Настройки", "Paramètres", "Ajustes"]
 
 
 def open_settings():
-    # This smoke test targets Settings/Background navigation, not the separate
-    # six-step onboarding UI. Seed the debug build's own preference before
-    # launching MainActivity so a fresh install does not cover the navigation
-    # under test with the first-run guide. run-as is available only because the
-    # CI APK is the debuggable test variant; no production app code is changed.
+    # Seed only the debuggable CI package's preference; production app code is untouched.
+    # run-as on Android 10 handles one command per invocation more reliably than sh -c.
+    adb("shell", "run-as", "app.buddy.assistant", "mkdir", "shared_prefs", check=False)
     adb("shell", "run-as", "app.buddy.assistant", "sh", "-c",
-        """mkdir -p shared_prefs && printf '%s' '<map><boolean name="onboarded" value="true" /></map>' > shared_prefs/buddy.xml""")
+        "printf '%s' '<map><boolean name=\"onboarded\" value=\"true\" /></map>' > shared_prefs/buddy.xml")
     adb("shell", "am", "start", "-n", "app.buddy.assistant/.MainActivity")
     time.sleep(3)
 
