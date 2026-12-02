@@ -71,6 +71,24 @@ settings_labels = ["Settings", "Настройки", "Paramètres", "Ajustes"]
 def open_settings():
     adb("shell", "am", "start", "-n", "app.buddy.assistant/.MainActivity")
     time.sleep(3)
+
+    # A clean install opens the six-step first-run guide above MainActivity.
+    # Dismiss it through the same visible confirmation the user sees; don't
+    # mistake its first screen for a broken/missing bottom navigation bar.
+    ui = dump_ui()
+    if "Skip setup" in ui:
+        tap_text(["Skip setup"])
+        time.sleep(1)
+        tap_text(["Skip"])
+        time.sleep(3)
+        adb("shell", "am", "start", "-n", "app.buddy.assistant/.MainActivity")
+        time.sleep(3)
+
+    ui = dump_ui()
+    if not any(label.lower() in ui.lower() for label in settings_labels):
+        print("UI before Settings navigation:\\n" + ui)
+        raise SystemExit("FAIL: MainActivity bottom navigation is not visible after first-run guide")
+
     tap_text(settings_labels, prefer_bottom=True)
     # Activity launch can be delayed on a cold emulator; poll the actual task
     # state rather than relying on one fixed sleep.
