@@ -355,7 +355,7 @@ final class Tools {
         t.put(tool("install_apk",
                 "(Needs Linux tools) Open Android's installer for an APK built in Buddy's Linux, e.g. "
                         + "/root/.buddy/work/myapp/build/app.apk, or served by another app on this phone at a local URL "
-                        + "(http://127.0.0.1:<port>/app.apk, e.g. from Termux). The user taps Install/Update themselves; "
+                        + "(http://127.0.0.1:<port>/app.apk, for example from a local development service). The user taps Install/Update themselves; "
                         + "call wait_for_install next.",
                 props().put("path", strProp("Full path of the .apk inside Buddy's Linux, or its http://127.0.0.1 URL")), "path"));
         if (Flavor.FDROID) { // F-Droid updates this build; the tool says where updates come from
@@ -3083,7 +3083,7 @@ final class Tools {
         }
         java.io.File out = FilesProvider.apkFile(svc);
         if (path != null && path.matches("http://(127\\.0\\.0\\.1|localhost):\\d+/.*")) {
-            // only from this phone: another app (e.g. Termux) serving an APK it built
+            // only from this phone: another local development service serving an APK
             java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(path).openConnection();
             c.setConnectTimeout(5000);
             c.setReadTimeout(30000);

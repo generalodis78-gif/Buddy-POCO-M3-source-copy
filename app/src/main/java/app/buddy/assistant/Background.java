@@ -41,7 +41,7 @@ final class Background {
     static final int PORT = 8771;
     /** Where the helper's own output goes (the shell user's folder): read back when it doesn't start. */
     private static final String LOG = "/data/local/tmp/buddy-helper.log";
-    /** Buddy's adb keeps a server of its own: another app's (Termux's) on the usual port has other keys. */
+    /** Buddy's adb keeps a server of its own: another ADB client on the usual port may have different keys. */
     private static final String ADB = "export HOME=/root ANDROID_ADB_SERVER_PORT=5138; ";
     private static final String SECURE = "android.permission.WRITE_SECURE_SETTINGS";
 
@@ -73,7 +73,7 @@ final class Background {
     }
 
     /**
-     * The hidden screen of sessions outside Buddy (an agent in Termux, or on a PC over Tailscale): they have no chat,
+     * The hidden screen of sessions outside Buddy (an agent running outside Buddy, or on a PC over Tailscale): they have no chat,
      * so they share this one, when the user switched it on (Prefs.outsideBackground). It closes after OUTSIDE_IDLE_MS
      * without a call. A step for the user's own eyes brings its app to the real screen, and the session then works
      * there until it has been idle that long.
@@ -553,7 +553,6 @@ final class Background {
                 launch(c, Collections.singletonList(known));
                 for (int i = 0; i < 12; i++) {
                     if (alive(c)) {
-                        stay(c);
                         return null;
                     }
                     sleep(300);
@@ -588,7 +587,6 @@ final class Background {
                 out = launch(c, ports);
                 for (int i = 0; i < 20; i++) {
                     if (alive(c)) {
-                        stay(c);
                         return null;
                     }
                     sleep(300);
@@ -633,14 +631,6 @@ final class Background {
         }
     }
 
-    /** The helper switches USB debugging on, so it outlives Wireless debugging going off (see Shell's "stay"). */
-    private static void stay(Context c) {
-        try {
-            call(c, "stay");
-        } catch (IOException ignored) {
-        }
-    }
-
     /** adb in Buddy's Linux: connect to the first port that is this phone's adb, and start the helper there. */
     private static String launch(Context c, List<Integer> ports) {
         StringBuilder list = new StringBuilder();
@@ -649,7 +639,7 @@ final class Background {
         // line (which names the helper further on), and killed it before the new helper started
         String helper = "pkill -f '^app_process.*assistant.Shell'; CLASSPATH=" + c.getPackageCodePath()
                 + " setsid app_process / " + Shell.class.getName() + " " + PORT + " " + Prefs.backgroundToken(c)
-                + " >" + LOG + " 2>&1 </dev/null &";
+                + " " + Prefs.token(c) + " >" + LOG + " 2>&1 </dev/null &";
         // the port Wireless debugging announces on the Wi-Fi first (adb's own discovery): it moves now and then, and a
         // scan can miss it while finding other apps' ports, which adb only calls "offline"
         // each port on the phone's own address first, then on its Wi-Fi address: a Pixel on Android 17 answered
@@ -1134,22 +1124,29 @@ final class Background {
         if (step == Step.WAITING) set(Step.IDLE, "");
     }
 
-    /** Forget the pairing and stop the helper (its displays go with it). */
-    static void remove(final Context c) {
-        Prefs.setBackgroundPaired(c, false);
+    /** Stop the shell-user helper without discarding its pairing; it also exits on its MCP heartbeat timeout. */
+    static void stopHelper(final Context c) {
         displays.clear();
         set(Step.IDLE, "");
         new Thread(() -> {
-            HiddenMute.restoreAllNow(c); // while the helper still runs: what Buddy silenced is heard again
+            HiddenMute.restoreAllNow(c);
             try {
                 call(c, "quit");
             } catch (IOException ignored) {
             }
+        }, "buddy-shell-stop").start();
+    }
+
+    /** Forget the pairing and stop the helper (its displays go with it). */
+    static void remove(final Context c) {
+        Prefs.setBackgroundPaired(c, false);
+        stopHelper(c);
+        new Thread(() -> {
             try {
                 Linux.exec(c, "rm -f /root/.android/adbkey /root/.android/adbkey.pub", 30);
             } catch (Exception ignored) {
             }
-        }).start();
+        }, "buddy-shell-remove").start();
     }
 
     // ------------------------------------------------------------------ Settings, walked by Buddy itself

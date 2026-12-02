@@ -19,6 +19,8 @@ import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -57,7 +59,7 @@ final class McpServer {
     private final String token;
     private final Handler handler;
     private static final long HEAD_MS = 30_000;
-    private static final int LINE_MAX = 16 * 1024, HEADERS_MAX = 100, STRANGER_BODY = 16 * 1024;
+    private static final int LINE_MAX = 16 * 1024, HEADERS_MAX = 100;
 
     /**
      * Each run's own token, and the chat it stands for. A chat's agent gets this one instead of Buddy's token (see
@@ -109,6 +111,13 @@ final class McpServer {
         if (kept != null) kept.edit().remove(runToken).apply();
     }
 
+    /** Stop All: invalidate every per-run credential both in memory and in persistent storage. */
+    static void revokeAllRuns() {
+        RUNS.clear();
+        android.content.SharedPreferences sp = kept;
+        if (sp != null) sp.edit().clear().commit();
+    }
+
     /**
      * Connections that haven't shown a token yet, oldest first: no more than STRANGERS at once, each with HEAD_MS to
      * show one. When another comes and the list is full, the oldest is closed, not the newcomer turned away: an app
@@ -143,8 +152,11 @@ final class McpServer {
     }
 
     private final ExecutorService pool = Executors.newCachedThreadPool();
-    private volatile ServerSocket socket;
+    /** Every accepted client, including authenticated long-running requests, so Stop closes them all. */
+    private final Set<Socket> clients = ConcurrentHashMap.newKeySet();
+    private volatile ServerSocket socket, tailnetSocket;
     private volatile boolean running;
+    private volatile String localError = "", tailnetError = "";
 
     McpServer(String token, Handler handler) {
         this.token = token;
@@ -163,33 +175,72 @@ final class McpServer {
 
     void stop() {
         running = false;
-        try {
-            if (socket != null) socket.close();
-            if (tailnetSocket != null) tailnetSocket.close();
-        } catch (IOException ignored) {
+        ServerSocket local = socket;
+        ServerSocket tailnet = tailnetSocket;
+        socket = null;
+        tailnetSocket = null;
+        try { if (local != null) local.close(); } catch (IOException ignored) { }
+        try { if (tailnet != null) tailnet.close(); } catch (IOException ignored) { }
+        // Closing listeners alone does not interrupt requests already accepted by worker threads.
+        for (Socket client : clients) {
+            try {
+                client.close();
+            } catch (IOException ignored) {
+            }
         }
+        clients.clear();
         pool.shutdownNow();
+    }
+
+    boolean localListening() {
+        ServerSocket s = socket;
+        return running && s != null && s.isBound() && !s.isClosed();
+    }
+
+    boolean tailnetListening() {
+        ServerSocket s = tailnetSocket;
+        return running && s != null && s.isBound() && !s.isClosed();
+    }
+
+    String localError() {
+        return localError;
+    }
+
+    String tailnetError() {
+        return tailnetError;
     }
 
     private void acceptLoop() {
         while (running) {
+            ServerSocket ss = null;
             try {
-                ServerSocket ss = new ServerSocket();
+                ss = new ServerSocket();
                 ss.setReuseAddress(true);
                 ss.bind(new InetSocketAddress(InetAddress.getByName("127.0.0.1"), PORT));
                 socket = ss;
+                localError = "";
                 while (running) {
                     final Socket s = ss.accept();
-                    pool.execute(() -> handle(s));
+                    clients.add(s);
+                    try {
+                        pool.execute(() -> handle(s));
+                    } catch (java.util.concurrent.RejectedExecutionException stopped) {
+                        clients.remove(s);
+                        try { s.close(); } catch (IOException ignored) { }
+                    }
                 }
             } catch (IOException e) {
                 if (!running) return;
-                Log.w(TAG, "server error, retrying", e);
+                localError = e.getClass().getSimpleName() + ": " + String.valueOf(e.getMessage());
+                Log.w(TAG, "loopback MCP listener error; retrying", e);
                 try {
                     Thread.sleep(2000);
                 } catch (InterruptedException ie) {
                     return;
                 }
+            } finally {
+                if (socket == ss) socket = null;
+                if (ss != null) try { ss.close(); } catch (IOException ignored) { }
             }
         }
     }
@@ -206,6 +257,7 @@ final class McpServer {
         while (running) {
             java.net.InetAddress at = Tailnet.address(BuddyApp.context());
             if (at == null) {
+                tailnetError = "";
                 pause(5000);
                 continue;
             }
@@ -214,24 +266,33 @@ final class McpServer {
                 ss.bind(new InetSocketAddress(at, PORT));
                 ss.setSoTimeout(5000);
                 tailnetSocket = ss;
+                tailnetError = "";
                 while (running && at.equals(Tailnet.address(BuddyApp.context()))) {
                     try {
                         final Socket s = ss.accept();
-                        pool.execute(() -> handle(s, true));
+                        clients.add(s);
+                        try {
+                            pool.execute(() -> handle(s, true));
+                        } catch (java.util.concurrent.RejectedExecutionException stopped) {
+                            clients.remove(s);
+                            try { s.close(); } catch (IOException ignored) { }
+                        }
                     } catch (java.net.SocketTimeoutException again) {
                         // look at the address and the switch again
                     }
                 }
             } catch (IOException e) {
-                Log.w(TAG, "tailnet listener", e);
-                pause(5000);
+                if (running) {
+                    tailnetError = e.getClass().getSimpleName() + ": " + String.valueOf(e.getMessage());
+                    Log.w(TAG, "Tailscale MCP listener error", e);
+                    pause(5000);
+                }
             } finally {
                 tailnetSocket = null;
             }
         }
     }
 
-    private volatile ServerSocket tailnetSocket;
 
     private static void pause(long ms) {
         try {
@@ -372,15 +433,13 @@ final class McpServer {
                 Relay.handle(BuddyApp.context(), method, rawPath, headers, null, in, Long.parseLong(length.trim()), out);
                 return;
             }
-            // without a token only the SSH key's one-time code is heard out, and that is short
-            boolean sshKey = "/ssh-key".equals(path) && "POST".equals(method);
-            if (!known && !sshKey) {
+            if (!known) {
                 send(out, 401, "application/json", "{\"error\":\"unauthorized\"}");
                 return;
             }
             byte[] body;
             try {
-                body = readBody(in, headers, !known ? STRANGER_BODY : relay ? RELAY_BODY : BODY);
+                body = readBody(in, headers, relay ? RELAY_BODY : BODY);
             } catch (TooLarge e) { // read to its end, so the caller gets the answer instead of a dropped connection
                 if (relay && known) Relay.tooLarge(out, e.size, RELAY_BODY);
                 else send(out, 413, null, null);
@@ -388,20 +447,6 @@ final class McpServer {
             }
             CALLER_GONE.set(() -> gone(s, in));
 
-            if (sshKey) {
-                // Settings' Termux command: a one-time code instead of the token, so a key gets in only when the user copied it
-                String auth = headers.get("authorization");
-                String done = auth != null && auth.startsWith("Bearer ")
-                        ? SshServer.addKey(auth.substring(7), new String(body, StandardCharsets.UTF_8)) : null;
-                send(out, done != null ? 200 : 403, "text/plain",
-                        (done != null ? done : BuddyApp.str(R.string.ssh_code_expired)) + "\n");
-                return;
-            }
-
-            if (!known) {
-                send(out, 401, "application/json", "{\"error\":\"unauthorized\"}");
-                return;
-            }
 
             if ("/event".equals(path) && "POST".equals(method)) {
                 try {
@@ -431,6 +476,7 @@ final class McpServer {
         } catch (Exception e) {
             Log.w(TAG, "request failed", e);
         } finally {
+            clients.remove(s);
             known(s);
             CALLER_GONE.remove();
             CALLER_CHAT.remove();

@@ -59,7 +59,7 @@ public class BuddyService extends AccessibilityService implements McpServer.Hand
     Tools tools() {
         return tools;
     }
-    private McpServer server;
+    private BuddyRuntime runtime;
     private AutoPause autoPause;
     private final KeepAwake keepAwake = new KeepAwake(this);
     private final WorkNotice workNotice = new WorkNotice(this);
@@ -74,6 +74,48 @@ public class BuddyService extends AccessibilityService implements McpServer.Hand
 
     static BuddyService get() {
         return instance;
+    }
+
+    boolean mcpLocalListening() {
+        return runtime != null && runtime.mcpLocalListening();
+    }
+
+    boolean mcpTailnetListening() {
+        return runtime != null && runtime.mcpTailnetListening();
+    }
+
+    String mcpLocalError() {
+        return runtime == null ? "" : runtime.mcpLocalError();
+    }
+
+    String mcpTailnetError() {
+        return runtime == null ? "" : runtime.mcpTailnetError();
+    }
+
+    /** Start a fresh runtime after Stop All; a stopped runtime is intentionally never reused. */
+    void startAll() {
+        if (runtime != null) return;
+        runtime = new BuddyRuntime(this, main);
+        runtime.start();
+    }
+
+    /** Explicit user Stop All: disable automatic remote restarts before stopping every managed bridge. */
+    void stopAll() {
+        Prefs.setRemoteSession(this, false);
+        Prefs.setCodexRemote(this, false);
+        Background.setRestart(this, false);
+        ChatHub.get(this).stopAll();
+        if (runtime != null) {
+            runtime.stop();
+            runtime = null;
+        } else {
+            Background.stopHelper(this);
+            MicServer.stop();
+            OnPhone.stopLater();
+            RemoteSession.stop();
+            CodexRemote.stop();
+            McpServer.revokeAllRuns();
+        }
     }
 
     /** Update notices: Updates.maybeCheck asks GitHub at most once a day. */
@@ -118,8 +160,8 @@ public class BuddyService extends AccessibilityService implements McpServer.Hand
         workNotice.update(); // (clears one left by a process that was killed mid-run)
         bubble.show();
         McpServer.load(this); // the tokens of runs that outlived an earlier process of Buddy's
-        server = new McpServer(Prefs.token(this), this);
-        server.start();
+        runtime = new BuddyRuntime(this, main);
+        runtime.start();
 
         // Hide the bubble on the lock screen.
         IntentFilter f = new IntentFilter();
@@ -136,9 +178,6 @@ public class BuddyService extends AccessibilityService implements McpServer.Hand
         else registerReceiver(cardReceiver, cards);
         bubble.setLocked(getSystemService(KeyguardManager.class).isKeyguardLocked());
         if (!Prefs.onboarded(this)) main.postDelayed(this::showGuide, 600);
-        main.postDelayed(() -> RemoteSession.ensure(this), 4000);
-        main.postDelayed(() -> SshServer.ensure(this), 4000);
-        main.postDelayed(() -> CodexRemote.ensure(this), 4000);
         main.postDelayed(updateCheck, 20_000);
         Schedules.serviceStarted(this); // scheduled tasks' alarms, again after an update or a restart
         Events.start(this); // and the events that start them (charger, Wi-Fi, Bluetooth, the day's first unlock)
@@ -476,11 +515,11 @@ public class BuddyService extends AccessibilityService implements McpServer.Hand
             getSystemService(android.hardware.display.DisplayManager.class).unregisterDisplayListener(screenListener);
         } catch (Exception ignored) {
         }
-        RemoteSession.stop();
-        SshServer.stop();
-        CodexRemote.stop();
+        if (runtime != null) {
+            runtime.stop();
+            runtime = null;
+        }
         main.removeCallbacks(updateCheck);
-        if (server != null) server.stop();
         if (autoPause != null) autoPause.stop();
         keepAwake.remove();
         ChatHub.get(this).removeListener(workNotice);
@@ -623,7 +662,7 @@ public class BuddyService extends AccessibilityService implements McpServer.Hand
     }
 
     void watchForLoginCode() {
-        codeWatchUntil = System.currentTimeMillis() + 10 * 60_000L; // the old Termux watcher also gave up eventually
+        codeWatchUntil = System.currentTimeMillis() + 10 * 60_000L; // the legacy setup watcher also gave up eventually
         main.removeCallbacks(codeWatch);
         main.postDelayed(codeWatch, 1500);
     }

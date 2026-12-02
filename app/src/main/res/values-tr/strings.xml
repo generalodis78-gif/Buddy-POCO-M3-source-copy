@@ -65,7 +65,6 @@
     <string name="onboarding_agents_done_title">Hazır</string>
     <string name="onboarding_agents_done">%1$s yüklendi ve giriş yapıldı.</string>
     <string name="onboarding_agents_done_both">Claude Code ve Codex yüklendi ve giriş yapıldı.</string>
-    <string name="onboarding_agents_text">%1$s, Buddy tarafından uygulamanın içine yüklenir; ardından bir kez giriş yaparsınız. Termux gerekmez.</string>
     <string name="onboarding_agent_names_both">Claude Code ve Codex</string>
     <!-- Agent card status lines: small lowercase mono text, one line. -->
     <string name="onboarding_agent_ready">hazır · %1$s</string>
@@ -854,8 +853,6 @@
     <string name="codex_pair_failed">Eşleme kodu alınamadı: %1$s</string>
     <string name="codex_keeps_stopping">Codex oturumu sürekli duruyor: %1$s</string>
     <string name="ssh_keeps_stopping">SSH sunucusu sürekli duruyor: %1$s</string>
-    <string name="ssh_key_added">Tamam. Buddy\'nin Linux\'unu Termux\'tan açmak için ssh buddy yazın.</string>
-    <string name="ssh_code_expired">Bu komut zaten kullanıldı veya 10 dakikadan eski. Buddy\'nin Ayarlar bölümünden yeniden kopyalayın.</string>
 
     <!-- ===== Settings, the built-in Linux, terminal and sessions (SetupActivity, Linux, Terminal*, MonitorActivity) ===== -->
 
@@ -964,9 +961,6 @@
 
     <!-- Settings screen: Phone tools in your own sessions (MCP server). -->
     <string name="setup_phone_tools">Kendi oturumlarınızda telefon araçları</string>
-    <string name="setup_phone_tools_info">Buddy\'nin telefon araçları, bu telefonda çalışan sıradan bir MCP sunucusudur. Bunu telefondaki bir terminalde (örneğin Termux\'ta) bir kez çalıştırın; o ajan, baloncuk olmadan bile her oturumda telefon araçlarına sahip olur.</string>
-    <string name="setup_copy_command">Komutu kopyala</string>
-    <string name="setup_command_copied">Kopyalandı. Terminalinize yapıştırın.</string>
     <string name="setup_outside_background">Arka planda çalış</string>
     <string name="setup_outside_background_info">Kendi oturumlarındaki ajanlar, arka plan modundaki bir sohbet gibi gizli bir ekranda çalışır: telefonunu kullanmaya devam edersin, telefon kilitliyken de çalışmaya devam ederler. Kartlar ve sorular yine sana gelir. Giriş yapmak gibi senin görmen gereken bir adım, uygulamasını ekranına getirir. Arka plan modunun kurulu olması gerekir.</string>
     <string name="setup_tailnet">Tailscale üzerinden telefon araçları</string>
@@ -1018,13 +1012,7 @@
     <string name="setup_codex_session_info">Buddy içinde telefon araçlarıyla çalışan Codex. Bu telefondaki veya bir bilgisayardaki ChatGPT uygulamasından (Codex) kullanın. Codex\'in korumalı alanı burada çalışamaz, bu yüzden varsayılan izinlerle her komuttan önce sorar.</string>
     <string name="setup_codex_active">çalışıyor · ChatGPT\'de “localhost”</string>
     <string name="setup_codex_pair">Cihaz eşle</string>
-    <string name="setup_ssh">Termux\'tan SSH</string>
-    <string name="setup_ssh_info">Buddy\'nin Linux\'unu Termux\'tan SSH ile kullanın. Yalnızca bu telefondaki uygulamalar, yalnızca bir anahtarla bağlanabilir.</string>
-    <string name="setup_ssh_active">çalışıyor · port %1$d</string>
-    <string name="setup_ssh_how">Bu komutu kopyalayıp 10 dakika içinde Termux\'ta bir kez çalıştırın. Sonrasında Buddy\'nin Linux\'unu açmak için Termux\'ta ssh buddy yazın.</string>
 
-    <!-- Settings screen: chats left over from when Buddy ran its agents in Termux. -->
-    <string name="setup_old_chats_title">Eski Termux sohbetlerini kaldır</string>
     <plurals name="setup_old_chats_body">
         <item quantity="one">Buddy\'nin kendi Linux\'u olmadan önceki %1$d sohbet. Ajanlar buna devam edemez.</item>
         <item quantity="other">Buddy\'nin kendi Linux\'u olmadan önceki %1$d sohbet. Ajanlar bunlara devam edemez.</item>
@@ -1075,7 +1063,6 @@
     <string name="setup_dev_mode">Yeni sohbetlerde Linux araçları</string>
     <string name="setup_dev_mode_info">Linux araçlarıyla ajan komut çalıştırabilir, paket yükleyebilir ve ~/.buddy/work içindeki dosyaları düzenleyebilir; böylece uygulama geliştirebilir. Yeni sohbetler bu ayarla başlar; her sohbet bunu kendi başlığının altından değiştirebilir.</string>
     <string name="setup_agents_tap">Ajanların Buddy ekranlarına dokunmasına izin ver</string>
-    <string name="setup_agents_tap_info">Buddy\'yi bir ajanla test etmek için (örneğin Termux\'ta telefon araçlarıyla Claude Code). Ajanlar o zaman sohbet listesini, bir sohbeti ve bu Ayarlar ekranını kullanabilir. Neye izinli olduklarını belirleyen her şey sizde kalır: balon, onay kartları, Linux araçları, sohbet seçenekleri ve zamanlamalar ile uygulama izinleri, anahtarlar, kurallar, beceriler, arka plan modu ve yedekleme ekranları.</string>
     <string name="setup_ask_new_apps">Her yeni uygulama için sor</string>
     <string name="setup_ask_new_apps_info">Bir ajan, %1$s bölümünde ayarlamadığınız bir uygulamada ilk kez çalıştığında Buddy, orada kendi başına mı çalışacağını yoksa önce size mi soracağını sorar ve yanıtınızı o uygulama için saklar. Yalnızca Sor modundaki sohbetlerde; bankacılık ve ödeme uygulamaları, Ayarlar ve uygulama mağazaları için asla, onlar her zaman sorar.</string>
     <string name="first_app_question">Bir ajan %1$s uygulamasında ilk kez çalışıyor. Orada kendi başına mı çalışsın, yoksa önce size mi sorsun? Bunu daha sonra %2$s bölümünde değiştirebilirsiniz.</string>

@@ -42,7 +42,7 @@ public class OnboardingActivity extends Screen implements Account.Listener {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         if (Prefs.onboardVersion(this) < 2) {
-            // 1.x saved its step with the old numbering (it had Termux steps): resume at Accessibility instead
+            // 1.x saved its step with the old numbering (it used an older setup sequence): resume at Accessibility instead
             if (Prefs.onboardStep(this) > BRAIN) Prefs.setOnboardStep(this, ACCESS);
             Prefs.setOnboardVersion(this, 2);
         }

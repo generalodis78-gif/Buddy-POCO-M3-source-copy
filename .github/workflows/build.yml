@@ -2,13 +2,17 @@ name: Build
 
 on:
   push:
-    branches: [main]
+    branches: [main, feature/buddy-standalone]
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
 
 permissions:
   contents: write # needed to attach the APK to a GitHub release on tags
+
+concurrency:
+  group: buddy-standalone-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   # buddy-run's translation of each agent's output, on recorded runs (linux/test/run.sh); jq comes with the runner
@@ -18,6 +22,88 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Test the helper on recorded agent output
         run: bash linux/test/run.sh
+      - name: Audit Buddy bridge references and declared network ports
+        run: |
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+
+          root = Path("app/src/main/java/app/buddy/assistant")
+          declarations = {}
+          for path in root.glob("*.java"):
+              source = path.read_text(encoding="utf-8")
+              match = re.search(r"static final int PORT\s*=\s*(\d+)", source)
+              if match:
+                  declarations[path.name] = int(match.group(1))
+
+          assert declarations == {
+              "McpServer.java": 8765,
+              "MicServer.java": 8766,
+              "Background.java": 8771,
+              "OnPhone.java": 8772,
+          }, (
+              f"Unexpected or duplicate Buddy port declarations: {declarations}"
+          )
+          assert len(set(declarations.values())) == len(declarations), (
+              f"Duplicate listener ports detected: {declarations}"
+          )
+          assert not (root / "SshServer.java").exists(), "Legacy Termux SSH server must stay removed"
+          for path in root.glob("*.java"):
+              source = path.read_text(encoding="utf-8")
+              assert "SshServer" not in source and "/ssh-key" not in source, (
+                  f"Legacy SSH bridge reference remains in {path}"
+              )
+              assert "termux" not in source.lower(), f"Termux integration remains in {path}"
+          for path in Path("app/src/main/res").rglob("strings.xml"):
+              assert "termux" not in path.read_text(encoding="utf-8").lower(), (
+                  f"Termux UI/resource text remains in {path}"
+              )
+          background = (root / "Background.java").read_text(encoding="utf-8")
+          shell = (root / "Shell.java").read_text(encoding="utf-8")
+          assert "adb_enabled" not in background and '"stay"' not in shell, (
+              "Background mode must not leave USB debugging enabled"
+          )
+          assert "buddyMcpAlive" in shell and "8765" in shell, (
+              "The shell-user helper must exit when Buddy's MCP owner disappears"
+          )
+          assert "ANDROID_ADB_SERVER_PORT=5138" in background and "adb kill-server" in background, (
+              "The temporary in-app ADB server must be stopped after helper launch"
+          )
+          assert "new ServerSocket(port" in shell, "The background helper must bind its registered port"
+          assert "Authorization: Bearer " in shell and "Prefs.token(c)" in background, (
+              "The shell helper heartbeat must authenticate to this Buddy installation"
+          )
+          runtime = (root / "BuddyRuntime.java").read_text(encoding="utf-8")
+          for shutdown in ("Background.stopHelper(service)", "MicServer.stop()", "OnPhone.stopLater()",
+                           "RemoteSession.stop()", "CodexRemote.stop()", "McpServer.revokeAllRuns()"):
+              assert shutdown in runtime, f"Runtime shutdown is missing {shutdown}"
+          for name in ("RemoteSession.java", "CodexRemote.java"):
+              source = (root / name).read_text(encoding="utf-8")
+              assert "generation++" in source and "removeCallbacks(restart)" in source and "ticket != generation" in source, (
+                  f"{name} can restart after Stop All"
+              )
+          control = (root / "SetupActivity.java").read_text(encoding="utf-8")
+          diagnostics = (root / "BuddyNetworkDiagnostics.java").read_text(encoding="utf-8")
+          service = (root / "BuddyService.java").read_text(encoding="utf-8")
+          assert 'case "control"' in control and "BuddyNetworkDiagnostics.inspect(this)" in control, (
+              "Buddy Control Center must display the live network diagnostics"
+          )
+          assert "service.startAll()" in control and "service.stopAll()" in control, (
+              "Control Center buttons must call the real service lifecycle"
+          )
+          assert "ChatHub.get(this).stopAll()" in service, "Stop All must stop active chat sessions"
+          assert "ProcessBuilder" not in diagnostics and "destroyForcibly" not in diagnostics, (
+              "Diagnostics must never terminate an unrelated process to free a port"
+          )
+          mcp = (root / "McpServer.java").read_text(encoding="utf-8")
+          assert mcp.count(".bind(new InetSocketAddress") == 2, (
+              "MCP must have exactly its loopback and Tailscale listeners"
+          )
+          assert 'InetAddress.getByName("127.0.0.1")' in mcp and "new InetSocketAddress(at, PORT)" in mcp, (
+              "MCP listeners must share one port only across loopback and Tailscale addresses"
+          )
+          print("PASS: ports 8765/8766/8771/8772 are unique; legacy SSH removed; helper is owner-bound; MCP interfaces are intentional")
+          PY
 
   apk:
     runs-on: ubuntu-latest
@@ -128,3 +214,75 @@ jobs:
           unsigned=$(find app/build/outputs/apk/fdroid/release -name '*.apk' | head -1)
           apksigcopier compare --unsigned "$FDROID_APK" "$unsigned"
           echo "The F-Droid APK is reproducible"
+
+  # Exercise Buddy's Java/UI/MCP lifecycle on an Android 10 x86_64 emulator.
+  # The release APK is ARM64; its native proot libraries are excluded from this smoke-test copy.
+  emulator-smoke:
+    needs: apk
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download the Android 10 test APK
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: buddy-apk
+          path: dist
+
+      - name: Run Android 10 x86_64 emulator and network-port diagnostics
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        env:
+          ANDROID_I_WANT_MY_TCG: "yes"
+        with:
+          api-level: 29
+          target: default
+          arch: x86_64
+          profile: pixel_2
+          emulator-boot-timeout: 300
+          emulator-options: -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect
+          disable-animations: true
+          script: |
+            set -euo pipefail
+            # This smoke test exercises Java/UI/MCP lifecycle on x86_64. The production APK remains ARM64;
+            # native proot libraries are omitted only from this temporary emulator copy.
+            mkdir -p /tmp/buddy-smoke-apk
+            unzip -q dist/buddy-debug-test.apk -d /tmp/buddy-smoke-apk
+            rm -rf /tmp/buddy-smoke-apk/lib /tmp/buddy-smoke-apk/META-INF
+            (cd /tmp/buddy-smoke-apk && zip -qr /tmp/buddy-smoke-unsigned.apk .)
+            sdkmanager --sdk_root=/usr/local/lib/android/sdk --install "build-tools;35.0.0"
+            sdkmanager --sdk_root=/usr/local/lib/android/sdk --list_installed
+            test -x /usr/local/lib/android/sdk/build-tools/35.0.0/zipalign
+            test -x /usr/local/lib/android/sdk/build-tools/35.0.0/apksigner
+            /usr/local/lib/android/sdk/build-tools/35.0.0/zipalign -f -p 4 /tmp/buddy-smoke-unsigned.apk /tmp/buddy-smoke-aligned.apk
+            keytool -genkeypair -keystore /tmp/buddy-smoke.keystore -storepass android -keypass android -alias buddytest -dname "CN=Buddy Emulator Test" -keyalg RSA -keysize 2048 -validity 10000 -noprompt
+            /usr/local/lib/android/sdk/build-tools/35.0.0/apksigner sign --ks /tmp/buddy-smoke.keystore --ks-key-alias buddytest --ks-pass pass:android --key-pass pass:android --out /tmp/buddy-smoke.apk /tmp/buddy-smoke-aligned.apk
+            adb install -r /tmp/buddy-smoke.apk
+            adb shell settings put secure enabled_accessibility_services app.buddy.assistant/app.buddy.assistant.BuddyService
+            adb shell settings put secure accessibility_enabled 1
+            adb shell monkey -p app.buddy.assistant 1
+            sleep 20
+
+            adb forward tcp:18765 tcp:8765
+            python3 -c 'import socket; s=socket.create_connection(("127.0.0.1",18765),timeout=8); s.settimeout(8); s.sendall(b"GET /mcp HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"); response=s.recv(4096); s.close(); assert b"401" in response, f"MCP auth check failed: {response!r}"; print("PASS: MCP listener on 8765 responds and rejects unauthenticated access")'
+
+            adb shell cat /proc/net/tcp /proc/net/tcp6 > /tmp/buddy-tcp.txt
+            python3 -c 'lines=open("/tmp/buddy-tcp.txt",encoding="utf-8"); rows=[x.split() for x in lines if len(x.split())>=4 and x.split()[3]=="0A"]; listeners=[x[1] for x in rows if int(x[1].rsplit(":",1)[1],16)==8765]; ports={int(x[1].rsplit(":",1)[1],16) for x in rows}; assert len(listeners)==1 and listeners[0].startswith("0100007F:"), f"Expected one loopback MCP listener, got {listeners}"; assert not ports.intersection({8766,8767,8771,8772,5138}), f"Unexpected idle Buddy listener ports: {ports.intersection({8766,8767,8771,8772,5138})}"; print("PASS: one MCP listener; idle auxiliary ports are closed")'
+
+            # Verify the Accessibility-backed runtime survives app backgrounding and screen-off.
+            adb shell input keyevent 3
+            sleep 20
+            python3 -c 'import socket; s=socket.create_connection(("127.0.0.1",18765),timeout=8); s.settimeout(8); s.sendall(b"GET /mcp HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"); response=s.recv(4096); s.close(); assert b"401" in response, f"MCP unavailable after HOME: {response!r}"; print("PASS: MCP remains available after HOME backgrounding")'
+            adb shell input keyevent 26
+            sleep 15
+            python3 -c 'import socket; s=socket.create_connection(("127.0.0.1",18765),timeout=8); s.settimeout(8); s.sendall(b"GET /mcp HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"); response=s.recv(4096); s.close(); assert b"401" in response, f"MCP unavailable with screen off: {response!r}"; print("PASS: MCP remains available with screen off")'
+            adb shell input keyevent 26
+
+            adb forward --remove-all
+            adb shell settings put secure enabled_accessibility_services ""
+            adb shell settings put secure accessibility_enabled 0
+            python3 -c 'import base64;exec(base64.b64decode("aW1wb3J0IHN1YnByb2Nlc3MsdGltZQpwb3J0cz17ODc2NSw4NzY2LDg3NjcsODc3MSw4NzcyLDUxMzh9CmZvciBhdHRlbXB0IGluIHJhbmdlKDMwKToKICAgIHdpdGggb3BlbigiL3RtcC9idWRkeS1zdG9wLXRjcC50eHQiLCJ3IikgYXMgZjoKICAgICAgICBzdWJwcm9jZXNzLnJ1bihbImFkYiIsInNoZWxsIiwiY2F0IiwiL3Byb2MvbmV0L3RjcCIsIi9wcm9jL25ldC90Y3A2Il0sc3Rkb3V0PWYsY2hlY2s9VHJ1ZSkKICAgIGFjdGl2ZT1zZXQoKQogICAgZm9yIGxpbmUgaW4gb3BlbigiL3RtcC9idWRkeS1zdG9wLXRjcC50eHQiLGVuY29kaW5nPSJ1dGYtOCIpOgogICAgICAgIGZpZWxkcz1saW5lLnNwbGl0KCkKICAgICAgICBpZiBsZW4oZmllbGRzKT49NCBhbmQgZmllbGRzWzNdPT0iMEEiOgogICAgICAgICAgICBhY3RpdmUuYWRkKGludChmaWVsZHNbMV0ucnNwbGl0KCI6IiwxKVsxXSwxNikpCiAgICBpZiBub3QgYWN0aXZlLmludGVyc2VjdGlvbihwb3J0cyk6CiAgICAgICAgcHJpbnQoIlBBU1M6IEJ1ZGR5IGxpc3RlbmVyIHBvcnRzIGNsb3NlZCBhZnRlciBBY2Nlc3NpYmlsaXR5IHNlcnZpY2Ugc2h1dGRvd24iKQogICAgICAgIGJyZWFrCiAgICB0aW1lLnNsZWVwKDEpCmVsc2U6CiAgICByYWlzZSBTeXN0ZW1FeGl0KCJGQUlMOiBCdWRkeSBsaXN0ZW5lciBwb3J0cyByZW1haW5lZCBvcGVuIGFmdGVyIHNlcnZpY2Ugc2h1dGRvd24iKQ=="))'
+
+            adb uninstall app.buddy.assistant
+            if adb shell pidof app.buddy.assistant >/dev/null 2>&1; then
+              echo "FAIL: Buddy process remains after uninstall"
+              exit 1
+            fi
+            echo "PASS: uninstall leaves no Buddy process"

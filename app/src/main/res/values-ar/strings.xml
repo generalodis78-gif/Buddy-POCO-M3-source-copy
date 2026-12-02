@@ -65,7 +65,6 @@
     <string name="onboarding_agents_done_title">جاهز</string>
     <string name="onboarding_agents_done">تم تثبيت %1$s وتسجيل الدخول إليه.</string>
     <string name="onboarding_agents_done_both">تم تثبيت Claude Code وCodex وتسجيل الدخول إليهما.</string>
-    <string name="onboarding_agents_text">يتم تثبيت %1$s داخل التطبيق، ثم تسجّل الدخول مرة واحدة فقط. لا حاجة إلى Termux.</string>
     <string name="onboarding_agent_names_both">Claude Code وCodex</string>
     <string name="onboarding_agent_ready">جاهز · %1$s</string>
     <string name="onboarding_agent_free_models">نماذج مجانية</string>
@@ -883,8 +882,6 @@
     <string name="codex_pair_failed">تعذّر الحصول على رمز إقران: %1$s</string>
     <string name="codex_keeps_stopping">تتوقف جلسة Codex باستمرار: %1$s</string>
     <string name="ssh_keeps_stopping">يتوقف خادم SSH باستمرار: %1$s</string>
-    <string name="ssh_key_added">تم. لفتح Linux الخاص بـ Buddy من Termux، اكتب ssh buddy.</string>
-    <string name="ssh_code_expired">سبق استخدام هذا الأمر أو مرّ عليه أكثر من 10 دقائق. انسخه مرة أخرى من الإعدادات في Buddy.</string>
 
     <!-- ===== Settings, the built-in Linux, terminal and sessions (SetupActivity, Linux, Terminal*, MonitorActivity) ===== -->
 
@@ -991,9 +988,6 @@
 
     <!-- Settings screen: Phone tools in your own sessions (MCP server). -->
     <string name="setup_phone_tools">أدوات الهاتف في جلساتك الخاصة</string>
-    <string name="setup_phone_tools_info">أدوات الهاتف في Buddy هي خادم MCP عادي على هذا الهاتف. شغّل هذا الأمر مرة واحدة في طرفية على الهاتف (Termux مثلًا)، وسيحصل ذلك الوكيل على أدوات الهاتف في كل جلسة، حتى بدون الفقاعة.</string>
-    <string name="setup_copy_command">نسخ الأمر</string>
-    <string name="setup_command_copied">تم النسخ. الصقه في الطرفية.</string>
     <string name="setup_outside_background">العمل في الخلفية</string>
     <string name="setup_outside_background_info">يعمل الوكلاء في جلساتك الخاصة على شاشة مخفية، مثل محادثة في وضع الخلفية: تواصل استخدام هاتفك، ويواصلون العمل وهو مقفل. تصلك البطاقات والأسئلة كالمعتاد. الخطوة التي تحتاج إلى عينيك، مثل تسجيل الدخول، تُحضر تطبيقها إلى شاشتك. يتطلب إعداد وضع الخلفية.</string>
     <string name="setup_tailnet">أدوات الهاتف عبر Tailscale</string>
@@ -1045,13 +1039,7 @@
     <string name="setup_codex_session_info">Codex مع أدوات الهاتف، يعمل داخل Buddy. استخدمه من تطبيق ChatGPT (قسم Codex) على هذا الهاتف أو على كمبيوتر. لا يمكن تشغيل بيئة Codex المعزولة هنا، لذا مع الأذونات الافتراضية يسأل قبل كل أمر.</string>
     <string name="setup_codex_active">يعمل · «localhost» في ChatGPT</string>
     <string name="setup_codex_pair">إقران جهاز</string>
-    <string name="setup_ssh">SSH من Termux</string>
-    <string name="setup_ssh_info">استخدم Linux الخاص بـ Buddy من Termux عبر SSH. لا يمكن الاتصال إلا من تطبيقات هذا الهاتف، وبمفتاح فقط.</string>
-    <string name="setup_ssh_active">يعمل · المنفذ %1$d</string>
-    <string name="setup_ssh_how">انسخ هذا الأمر وشغّله مرة واحدة في Termux خلال 10 دقائق. بعد ذلك، اكتب ssh buddy في Termux لفتح Linux الخاص بـ Buddy.</string>
 
-    <!-- Settings screen: chats left over from when Buddy ran its agents in Termux. -->
-    <string name="setup_old_chats_title">إزالة محادثات Termux القديمة</string>
     <plurals name="setup_old_chats_body">
         <item quantity="zero">%1$d محادثة من قبل أن يصبح لـ Buddy نظام Linux خاص به. لا يمكن للوكلاء متابعتها.</item>
         <item quantity="one">محادثة واحدة من قبل أن يصبح لـ Buddy نظام Linux خاص به. لا يمكن للوكلاء متابعتها.</item>
@@ -1110,7 +1098,6 @@
     <string name="setup_dev_mode">أدوات Linux في المحادثات الجديدة</string>
     <string name="setup_dev_mode_info">تتيح أدوات Linux للوكيل تنفيذ الأوامر وتثبيت الحزم وتعديل الملفات في &#x200E;~/.buddy/work، ليتمكن من إنشاء التطبيقات. تبدأ المحادثات الجديدة بهذا الإعداد، ويمكن تغييره لكل محادثة أسفل عنوانها.</string>
     <string name="setup_agents_tap">السماح للوكلاء بالنقر على شاشات Buddy</string>
-    <string name="setup_agents_tap_info">لاختبار Buddy مع وكيل (مثل Claude Code في Termux مع أدوات الهاتف). عندها يستطيع الوكلاء استخدام قائمة المحادثات ومحادثة وشاشة الإعدادات هذه. وكل ما يحدد ما يُسمح لهم به يبقى لك: الفقاعة وبطاقات الموافقة وأدوات Linux وخيارات المحادثة والجداول، وشاشات أذونات التطبيقات والمفاتيح والقواعد والمهارات ووضع الخلفية والنسخ الاحتياطي.</string>
     <string name="setup_ask_new_apps">السؤال عن كل تطبيق جديد</string>
     <string name="setup_ask_new_apps_info">في أول مرة يعمل فيها وكيل في تطبيق لم تضبطه في «%1$s»، يسألك Buddy هل يعمل هناك بمفرده أم يسألك أولًا، ويحتفظ بإجابتك لذلك التطبيق. فقط في المحادثات على وضع «اسأل»، وليس أبدًا لتطبيقات البنوك والدفع والإعدادات ومتاجر التطبيقات، فهي تسأل دائمًا.</string>
     <string name="first_app_question">هذه أول مرة يعمل فيها وكيل في %1$s. هل يعمل هناك بمفرده أم يسألك أولًا؟ يمكنك تغيير ذلك لاحقًا في «%2$s».</string>

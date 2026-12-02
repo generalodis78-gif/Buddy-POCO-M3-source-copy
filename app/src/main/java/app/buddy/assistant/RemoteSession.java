@@ -39,6 +39,8 @@ final class RemoteSession {
     private static int quickFails;
     /** A start is in progress (prepare() can take a while on first run): don't begin a second one. */
     private static boolean starting;
+    private static volatile long generation;
+    private static Runnable restart;
 
     private RemoteSession() {
     }
@@ -66,45 +68,55 @@ final class RemoteSession {
     /** Start if switched on and not running (called on service start and from Settings). */
     static void ensure(Context c) {
         final Context app = c.getApplicationContext();
+        final long ticket;
         synchronized (RemoteSession.class) {
             if (!Prefs.remoteSession(app) || proc != null || starting) return;
             if (!SetupState.planSignedIn(app, "claude")) {
                 set(State.ERROR, app.getString(R.string.remote_sign_in_first));
                 return;
             }
+            main.removeCallbacks(restart);
+            restart = null;
+            ticket = ++generation;
             starting = true;
         }
         set(State.STARTING, app.getString(R.string.remote_starting));
-        new Thread(() -> run(app)).start();
+        new Thread(() -> run(app, ticket), "buddy-remote-session").start();
     }
 
     static void stop() {
         Process p;
         synchronized (RemoteSession.class) {
+            generation++;
+            main.removeCallbacks(restart);
+            restart = null;
+            starting = false;
             p = proc;
             proc = null;
             keepOpen = null;
         }
         if (p != null) p.destroy();
         url = null;
-        quickFails = 0; // turning it off and on again starts with fresh retries
+        quickFails = 0;
         set(State.OFF, "");
     }
 
-    private static void run(Context app) {
+    private static void run(Context app, long ticket) {
         try {
             prepare(app);
+            if (ticket != generation || !Prefs.remoteSession(app)) return;
             boolean resume = hasConversation(app);
             String cmd = "stty cols 100 rows 40; exec claude --remote-control \"" + Prefs.remoteName(app) + "\""
                     + (resume ? " --continue" : "");
             Process p = Linux.builder(app, "/bin/sh", "-c",
                     "cd " + DIR + " && exec script -qfc '" + cmd.replace("'", "'\\''") + "' /root/.buddy/remote.log").start();
             synchronized (RemoteSession.class) {
-                starting = false;
-                if (!Prefs.remoteSession(app)) {
+                if (ticket != generation || !Prefs.remoteSession(app)) {
                     p.destroy();
+                    if (ticket == generation) starting = false;
                     return;
                 }
+                starting = false;
                 proc = p;
                 keepOpen = p.getOutputStream();
             }
@@ -119,7 +131,7 @@ final class RemoteSession {
                     if (tail.length() > 20000) tail.delete(0, tail.length() - 10000);
                     String plain = tail.toString().replaceAll("\u001B\\[[0-9;?]*[ -/]*[@-~]", "");
                     Matcher m = u.matcher(plain);
-                    if (state != State.ACTIVE && (m.find() || plain.contains("/rc active"))) {
+                    if (ticket == generation && state != State.ACTIVE && (m.find() || plain.contains("/rc active"))) {
                         Matcher all = u.matcher(plain);
                         while (all.find()) url = all.group();
                         quickFails = 0;
@@ -129,10 +141,12 @@ final class RemoteSession {
             }
             p.waitFor();
         } catch (Exception e) {
-            set(State.ERROR, app.getString(R.string.remote_start_failed, e.getMessage()));
+            if (ticket == generation && Prefs.remoteSession(app))
+                set(State.ERROR, app.getString(R.string.remote_start_failed, e.getMessage()));
         }
         boolean wanted;
         synchronized (RemoteSession.class) {
+            if (ticket != generation) return;
             starting = false;
             wanted = proc != null && Prefs.remoteSession(app);
             proc = null;
@@ -147,7 +161,22 @@ final class RemoteSession {
             return;
         }
         set(State.STARTING, app.getString(R.string.remote_restarting));
-        main.postDelayed(() -> ensure(app), 3000L * (quickFails + 1));
+        scheduleRestart(app, ticket, 3000L * (quickFails + 1));
+    }
+
+    private static void scheduleRestart(Context app, long ticket, long delay) {
+        Runnable next = () -> {
+            synchronized (RemoteSession.class) {
+                if (ticket != generation || !Prefs.remoteSession(app)) return;
+                restart = null;
+            }
+            ensure(app);
+        };
+        synchronized (RemoteSession.class) {
+            if (ticket != generation || !Prefs.remoteSession(app)) return;
+            restart = next;
+            main.postDelayed(next, delay);
+        }
     }
 
     /** First-run answers, folder trust and the phone tools, so the hidden terminal never waits on a question. */

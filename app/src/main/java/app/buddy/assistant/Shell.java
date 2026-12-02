@@ -29,6 +29,7 @@ import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
@@ -56,7 +57,7 @@ import java.util.Map;
  */
 public final class Shell {
     /** Raised when the protocol changes: Buddy restarts a helper that answers another number. */
-    static final int VERSION = 13;
+    static final int VERSION = 14;
     /** A chat's display goes when nothing was asked of it for this long (Buddy keeps the ones in use alive). */
     private static final long IDLE_MS = 10 * 60_000;
 
@@ -117,6 +118,9 @@ public final class Shell {
     public static void main(String[] a) throws Exception {
         final int port = Integer.parseInt(a[0]);
         final String token = a[1];
+        final String mcpToken = a.length > 2 ? a[2] : "";
+        if (mcpToken.isEmpty() || !buddyMcpAlive(mcpToken))
+            throw new IllegalStateException("Buddy MCP listener unavailable or token rejected");
         Looper.prepareMainLooper();
         try {
             dm = displayManager();
@@ -165,9 +169,45 @@ public final class Shell {
                 main.postDelayed(this, 5_000);
             }
         }, 5_000);
+        // The helper runs as Android's shell user, outside Buddy's UID. Tie its lifetime to Buddy's
+        // MCP listener so it exits after Buddy is stopped or uninstalled instead of becoming an orphan.
+        main.postDelayed(new Runnable() {
+            private int misses;
+            @Override
+            public void run() {
+                if (buddyMcpAlive(mcpToken)) {
+                    misses = 0;
+                } else if (++misses >= 2) {
+                    System.err.println("BUDDY_SHELL owner unavailable; releasing displays and exiting");
+                    synchronized (screens) {
+                        for (String key : new ArrayList<>(screens.keySet())) close(key);
+                    }
+                    try { server.close(); } catch (Exception ignored) { }
+                    ht.quitSafely();
+                    System.exit(0);
+                    return;
+                }
+                main.postDelayed(this, 5_000);
+            }
+        }, 5_000);
         System.out.println("BUDDY_SHELL " + VERSION + " " + android.os.Process.myPid());
         System.out.flush();
         Looper.loop();
+    }
+
+    /** Authenticate a loopback HTTP probe so an unrelated process on port 8765 cannot keep this helper alive. */
+    private static boolean buddyMcpAlive(String token) {
+        try (Socket probe = new Socket()) {
+            probe.connect(new InetSocketAddress("127.0.0.1", 8765), 1000);
+            probe.setSoTimeout(1000);
+            String request = "GET /mcp HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer "
+                    + token + "\r\nConnection: close\r\n\r\n";
+            probe.getOutputStream().write(request.getBytes(StandardCharsets.UTF_8));
+            String status = new BufferedReader(new InputStreamReader(probe.getInputStream(), StandardCharsets.UTF_8)).readLine();
+            return status != null && status.startsWith("HTTP/1.1 ") && !status.contains(" 401 ");
+        } catch (Exception ignored) {
+            return false;
+        }
     }
 
     /** A DisplayManager that acts as the shell user: there is no app here, so its context is the system's, renamed. */
@@ -348,11 +388,6 @@ public final class Shell {
                 for (KeyEvent e : events) inject(e, s.id);
                 return "";
             }
-            case "stay": // USB debugging on: with it, Android keeps its debugging service (this helper's parent) running
-                // when Wireless debugging goes off, which it does whenever Wi-Fi drops. Without it the helper is
-                // stopped right then (seen on a OnePlus 12: no more background mode until the next Start now).
-                return String.valueOf(new ProcessBuilder("settings", "put", "global", "adb_enabled", "1")
-                        .redirectErrorStream(true).start().waitFor());
             case "quit":
                 synchronized (screens) {
                     for (String k : new ArrayList<>(screens.keySet())) close(k);
