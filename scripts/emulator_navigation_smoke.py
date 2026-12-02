@@ -62,21 +62,28 @@ def tap_text(labels, prefer_bottom=False):
     print(f"Tapped: {node.attrib.get('text')} (target: {target.attrib.get('class')})")
 
 
-# MainActivity is exported; SetupActivity is intentionally private. Navigate as a user would.
-adb("shell", "am", "start", "-n", "app.buddy.assistant/.MainActivity")
-time.sleep(4)
+# MainActivity is exported; SetupActivity is intentionally private. Exercise the
+# Settings navigation repeatedly through visible UI controls, not direct activity launch.
+settings_labels = ["Settings", "Настройки", "Paramètres", "Ajustes"]
 
-# Select Settings from the UI hierarchy. Prefer the bottom-most match because
-# the main screen can also contain a Settings-related setup card.
-tap_text(["Settings", "Настройки", "Paramètres", "Ajustes"], prefer_bottom=True)
-activities = adb("shell", "dumpsys", "activity", "activities", capture=True)
 
-if "SetupActivity" not in activities:
-    tap_text(["Settings", "Настройки", "Paramètres", "Ajustes"])
+def open_settings():
+    adb("shell", "am", "start", "-n", "app.buddy.assistant/.MainActivity")
+    time.sleep(3)
+    tap_text(settings_labels, prefer_bottom=True)
     time.sleep(2)
     activities = adb("shell", "dumpsys", "activity", "activities", capture=True)
-if "SetupActivity" not in activities:
-    raise SystemExit("FAIL: Settings menu (SetupActivity) did not open from the bottom navigation")
+    if "SetupActivity" not in activities:
+        raise SystemExit("FAIL: Settings menu (SetupActivity) did not open from bottom navigation")
+
+
+for cycle in range(1, 4):
+    open_settings()
+    print(f"PASS: Settings navigation cycle {cycle}/3")
+    if cycle < 3:
+        adb("shell", "input", "keyevent", "4")
+        time.sleep(2)
+
 
 tap_text(["Background and automation", "Фон и автоматизация", "Background"])
 tap_text(["Background mode", "Фоновый режим", "Background mode"])
