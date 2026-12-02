@@ -82,9 +82,8 @@ def open_settings():
     # launching MainActivity so a fresh install does not cover the navigation
     # under test with the first-run guide. run-as is available only because the
     # CI APK is the debuggable test variant; no production app code is changed.
-    adb("shell", "run-as", "app.buddy.assistant", "mkdir", "-p", "/data/user/0/app.buddy.assistant/shared_prefs")
     adb("shell", "run-as", "app.buddy.assistant", "sh", "-c",
-        """printf '%s' '<map><boolean name="onboarded" value="true" /></map>' > /data/user/0/app.buddy.assistant/shared_prefs/buddy.xml""")
+        """mkdir -p shared_prefs && printf '%s' '<map><boolean name="onboarded" value="true" /></map>' > shared_prefs/buddy.xml""")
     adb("shell", "am", "start", "-n", "app.buddy.assistant/.MainActivity")
     time.sleep(3)
 
