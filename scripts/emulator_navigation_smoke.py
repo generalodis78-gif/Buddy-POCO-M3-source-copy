@@ -8,7 +8,15 @@ def adb(*args, capture=False, check=True):
     command = ["adb", *args]
     if capture:
         return subprocess.check_output(command, text=True, stderr=subprocess.STDOUT)
-    return subprocess.run(command, check=check, text=True, capture_output=True)
+    result = subprocess.run(command, check=False, text=True, capture_output=True)
+    if check and result.returncode:
+        if result.stdout:
+            print(result.stdout)
+        if result.stderr:
+            print(result.stderr)
+        raise subprocess.CalledProcessError(result.returncode, command,
+                                            output=result.stdout, stderr=result.stderr)
+    return result
 
 
 def dump_ui():
