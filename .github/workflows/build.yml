@@ -372,24 +372,7 @@ jobs:
             adb forward --remove-all
             adb shell settings delete secure enabled_accessibility_services
             adb shell settings put secure accessibility_enabled 0
-            python3 -c '
-            import subprocess
-            import time
-
-            watched = {8765, 8766, 8767, 8771, 8772, 5138}
-            remaining = set()
-            for attempt in range(30):
-                table = subprocess.check_output(["adb", "shell", "cat", "/proc/net/tcp", "/proc/net/tcp6"], text=True)
-                ports = {int(fields[1].rsplit(":", 1)[1], 16) for line in table.splitlines() if len(fields := line.split()) >= 4 and fields[3] == "0A"}
-                remaining = ports & watched
-                if not remaining:
-                    print("PASS: Buddy listener ports closed after Accessibility service shutdown")
-                    break
-                time.sleep(1)
-            else:
-                subprocess.run(["adb", "logcat", "-d", "-s", "AndroidRuntime:E", "BuddyMcp:W"])
-                raise SystemExit(f"FAIL: Buddy listener ports remained open: {sorted(remaining)}")
-            '
+            python3 scripts/emulator_cleanup_smoke.py
 
             adb uninstall app.buddy.assistant
             if adb shell pidof app.buddy.assistant >/dev/null 2>&1; then
