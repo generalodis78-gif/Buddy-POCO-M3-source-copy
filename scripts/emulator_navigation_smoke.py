@@ -80,7 +80,10 @@ def open_settings():
     for _ in range(15):
         time.sleep(1)
         ui = dump_ui()
-        if any(marker in ui for marker in ("Skip setup", "Get started", *settings_labels)):
+        # "Get started" is part of the welcome page and can appear
+        # before the header action is exposed by Accessibility. Do not stop
+        # polling on it; wait for Skip setup or the actual app navigation.
+        if "Skip setup" in ui or any(label.lower() in ui.lower() for label in settings_labels):
             break
     bounds_re = re.compile(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]")
     # The clean-install welcome page already exposes Skip setup.
