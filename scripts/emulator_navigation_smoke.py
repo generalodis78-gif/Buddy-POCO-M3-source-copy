@@ -80,14 +80,31 @@ def open_settings():
     # Use that explicit visible action instead of Get started: on API 29
     # Get started can leave the welcome page unchanged in the smoke emulator.
     if "Skip setup" in ui:
-        tap_text(["Skip setup"], exact_only=True)
-        time.sleep(1)
+        # Tap the actual visible button bounds directly. This avoids uiautomator's
+        # clickable-ancestor heuristic selecting a non-interactive container.
+        root = ET.fromstring(ui)
+        skip_node = next((n for n in root.iter("node")
+                          if n.attrib.get("text") == "Skip setup"
+                          and bounds_re.fullmatch(n.attrib.get("bounds", ""))), None)
+        if skip_node is None:
+            raise SystemExit("FAIL: Skip setup button has no usable bounds")
+        x1, y1, x2, y2 = map(int, bounds_re.fullmatch(skip_node.attrib["bounds"]).groups())
+        adb("shell", "input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2))
+        time.sleep(2)
         confirm_ui = dump_ui()
         if "Skip the setup guide?" not in confirm_ui:
             print("UI after selecting Skip setup:\\n" + confirm_ui)
             raise SystemExit("FAIL: Skip setup confirmation sheet did not open")
-        # Use exact matching: substring matching for "Skip" would hit "Skip setup" again.
-        tap_text(["Skip"], exact_only=True)
+        # Find and tap the exact confirmation action, not the header button.
+        root = ET.fromstring(confirm_ui)
+        action = next((n for n in root.iter("node")
+                       if n.attrib.get("text") == "Skip"
+                       and bounds_re.fullmatch(n.attrib.get("bounds", ""))), None)
+        if action is None:
+            print("Confirmation UI:\\n" + confirm_ui)
+            raise SystemExit("FAIL: confirmation action Skip is not visible")
+        x1, y1, x2, y2 = map(int, bounds_re.fullmatch(action.attrib["bounds"]).groups())
+        adb("shell", "input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2))
         for _ in range(10):
             time.sleep(1)
             ui = dump_ui()
