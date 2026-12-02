@@ -23,8 +23,16 @@ def adb(*args, capture=False, check=True):
 
 
 def dump_ui():
-    adb("shell", "uiautomator", "dump", "/sdcard/buddy-ui.xml")
-    return adb("exec-out", "cat", "/sdcard/buddy-ui.xml", capture=True)
+    path = "/sdcard/buddy-ui.xml"
+    result = adb("shell", "uiautomator", "dump", "--compressed", path, capture=True)
+    try:
+        return adb("exec-out", "cat", path, capture=True)
+    except subprocess.CalledProcessError:
+        print("uiautomator dump output:")
+        print(result)
+        print("Current activity/window state:")
+        print(adb("shell", "dumpsys", "activity", "activities", capture=True)[-6000:])
+        raise SystemExit("FAIL: UI hierarchy could not be dumped; see activity diagnostics above")
 
 
 def tap_text(labels, prefer_bottom=False, exact_only=False):
@@ -33,7 +41,7 @@ def tap_text(labels, prefer_bottom=False, exact_only=False):
     xml = dump_ui()
     root = ET.fromstring(xml)
     nodes = list(root.iter("node"))
-    bounds_re = re.compile(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]")
+    bounds_re = re.compile(r"\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]")
 
     def valid_bounds(node):
         value = node.attrib.get("bounds", "")
@@ -45,7 +53,7 @@ def tap_text(labels, prefer_bottom=False, exact_only=False):
                                            for label in labels)]
     matches = [n for n in matches if valid_bounds(n)]
     if not matches:
-        print(f"UI hierarchy while looking for {labels}:\n{xml}")
+        print(f"UI hierarchy while looking for {labels}:\\n{xml}")
         raise SystemExit(f"FAIL: UI text with valid bounds not found: {labels}")
 
     if prefer_bottom:
@@ -75,16 +83,24 @@ settings_labels = ["Settings", "Настройки", "Paramètres", "Ajustes"]
 
 
 def open_settings():
-    # Seed only the debuggable CI package's preference; production app code is untouched.
-    # Create the preferences directory and seed the onboarding flag in one
-    # run-as shell. The directory may not exist on a fresh Android 10 install.
+    # Stop any first-launch/onboarding task created by the initial monkey launch.
+    # SharedPreferences are read in MainActivity.onCreate, so a warm singleTask
+    # instance must not be reused after seeding the CI-only onboarding flag.
+    adb("shell", "am", "force-stop", "app.buddy.assistant")
     adb("shell", "run-as app.buddy.assistant sh -c \"mkdir -p shared_prefs && echo '<map><boolean name=\\\"onboarded\\\" value=\\\"true\\\" /></map>' > shared_prefs/buddy.xml\"")
-    adb("shell", "am", "start", "-n", "app.buddy.assistant/.MainActivity")
+    prefs = adb("shell", "run-as", "app.buddy.assistant", "cat", "shared_prefs/buddy.xml", capture=True)
+    if 'name="onboarded" value="true"' not in prefs:
+        raise SystemExit(f"FAIL: CI onboarding preference was not seeded correctly: {prefs}")
+    started = adb("shell", "am", "start", "-W", "-n", "app.buddy.assistant/.MainActivity", capture=True)
+    print("MainActivity launch result:")
+    print(started)
     time.sleep(3)
 
     ui = dump_ui()
     if not any(label.lower() in ui.lower() for label in settings_labels):
         print("UI before Settings navigation:\\n" + ui)
+        print("Activity state:")
+        print(adb("shell", "dumpsys", "activity", "activities", capture=True)[-6000:])
         raise SystemExit("FAIL: MainActivity bottom navigation is not visible")
 
     tap_text(settings_labels, prefer_bottom=True)
