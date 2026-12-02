@@ -132,7 +132,7 @@ def tap_exact_after_scroll(labels, max_swipes=8):
     for attempt in range(max_swipes + 1):
         xml = dump_ui()
         root = ET.fromstring(xml)
-        bounds_re = re.compile(r"\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]")
+        bounds_re = re.compile(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]")
         for node in root.iter("node"):
             if node.attrib.get("text") not in labels:
                 continue
@@ -145,7 +145,7 @@ def tap_exact_after_scroll(labels, max_swipes=8):
             print(f"Tapped exact row: {node.attrib.get('text')}")
             return
         if attempt == max_swipes:
-            print(f"UI hierarchy after {max_swipes} scroll attempts for {labels}:\\n{xml}")
+            print(f"UI hierarchy after {max_swipes} scroll attempts for {labels}:\n{xml}")
             raise SystemExit(f"FAIL: exact UI text not found after scrolling: {labels}")
         adb("shell", "input", "swipe", "800", "1400", "800", "450", "650")
         time.sleep(1)
