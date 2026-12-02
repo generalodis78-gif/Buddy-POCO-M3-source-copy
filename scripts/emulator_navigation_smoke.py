@@ -76,6 +76,7 @@ def open_settings():
     # Dismiss it through the same visible confirmation the user sees; don't
     # mistake its first screen for a broken/missing bottom navigation bar.
     ui = dump_ui()
+    bounds_re = re.compile(r"\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]")
     # The clean-install welcome page already exposes Skip setup.
     # Use that explicit visible action instead of Get started: on API 29
     # Get started can leave the welcome page unchanged in the smoke emulator.
