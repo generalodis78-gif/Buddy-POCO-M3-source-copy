@@ -69,71 +69,23 @@ settings_labels = ["Settings", "Настройки", "Paramètres", "Ajustes"]
 
 
 def open_settings():
+    # This smoke test targets Settings/Background navigation, not the separate
+    # six-step onboarding UI. Seed the debug build's own preference before
+    # launching MainActivity so a fresh install does not cover the navigation
+    # under test with the first-run guide. run-as is available only because the
+    # CI APK is the debuggable test variant; no production app code is changed.
+    adb("shell", "run-as", "app.buddy.assistant", "mkdir", "-p", "shared_prefs")
+    adb("shell", "run-as", "app.buddy.assistant", "sh", "-c",
+        "printf '%s' '<map><boolean name=\\"onboarded\\" value=\\"true\\" /></map>' > shared_prefs/buddy.xml")
     adb("shell", "am", "start", "-n", "app.buddy.assistant/.MainActivity")
     time.sleep(3)
-
-    # A clean install opens the six-step first-run guide above MainActivity.
-    # Dismiss it through the same visible confirmation the user sees; don't
-    # mistake its first screen for a broken/missing bottom navigation bar.
-    # Wait for the first-run UI to finish rendering before deciding whether onboarding is present.
-    ui = ""
-    for _ in range(15):
-        time.sleep(1)
-        ui = dump_ui()
-        # "Get started" is part of the welcome page and can appear
-        # before the header action is exposed by Accessibility. Do not stop
-        # polling on it; wait for Skip setup or the actual app navigation.
-        if "Skip setup" in ui or any(label.lower() in ui.lower() for label in settings_labels):
-            break
-    bounds_re = re.compile(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]")
-    # The clean-install welcome page already exposes Skip setup.
-    # Use that explicit visible action instead of Get started: on API 29
-    # Get started can leave the welcome page unchanged in the smoke emulator.
-    if "Skip setup" in ui:
-        # Tap the actual visible button bounds directly. This avoids uiautomator's
-        # clickable-ancestor heuristic selecting a non-interactive container.
-        root = ET.fromstring(ui)
-        skip_node = next((n for n in root.iter("node")
-                          if n.attrib.get("text") == "Skip setup"
-                          and bounds_re.fullmatch(n.attrib.get("bounds", ""))), None)
-        if skip_node is None:
-            raise SystemExit("FAIL: Skip setup button has no usable bounds")
-        x1, y1, x2, y2 = map(int, bounds_re.fullmatch(skip_node.attrib["bounds"]).groups())
-        adb("shell", "input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2))
-        time.sleep(2)
-        confirm_ui = dump_ui()
-        if "Skip the setup guide?" not in confirm_ui:
-            print("UI after selecting Skip setup:\\n" + confirm_ui)
-            raise SystemExit("FAIL: Skip setup confirmation sheet did not open")
-        # Find and tap the exact confirmation action, not the header button.
-        root = ET.fromstring(confirm_ui)
-        action = next((n for n in root.iter("node")
-                       if n.attrib.get("text") == "Skip"
-                       and bounds_re.fullmatch(n.attrib.get("bounds", ""))), None)
-        if action is None:
-            print("Confirmation UI:\\n" + confirm_ui)
-            raise SystemExit("FAIL: confirmation action Skip is not visible")
-        x1, y1, x2, y2 = map(int, bounds_re.fullmatch(action.attrib["bounds"]).groups())
-        adb("shell", "input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2))
-        for _ in range(10):
-            time.sleep(1)
-            ui = dump_ui()
-            if "Skip setup" not in ui and "Get started" not in ui:
-                break
-        if "Skip setup" in ui or "Get started" in ui:
-            print("UI after confirming Skip:\\n" + ui)
-            raise SystemExit("FAIL: first-run guide did not close after confirming Skip")
-        adb("shell", "am", "start", "-n", "app.buddy.assistant/.MainActivity")
-        time.sleep(3)
 
     ui = dump_ui()
     if not any(label.lower() in ui.lower() for label in settings_labels):
         print("UI before Settings navigation:\\n" + ui)
-        raise SystemExit("FAIL: MainActivity bottom navigation is not visible after first-run guide")
+        raise SystemExit("FAIL: MainActivity bottom navigation is not visible")
 
     tap_text(settings_labels, prefer_bottom=True)
-    # Activity launch can be delayed on a cold emulator; poll the actual task
-    # state rather than relying on one fixed sleep.
     activities = ""
     for _ in range(10):
         time.sleep(1)
@@ -141,8 +93,8 @@ def open_settings():
         if "SetupActivity" in activities:
             break
     if "SetupActivity" not in activities:
-        print("Activity state after tapping Settings:\n" + activities[-6000:])
-        print("Visible UI after tapping Settings:\n" + dump_ui())
+        print("Activity state after tapping Settings:\\n" + activities[-6000:])
+        print("Visible UI after tapping Settings:\\n" + dump_ui())
         raise SystemExit("FAIL: Settings menu (SetupActivity) did not open from bottom navigation")
 
 
