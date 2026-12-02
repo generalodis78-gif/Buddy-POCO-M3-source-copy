@@ -82,7 +82,7 @@ def open_settings():
         ui = dump_ui()
         if any(marker in ui for marker in ("Skip setup", "Get started", *settings_labels)):
             break
-    bounds_re = re.compile(r"\[(\d+),(\\d+)\]\\[(\\d+),(\\d+)\\]")
+    bounds_re = re.compile(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]")
     bounds_re = re.compile(r"\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]")
     # The clean-install welcome page already exposes Skip setup.
     # Use that explicit visible action instead of Get started: on API 29
