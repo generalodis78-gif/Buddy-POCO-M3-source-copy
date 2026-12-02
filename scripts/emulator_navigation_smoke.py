@@ -44,14 +44,15 @@ def tap_text(labels, prefer_bottom=False):
 
     node = matches[0]
     parents = {child: parent for parent in nodes for child in list(parent)}
+    # Tap the nearest clickable ancestor. Never drift up to the screen/root
+    # container: that would tap its center and silently miss the navigation row.
     target = node
-    while target.attrib.get("clickable") != "true" and target in parents:
-        parent = parents[target]
-        # Only promote to a clickable ancestor if it has usable bounds.
-        if parent.attrib.get("clickable") == "true" and valid_bounds(parent):
-            target = parent
+    ancestor = node
+    while ancestor in parents:
+        ancestor = parents[ancestor]
+        if ancestor.attrib.get("clickable") == "true" and valid_bounds(ancestor):
+            target = ancestor
             break
-        target = parent if valid_bounds(parent) else target
 
     if not valid_bounds(target):
         target = node
@@ -71,9 +72,17 @@ def open_settings():
     adb("shell", "am", "start", "-n", "app.buddy.assistant/.MainActivity")
     time.sleep(3)
     tap_text(settings_labels, prefer_bottom=True)
-    time.sleep(2)
-    activities = adb("shell", "dumpsys", "activity", "activities", capture=True)
+    # Activity launch can be delayed on a cold emulator; poll the actual task
+    # state rather than relying on one fixed sleep.
+    activities = ""
+    for _ in range(10):
+        time.sleep(1)
+        activities = adb("shell", "dumpsys", "activity", "activities", capture=True)
+        if "SetupActivity" in activities:
+            break
     if "SetupActivity" not in activities:
+        print("Activity state after tapping Settings:\n" + activities[-6000:])
+        print("Visible UI after tapping Settings:\n" + dump_ui())
         raise SystemExit("FAIL: Settings menu (SetupActivity) did not open from bottom navigation")
 
 
