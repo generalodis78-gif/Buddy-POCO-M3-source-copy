@@ -42,7 +42,7 @@ final class ShizukuBridge {
         listenersRegistered = true;
         Shizuku.addBinderReceivedListenerSticky(() -> lastError = "");
         Shizuku.addBinderDeadListener(() -> {
-            lastError = "Shizuku connection was lost. Start Shizuku again from the USB-connected computer.";
+            lastError = "Shizuku connection was lost. Start Shizuku again from the USB-connected ADB host.";
             binding.set(false);
             connection = null;
         });
@@ -84,7 +84,7 @@ final class ShizukuBridge {
     static void requestPermission() {
         register();
         if (!available()) {
-            lastError = "Shizuku is not running. Start it through USB ADB from a computer first.";
+            lastError = "Shizuku is not running. Start it through USB ADB from an ADB host first.";
             return;
         }
         try {
@@ -101,7 +101,7 @@ final class ShizukuBridge {
     static void start(Context context, Callback callback) {
         register();
         if (!available()) {
-            callback.onResult("Shizuku is not running. Connect the phone to a computer by USB and start Shizuku with ADB.");
+            callback.onResult("Shizuku is not running. Connect the phone to an ADB host by USB/OTG and start Shizuku with ADB.");
             return;
         }
         if (!hasPermission()) {
