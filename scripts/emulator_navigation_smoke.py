@@ -76,6 +76,11 @@ def open_settings():
     # Dismiss it through the same visible confirmation the user sees; don't
     # mistake its first screen for a broken/missing bottom navigation bar.
     ui = dump_ui()
+    # The welcome page is a separate first-run screen with only Get started;
+    # advance once so the persistent Skip setup control becomes available.
+    if "Get started" in ui:
+        tap_text(["Get started"])
+        ui = dump_ui()
     if "Skip setup" in ui:
         tap_text(["Skip setup"])
         time.sleep(1)
