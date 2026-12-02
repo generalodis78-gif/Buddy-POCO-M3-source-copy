@@ -375,5 +375,6 @@ jobs:
             python3 scripts/emulator_cleanup_smoke.py
 
             adb uninstall app.buddy.assistant
+            # Keep this check POSIX-shell compatible in the emulator runner.
             if adb shell pidof app.buddy.assistant >/dev/null 2>&1; then echo "FAIL: Buddy process remains after uninstall"; exit 1; fi
             echo "PASS: uninstall leaves no Buddy process"
