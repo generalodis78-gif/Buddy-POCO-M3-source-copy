@@ -17,6 +17,8 @@ import static app.buddy.assistant.Ui.*;
 public class BackgroundActivity extends Screen {
     private LinearLayout body;
     private String screenError = "";
+    private volatile Boolean helperAlive;
+    private boolean helperCheckInFlight;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -52,6 +54,7 @@ public class BackgroundActivity extends Screen {
         } catch (Throwable t) {
             screenError = "Shizuku initialization: " + t.getClass().getSimpleName() + ": " + String.valueOf(t.getMessage());
         }
+        helperAlive = null;
         render();
     }
 
@@ -90,6 +93,28 @@ public class BackgroundActivity extends Screen {
         }
     }
 
+    private void checkHelperHealthAsync() {
+        if (helperCheckInFlight || isFinishing() || isDestroyed()) return;
+        helperCheckInFlight = true;
+        final android.content.Context app = getApplicationContext();
+        new Thread(() -> {
+            boolean alive;
+            try {
+                alive = Background.alive(app);
+            } catch (Throwable t) {
+                android.util.Log.e("BuddyBackground", "Helper health check failed", t);
+                alive = false;
+            }
+            final boolean result = alive;
+            runOnUiThread(() -> {
+                helperCheckInFlight = false;
+                if (isFinishing() || isDestroyed()) return;
+                helperAlive = result;
+                render();
+            });
+        }, "buddy-background-health").start();
+    }
+
     private void renderContent() {
         body.removeAllViews();
         if (!screenError.isEmpty()) body.addView(text(this, screenError, 12, ERR), gap(6));
@@ -100,7 +125,8 @@ public class BackgroundActivity extends Screen {
 
         boolean available = ShizukuBridge.available();
         boolean permission = ShizukuBridge.hasPermission();
-        boolean alive = Background.alive(this);
+        boolean alive = Boolean.TRUE.equals(helperAlive);
+        if (helperAlive == null) checkHelperHealthAsync();
         int uid = ShizukuBridge.serverUid();
         String state = !available ? "Shizuku не запущен."
                 : !permission ? "Shizuku запущен, но Buddy ещё не получил разрешение."
@@ -130,6 +156,7 @@ public class BackgroundActivity extends Screen {
                 start.setText("Запуск…");
                 ShizukuBridge.start(this, error -> runOnUiThread(() -> {
                     if (error == null) {
+                        helperAlive = null;
                         Prefs.setBackgroundPaired(this, true);
                         render();
                     } else {
@@ -146,6 +173,7 @@ public class BackgroundActivity extends Screen {
             Button stop = button(this, "Остановить модуль", false);
             stop.setOnClickListener(v -> {
                 Background.stopHelper(this);
+                helperAlive = null;
                 body.postDelayed(this::render, 700);
             });
             body.addView(stop, big(8));
