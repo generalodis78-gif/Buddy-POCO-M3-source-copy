@@ -4,6 +4,7 @@ import android.os.Binder;
 import android.os.IBinder;
 import android.os.Parcel;
 import android.os.RemoteException;
+import android.util.Log;
 
 /**
  * Shizuku UserService entry point. This Binder runs in a separate app_process with shell UID.
@@ -16,6 +17,7 @@ public final class ShellUserService extends Binder {
     private static final int TRANSACTION_DESTROY = 16777115;
     private static final Object LOCK = new Object();
     private static boolean started;
+    private static final String TAG = "BuddyShizuku";
 
     public ShellUserService() {
         attachInterface(null, DESCRIPTOR);
@@ -40,8 +42,7 @@ public final class ShellUserService extends Binder {
                         try {
                             Shell.main(new String[]{String.valueOf(port), helperToken, mcpToken});
                         } catch (Throwable t) {
-                            System.err.println("BUDDY_SHIZUKU helper failed: " + t);
-                            t.printStackTrace();
+                            Log.e(TAG, "BUDDY_SHIZUKU helper failed while starting local listener", t);
                         } finally {
                             synchronized (LOCK) {
                                 started = false;
@@ -56,7 +57,7 @@ public final class ShellUserService extends Binder {
             return true;
         }
         if (code == TRANSACTION_DESTROY) {
-            System.err.println("BUDDY_SHIZUKU UserService destroyed");
+            Log.i(TAG, "BUDDY_SHIZUKU UserService destroyed");
             System.exit(0);
             return true;
         }
