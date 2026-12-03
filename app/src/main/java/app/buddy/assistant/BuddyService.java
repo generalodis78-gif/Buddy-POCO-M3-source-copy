@@ -9,6 +9,7 @@ import android.content.IntentFilter;
 import android.graphics.Rect;
 import android.os.Handler;
 import android.os.Looper;
+import android.util.Log;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityWindowInfo;
 
@@ -127,74 +128,123 @@ public class BuddyService extends AccessibilityService implements McpServer.Hand
         }
     };
 
+    /** Last startup stage reached and the most recent initialization failure (safe to inspect from diagnostics). */
+    private volatile String startupStage = "not started";
+    private volatile String startupError = "";
+
+    String startupDiagnostic() {
+        String error = startupError;
+        return startupStage + (error.isEmpty() ? "" : "; last error: " + error);
+    }
+
+    /** Keep one optional startup component from preventing the core MCP runtime from starting. */
+    private void startupStep(String stage, Runnable action) {
+        startupStage = stage;
+        try {
+            action.run();
+            Log.i("BuddyService", "Startup stage complete: " + stage);
+        } catch (Throwable error) {
+            if (error instanceof ThreadDeath) throw (ThreadDeath) error;
+            if (error instanceof VirtualMachineError) throw (VirtualMachineError) error;
+            startupError = stage + ": " + error.getClass().getSimpleName() + ": " + String.valueOf(error.getMessage());
+            Log.e("BuddyService", "Startup stage failed: " + stage, error);
+        }
+    }
+
     @Override
     protected void onServiceConnected() {
         super.onServiceConnected();
-        instance = this;
-        Prefs.setAccessWanted(this, true); // the user has it on (see restoreAccess)
-        Theme.load(this);
-        orientation = getResources().getConfiguration().orientation;
-        Models.set("claude", Prefs.claudeModels(this));
-        Models.setClaudeDefault(Prefs.claudeDefault(this));
-        Models.set("codex", Prefs.codexModels(this));
-        Models.set("opencode", Prefs.opencodeModels(this));
-        Models.set("agy", Prefs.agyModels(this));
-        Models.set("grok", Prefs.grokModels(this));
-        Models.set("copilot", Prefs.copilotModels(this));
-        Models.set("pi", Prefs.piModels(this));
-        new Thread(() -> Attachments.cleanup(this)).start();
-        new Thread(() -> { // the services saved in Buddy: the key saved per agent by earlier builds, then fresh model lists
-            Providers.migrate(this);
-            Providers.rewrite(this); // fields added by this build, before any run reads them
-            OnPhone.sync(this); // models on this phone as this build lists them (a context size changed)
-            OnPhone.killOrphans(); // an engine left by Buddy's earlier process holds GBs
-            McpServers.rewrite(this);
-            Providers.refresh(this);
-        }, "providers").start();
-        tools = new Tools(this);
-        autoPause = new AutoPause(this);
-        marks = new Marks(this);
-        bubble = new Bubble(this);
-        control = new ControlIndicator(this);
-        ChatHub.get(this).addListener(workNotice);
-        workNotice.update(); // (clears one left by a process that was killed mid-run)
-        bubble.show();
-        McpServer.load(this); // the tokens of runs that outlived an earlier process of Buddy's
-        runtime = new BuddyRuntime(this, main);
-        runtime.start();
+        startupStep("service-instance", () -> {
+            instance = this;
+            Prefs.setAccessWanted(this, true);
+        });
+        startupStep("theme-and-models", () -> {
+            Theme.load(this);
+            orientation = getResources().getConfiguration().orientation;
+            Models.set("claude", Prefs.claudeModels(this));
+            Models.setClaudeDefault(Prefs.claudeDefault(this));
+            Models.set("codex", Prefs.codexModels(this));
+            Models.set("opencode", Prefs.opencodeModels(this));
+            Models.set("agy", Prefs.agyModels(this));
+            Models.set("grok", Prefs.grokModels(this));
+            Models.set("copilot", Prefs.copilotModels(this));
+            Models.set("pi", Prefs.piModels(this));
+        });
+        startupStep("attachment-cleanup", () -> new Thread(() -> {
+            try {
+                Attachments.cleanup(this);
+            } catch (Throwable error) {
+                Log.e("BuddyService", "Background startup stage failed: attachment-cleanup", error);
+            }
+        }, "buddy-attachment-cleanup").start());
+        startupStep("provider-migration", () -> new Thread(() -> {
+            try {
+                Providers.migrate(this);
+                Providers.rewrite(this);
+                OnPhone.sync(this);
+                OnPhone.killOrphans();
+                McpServers.rewrite(this);
+                Providers.refresh(this);
+            } catch (Throwable error) {
+                Log.e("BuddyService", "Background startup stage failed: provider-migration", error);
+            }
+        }, "providers").start());
+        startupStep("tools", () -> tools = new Tools(this));
+        startupStep("auto-pause", () -> autoPause = new AutoPause(this));
+        startupStep("marks", () -> marks = new Marks(this));
+        startupStep("bubble", () -> bubble = new Bubble(this));
+        startupStep("control-indicator", () -> control = new ControlIndicator(this));
+        startupStep("chat-listener", () -> ChatHub.get(this).addListener(workNotice));
+        startupStep("work-notice", workNotice::update);
+        startupStep("bubble-show", () -> {
+            if (bubble != null) bubble.show();
+        });
+        startupStep("mcp-session-state", () -> McpServer.load(this));
 
-        // Hide the bubble on the lock screen.
-        IntentFilter f = new IntentFilter();
-        f.addAction(Intent.ACTION_SCREEN_OFF);
-        f.addAction(Intent.ACTION_SCREEN_ON);
-        f.addAction(Intent.ACTION_USER_PRESENT);
-        registerReceiver(lockReceiver, f);
-        // The same from the screen itself. A background chat's display has a power state of its own, and while one is
-        // up Android may not announce that the real screen went off: the bubble would then stay on the lock screen.
-        getSystemService(android.hardware.display.DisplayManager.class).registerDisplayListener(screenListener, main);
-        // Approve and Deny on an approval's notification (the lock screen's way to answer a card)
-        IntentFilter cards = new IntentFilter(Triggers.ACTION_CARD);
-        if (android.os.Build.VERSION.SDK_INT >= 33) registerReceiver(cardReceiver, cards, Context.RECEIVER_NOT_EXPORTED);
-        else registerReceiver(cardReceiver, cards);
-        bubble.setLocked(getSystemService(KeyguardManager.class).isKeyguardLocked());
-        if (!Prefs.onboarded(this)) main.postDelayed(this::showGuide, 600);
-        main.postDelayed(updateCheck, 20_000);
-        Schedules.serviceStarted(this); // scheduled tasks' alarms, again after an update or a restart
-        Events.start(this); // and the events that start them (charger, Wi-Fi, Bluetooth, the day's first unlock)
-        HiddenMute.check(this); // apps an earlier Buddy silenced on a hidden screen are heard again
+        // The MCP runtime is deliberately independent of the bubble, notifications and optional background features.
+        // Even if one of those components fails on a vendor Android build, the phone's local MCP endpoint still starts.
+        startupStep("mcp-runtime", () -> {
+            if (runtime == null) runtime = new BuddyRuntime(this, main);
+            runtime.start();
+        });
+
+        startupStep("screen-receiver", () -> {
+            IntentFilter f = new IntentFilter();
+            f.addAction(Intent.ACTION_SCREEN_OFF);
+            f.addAction(Intent.ACTION_SCREEN_ON);
+            f.addAction(Intent.ACTION_USER_PRESENT);
+            registerReceiver(lockReceiver, f);
+        });
+        startupStep("display-listener", () ->
+                getSystemService(android.hardware.display.DisplayManager.class).registerDisplayListener(screenListener, main));
+        startupStep("approval-receiver", () -> {
+            IntentFilter cards = new IntentFilter(Triggers.ACTION_CARD);
+            if (android.os.Build.VERSION.SDK_INT >= 33) registerReceiver(cardReceiver, cards, Context.RECEIVER_NOT_EXPORTED);
+            else registerReceiver(cardReceiver, cards);
+        });
+        startupStep("bubble-lock-state", () -> {
+            if (bubble != null) bubble.setLocked(getSystemService(KeyguardManager.class).isKeyguardLocked());
+        });
+        startupStep("onboarding", () -> {
+            if (!Prefs.onboarded(this)) main.postDelayed(this::showGuide, 600);
+        });
+        startupStep("update-check", () -> main.postDelayed(updateCheck, 20_000));
+        startupStep("schedules", () -> Schedules.serviceStarted(this));
+        startupStep("events", () -> Events.start(this));
+        startupStep("hidden-mute", () -> HiddenMute.check(this));
         // Shizuku lifecycle is managed by Background mode; no Wireless debugging watcher.
-        // background mode's helper, when the phone was restarted and the user asked for that (not right away: the
-        // phone is still busy starting up, and Wi-Fi may not be there yet)
-        main.postDelayed(() -> Background.afterRestart(this), 20_000);
-        // the helper's answer refreshes Codex's model list
-        main.postDelayed(() -> {
+        startupStep("background-restart", () -> main.postDelayed(() -> Background.afterRestart(this), 20_000));
+        startupStep("linux-helper-ping", () -> main.postDelayed(() -> {
             if (Linux.installed(this)) {
                 try {
                     Helper.run(this, "ping");
-                } catch (Exception ignored) {
+                } catch (Exception error) {
+                    Log.w("BuddyService", "Linux helper ping failed", error);
                 }
             }
-        }, 8000);
+        }, 8000));
+        startupStage = "connected";
+        Log.i("BuddyService", "Accessibility service startup sequence finished; " + startupDiagnostic());
     }
 
     private final BroadcastReceiver lockReceiver = new BroadcastReceiver() {

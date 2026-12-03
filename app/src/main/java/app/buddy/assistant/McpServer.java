@@ -229,10 +229,10 @@ final class McpServer {
                         try { s.close(); } catch (IOException ignored) { }
                     }
                 }
-            } catch (IOException e) {
+            } catch (Exception e) {
                 if (!running) return;
                 localError = e.getClass().getSimpleName() + ": " + String.valueOf(e.getMessage());
-                Log.w(TAG, "loopback MCP listener error; retrying", e);
+                Log.e(TAG, "loopback MCP listener failed; retrying", e);
                 try {
                     Thread.sleep(2000);
                 } catch (InterruptedException ie) {
