@@ -40,6 +40,8 @@ public class SetupActivity extends Screen implements Account.Listener, RemoteSes
     private Boolean setupOpen;
     /** The page shown (see pages()); null: the menu. */
     private String page;
+    private long controlDiagnosticsGeneration;
+    private LinearLayout controlPortsView;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -446,15 +448,27 @@ public class SetupActivity extends Screen implements Account.Listener, RemoteSes
         addCard(status);
 
         LinearLayout ports = card();
-        for (BuddyNetworkDiagnostics.PortStatus p : BuddyNetworkDiagnostics.inspect(this)) {
-            if (ports.getChildCount() > 0) ports.addView(divider(), lineParams());
-            String state = controlStateText(p.state);
-            String value = getString(R.string.control_port_value, p.port, state);
-            if (!p.detail.isEmpty()) value += " · " + p.detail;
-            addControlStatus(ports, getString(p.label), value,
-                    p.state == BuddyNetworkDiagnostics.State.ACTIVE);
-        }
+        controlPortsView = ports;
+        addControlStatus(ports, "Сетевые службы", "Проверка в фоне…", false);
         addCard(ports);
+        final long generation = ++controlDiagnosticsGeneration;
+        final Context app = getApplicationContext();
+        new Thread(() -> {
+            List<BuddyNetworkDiagnostics.PortStatus> results = BuddyNetworkDiagnostics.inspect(app);
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed() || !"control".equals(page)
+                        || generation != controlDiagnosticsGeneration || controlPortsView != ports) return;
+                ports.removeAllViews();
+                for (BuddyNetworkDiagnostics.PortStatus p : results) {
+                    if (ports.getChildCount() > 0) ports.addView(divider(), lineParams());
+                    String state = controlStateText(p.state);
+                    String value = getString(R.string.control_port_value, p.port, state);
+                    if (!p.detail.isEmpty()) value += " · " + p.detail;
+                    addControlStatus(ports, getString(p.label), value,
+                            p.state == BuddyNetworkDiagnostics.State.ACTIVE);
+                }
+            });
+        }, "buddy-control-diagnostics").start();
     }
 
     private void addControlButton(LinearLayout parent, int label, boolean primary, Runnable action) {
@@ -573,24 +587,32 @@ public class SetupActivity extends Screen implements Account.Listener, RemoteSes
     }
 
     private void showControlDiagnostics() {
-        StringBuilder report = new StringBuilder();
-        BuddyService service = BuddyService.get();
-        report.append(getString(R.string.control_service)).append(": ")
-                .append(service == null ? getString(R.string.control_state_stopped) : getString(R.string.control_state_active))
-                .append("\n");
-        report.append(getString(R.string.control_linux)).append(": ")
-                .append(Linux.installed(this) ? getString(R.string.control_state_active) : getString(R.string.control_state_stopped))
-                .append("\n");
-        for (BuddyNetworkDiagnostics.PortStatus p : BuddyNetworkDiagnostics.inspect(this)) {
-            report.append("\n").append(getString(p.label)).append(" : ").append(p.port)
-                    .append(" — ").append(controlStateText(p.state));
-            if (!p.detail.isEmpty()) report.append("\n").append(p.detail);
-        }
-        new android.app.AlertDialog.Builder(this)
-                .setTitle(R.string.control_report_title)
-                .setMessage(report.toString())
-                .setPositiveButton(android.R.string.ok, null)
-                .show();
+        Toast.makeText(this, "Проверка портов выполняется…", Toast.LENGTH_SHORT).show();
+        final Context app = getApplicationContext();
+        new Thread(() -> {
+            List<BuddyNetworkDiagnostics.PortStatus> results = BuddyNetworkDiagnostics.inspect(app);
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                StringBuilder report = new StringBuilder();
+                BuddyService service = BuddyService.get();
+                report.append(getString(R.string.control_service)).append(": ")
+                        .append(service == null ? getString(R.string.control_state_stopped) : getString(R.string.control_state_active))
+                        .append("\n");
+                report.append(getString(R.string.control_linux)).append(": ")
+                        .append(Linux.installed(this) ? getString(R.string.control_state_active) : getString(R.string.control_state_stopped))
+                        .append("\n");
+                for (BuddyNetworkDiagnostics.PortStatus p : results) {
+                    report.append("\n").append(getString(p.label)).append(" : ").append(p.port)
+                            .append(" — ").append(controlStateText(p.state));
+                    if (!p.detail.isEmpty()) report.append("\n").append(p.detail);
+                }
+                new android.app.AlertDialog.Builder(this)
+                        .setTitle(R.string.control_report_title)
+                        .setMessage(report.toString())
+                        .setPositiveButton(android.R.string.ok, null)
+                        .show();
+            });
+        }, "buddy-control-report").start();
     }
 
     private void appearanceSection() {
