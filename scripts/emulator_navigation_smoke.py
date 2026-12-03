@@ -47,10 +47,13 @@ def tap_text(labels, prefer_bottom=False, exact_only=False):
         value = node.attrib.get("bounds", "")
         return bounds_re.fullmatch(value) is not None
 
-    matches = [n for n in nodes if n.attrib.get("text") in labels]
+    matches = [n for n in nodes if n.attrib.get("text") in labels
+               or n.attrib.get("content-desc") in labels]
     if not matches and not exact_only:
-        matches = [n for n in nodes if any(label.lower() in n.attrib.get("text", "").lower()
-                                           for label in labels)]
+        matches = [n for n in nodes if any(
+            label.lower() in n.attrib.get("text", "").lower()
+            or label.lower() in n.attrib.get("content-desc", "").lower()
+            for label in labels)]
     matches = [n for n in matches if valid_bounds(n)]
     if not matches:
         print(f"UI hierarchy while looking for {labels}:\n{xml}")
@@ -168,12 +171,14 @@ if "FATAL EXCEPTION" in logs:
 
 print("PASS: user navigation opens BackgroundActivity on Android 10 without Shizuku")
 
-# The Control Center previously crashed because port probes ran on the UI thread.
-# Open it through Tools and verify it remains visible while async diagnostics complete.
-adb("shell", "input", "keyevent", "4")
-time.sleep(2)
-tap_exact_after_scroll(["Tools and connections"])
-tap_text(["Buddy Control Center"], exact_only=True)
+# Return from BackgroundActivity to its Settings page, then from that page to the Settings menu.
+# Use the visible Back controls: the hardware Back key is not reliable in this emulator flow.
+tap_text(["Back"], exact_only=True)
+tap_text(["Back"], exact_only=True)
+
+# The Control Center is its own Settings menu entry (not a row inside Tools and connections).
+# Open it directly and verify async port diagnostics do not block the UI thread.
+tap_exact_after_scroll(["Buddy Control Center"])
 activities = ""
 for _ in range(10):
     time.sleep(1)
