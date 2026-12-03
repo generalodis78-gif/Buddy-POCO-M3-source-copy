@@ -167,3 +167,32 @@ if "FATAL EXCEPTION" in logs:
     raise SystemExit("FAIL: BackgroundActivity crashed on Android 10 without Shizuku")
 
 print("PASS: user navigation opens BackgroundActivity on Android 10 without Shizuku")
+
+# The Control Center previously crashed because port probes ran on the UI thread.
+# Open it through Tools and verify it remains visible while async diagnostics complete.
+adb("shell", "input", "keyevent", "4")
+time.sleep(2)
+tap_exact_after_scroll(["Tools and connections"])
+tap_text(["Buddy Control Center"], exact_only=True)
+activities = ""
+for _ in range(10):
+    time.sleep(1)
+    activities = adb("shell", "dumpsys", "activity", "activities", capture=True)
+    if "SetupActivity" in activities:
+        break
+if "SetupActivity" not in activities:
+    print("Activity state after opening Buddy Control Center:\\n" + activities[-6000:])
+    raise SystemExit("FAIL: SetupActivity did not remain active after opening Control Center")
+
+control_ui = dump_ui()
+if "Diagnostics" not in control_ui:
+    print("Control Center UI hierarchy:\\n" + control_ui)
+    raise SystemExit("FAIL: Control Center did not finish rendering its diagnostics section")
+
+logs = adb("logcat", "-d", "-s", "AndroidRuntime:E", capture=True)
+if "NetworkOnMainThreadException" in logs:
+    print(logs)
+    raise SystemExit("FAIL: Control Center performed network diagnostics on the Android UI thread")
+
+print("PASS: Control Center renders and completes async port diagnostics without NetworkOnMainThreadException")
+
