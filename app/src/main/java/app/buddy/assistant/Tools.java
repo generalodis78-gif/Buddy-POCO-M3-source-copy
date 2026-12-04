@@ -11,6 +11,7 @@ import android.graphics.Bitmap;
 import android.graphics.Path;
 import android.graphics.Rect;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.util.Base64;
 import android.util.DisplayMetrics;
@@ -1264,6 +1265,9 @@ final class Tools {
         CharSequence text = n.getText();
         CharSequence desc = n.getContentDescription();
         CharSequence error = n.getError(), tooltip = n.getTooltipText(), pane = n.getPaneTitle();
+        // AccessibilityNodeInfo.getStateDescription() was added in Android 11 (API 30).
+        // Keep screen reading safe on Android 10 / API 29, where the method does not exist.
+        CharSequence state = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R ? n.getStateDescription() : null;
         boolean interesting = !empty(text) || !empty(desc) || n.isClickable() || n.isEditable()
                 || n.isScrollable() || n.isCheckable() || n.isLongClickable()
                 || !empty(error) || !empty(tooltip) || !empty(pane);
@@ -1279,7 +1283,7 @@ final class Tools {
             if (n.isEditable() && n.isShowingHintText()) sb.append(" (hint)");
             else if (n.isEditable() && !empty(n.getHintText())) sb.append(" hint=\"").append(clip(n.getHintText())).append('"');
             if (!empty(error)) sb.append(" error=\"").append(clip(error)).append('"');
-            if (!empty(n.getStateDescription())) sb.append(" state=\"").append(clip(n.getStateDescription())).append('"');
+            if (!empty(state)) sb.append(" state=\"").append(clip(state)).append('"');
             if (!empty(tooltip) && !tooltip.toString().equals(String.valueOf(desc))) sb.append(" tooltip=\"").append(clip(tooltip)).append('"');
             if (!empty(pane)) sb.append(" pane=\"").append(clip(pane)).append('"');
             sb.append(" @").append(r.centerX()).append(',').append(r.centerY());
