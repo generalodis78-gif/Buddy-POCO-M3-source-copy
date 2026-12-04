@@ -121,7 +121,9 @@ public final class Shell {
         final String mcpToken = a.length > 2 ? a[2] : "";
         if (mcpToken.isEmpty() || !buddyMcpAlive(mcpToken))
             throw new IllegalStateException("Buddy MCP listener unavailable or token rejected");
-        Looper.prepareMainLooper();
+        // Shizuku's ServiceStarter already owns this process's main looper. Shell.main is called
+        // from Buddy-Shell-Helper, so preparing another main looper here throws before port 8771 opens.
+        // Use the existing process looper for the periodic maintenance callbacks below.
         try {
             dm = displayManager();
         } catch (Throwable e) { // an Android version or a maker's build that differs: the commands still work, and "open" says why
@@ -192,7 +194,8 @@ public final class Shell {
         }, 5_000);
         System.out.println("BUDDY_SHELL " + VERSION + " " + android.os.Process.myPid());
         System.out.flush();
-        Looper.loop();
+        // Do not call Looper.loop(): Shizuku's ServiceStarter is already running the process main loop.
+        // The helper's listener and maintenance callbacks remain alive on their own threads/handlers.
     }
 
     /** Authenticate a loopback HTTP probe so an unrelated process on port 8765 cannot keep this helper alive. */
