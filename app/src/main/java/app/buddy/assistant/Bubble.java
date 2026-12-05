@@ -794,11 +794,11 @@ final class Bubble implements ChatHub.Listener {
     @android.annotation.TargetApi(30)
     private static final class Api30 {
         static void installKeyboardAnimation(View root, Bubble bubble) {
-            root.setWindowInsetsAnimationCallback(new WindowInsetsAnimation.Callback(
-                    WindowInsetsAnimation.Callback.DISPATCH_MODE_STOP) {
+            root.setWindowInsetsAnimationCallback(new android.view.WindowInsetsAnimation.Callback(
+                    android.view.WindowInsetsAnimation.Callback.DISPATCH_MODE_STOP) {
                 @Override
                 public WindowInsets onProgress(WindowInsets insets,
-                                                java.util.List<WindowInsetsAnimation> running) {
+                                                java.util.List<android.view.WindowInsetsAnimation> running) {
                     bubble.applyIme(insets);
                     return insets;
                 }
