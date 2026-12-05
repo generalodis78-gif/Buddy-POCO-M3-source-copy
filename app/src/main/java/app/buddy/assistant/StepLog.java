@@ -3,6 +3,7 @@ package app.buddy.assistant;
 import android.accessibilityservice.AccessibilityService;
 import android.content.Context;
 import android.graphics.Bitmap;
+import android.os.Build;
 import android.view.Display;
 import java.io.File;
 import java.io.FileOutputStream;
@@ -110,6 +111,16 @@ final class StepLog {
                 }
                 return;
             }
+            // AccessibilityService.takeScreenshot was added in API 30. A missing screenshot must
+            // never interrupt the chat or prevent its step record from being written on Android 10.
+            if (Build.VERSION.SDK_INT >= 30) Api30.shoot(svc, out);
+        } catch (Exception ignored) {
+        }
+    }
+
+    /** Android 11+ screenshot API; kept separate so Android 10 never resolves its callback class. */
+    private static final class Api30 {
+        static void shoot(BuddyService svc, File out) throws Exception {
             java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
             svc.takeScreenshot(Display.DEFAULT_DISPLAY, svc.getMainExecutor(), new AccessibilityService.TakeScreenshotCallback() {
                 @Override
@@ -136,7 +147,6 @@ final class StepLog {
                 }
             });
             done.await(3, java.util.concurrent.TimeUnit.SECONDS);
-        } catch (Exception ignored) {
         }
     }
 }
