@@ -12,6 +12,7 @@ import android.graphics.Path;
 import android.graphics.Rect;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Build;
 import android.util.Base64;
 import android.util.DisplayMetrics;
 import android.view.Display;
@@ -38,6 +39,18 @@ final class Tools {
     private static final int MAX_NODES = 350;
     /** Screenshots are scaled so their shorter side is at most this, the same in portrait and landscape. */
     private static final int SCREENSHOT_SHORT_SIDE = 720;
+
+    /** State descriptions were added in API 30; keep that method reference out of the API 29 path. */
+    private static CharSequence stateDescription(AccessibilityNodeInfo node) {
+        return Build.VERSION.SDK_INT >= 30 ? Api30.stateDescription(node) : null;
+    }
+
+    @android.annotation.TargetApi(30)
+    private static final class Api30 {
+        static CharSequence stateDescription(AccessibilityNodeInfo node) {
+            return node.getStateDescription();
+        }
+    }
 
     private final BuddyService svc;
     private final Object lock = new Object();
@@ -1264,6 +1277,7 @@ final class Tools {
         CharSequence text = n.getText();
         CharSequence desc = n.getContentDescription();
         CharSequence error = n.getError(), tooltip = n.getTooltipText(), pane = n.getPaneTitle();
+        CharSequence state = stateDescription(n);
         boolean interesting = !empty(text) || !empty(desc) || n.isClickable() || n.isEditable()
                 || n.isScrollable() || n.isCheckable() || n.isLongClickable()
                 || !empty(error) || !empty(tooltip) || !empty(pane);
@@ -1279,7 +1293,7 @@ final class Tools {
             if (n.isEditable() && n.isShowingHintText()) sb.append(" (hint)");
             else if (n.isEditable() && !empty(n.getHintText())) sb.append(" hint=\"").append(clip(n.getHintText())).append('"');
             if (!empty(error)) sb.append(" error=\"").append(clip(error)).append('"');
-            if (!empty(n.getStateDescription())) sb.append(" state=\"").append(clip(n.getStateDescription())).append('"');
+            if (!empty(state)) sb.append(" state=\"").append(clip(state)).append('"');
             if (!empty(tooltip) && !tooltip.toString().equals(String.valueOf(desc))) sb.append(" tooltip=\"").append(clip(tooltip)).append('"');
             if (!empty(pane)) sb.append(" pane=\"").append(clip(pane)).append('"');
             sb.append(" @").append(r.centerX()).append(',').append(r.centerY());
@@ -2450,7 +2464,7 @@ final class Tools {
         b.append(r.left).append(',').append(r.top).append(',').append(r.right).append(',').append(r.bottom)
                 .append(n.isChecked() ? " c" : "").append(n.isSelected() ? " s" : "").append(n.isFocused() ? " f" : "")
                 .append(n.isEnabled() ? "" : " d").append(' ')
-                .append(n.getText()).append('|').append(n.getContentDescription()).append('|').append(n.getStateDescription()).append('\n');
+                .append(n.getText()).append('|').append(n.getContentDescription()).append('|').append(stateDescription(n)).append('\n');
         for (int i = 0; i < n.getChildCount(); i++) print(n.getChild(i), b, r);
     }
 

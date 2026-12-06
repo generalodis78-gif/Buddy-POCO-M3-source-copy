@@ -783,21 +783,36 @@ final class Bubble implements ChatHub.Listener {
     private void followKeyboard() {
         // WindowInsetsAnimation was added in API 30. API 29 uses the accessibility service's
         // keyboard-top callback (onKeyboardTop) and the legacy visible insets listener below.
-        if (Build.VERSION.SDK_INT >= 30) {
-            root.setWindowInsetsAnimationCallback(new android.view.WindowInsetsAnimation.Callback(
-                    android.view.WindowInsetsAnimation.Callback.DISPATCH_MODE_STOP) {
-                @Override
-                public android.view.WindowInsets onProgress(android.view.WindowInsets insets,
-                                                             java.util.List<android.view.WindowInsetsAnimation> running) {
-                    applyIme(insets);
-                    return insets;
-                }
-            });
-        }
+        if (Build.VERSION.SDK_INT >= 30) Api30.installKeyboardAnimation(root, this);
         root.setOnApplyWindowInsetsListener((v, insets) -> {
             applyIme(insets);
             return insets;
         });
+    }
+
+    /** API 30 window-insets methods live in a separate class so API 29 never resolves their types. */
+    @android.annotation.TargetApi(30)
+    private static final class Api30 {
+        static void installKeyboardAnimation(View root, Bubble bubble) {
+            root.setWindowInsetsAnimationCallback(new android.view.WindowInsetsAnimation.Callback(
+                    android.view.WindowInsetsAnimation.Callback.DISPATCH_MODE_STOP) {
+                @Override
+                public WindowInsets onProgress(WindowInsets insets,
+                                                java.util.List<android.view.WindowInsetsAnimation> running) {
+                    bubble.applyIme(insets);
+                    return insets;
+                }
+            });
+        }
+
+        static int imeBottom(WindowInsets insets) {
+            return insets.getInsets(WindowInsets.Type.ime()).bottom;
+        }
+
+        static boolean keyboardVisible(View root) {
+            WindowInsets insets = root.getRootWindowInsets();
+            return insets != null && insets.isVisible(WindowInsets.Type.ime());
+        }
     }
 
     /** The keyboard's height as the window last reported it (0: hidden, or not reported). */
@@ -818,11 +833,7 @@ final class Bubble implements ChatHub.Listener {
     private void applyIme(android.view.WindowInsets insets) {
         // The typed IME insets API is API 30. On API 29, onKeyboardTop() supplies the
         // keyboard position from the accessibility service; do not mistake the nav bar for IME.
-        if (Build.VERSION.SDK_INT >= 30) {
-            insetIme = insets.getInsets(android.view.WindowInsets.Type.ime()).bottom;
-        } else {
-            insetIme = 0;
-        }
+        insetIme = Build.VERSION.SDK_INT >= 30 ? Api30.imeBottom(insets) : 0;
         fitKeyboard();
     }
 
@@ -1446,8 +1457,7 @@ final class Bubble implements ChatHub.Listener {
     private boolean keyboardVisible() {
         if (imeTop > 0) return true;
         if (Build.VERSION.SDK_INT < 30) return false;
-        WindowInsets insets = root.getRootWindowInsets();
-        return insets != null && insets.isVisible(WindowInsets.Type.ime());
+        return Api30.keyboardVisible(root);
     }
 
     private void onBack() {

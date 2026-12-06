@@ -109,6 +109,8 @@ public final class Shell {
     /** Why this phone gives the helper no display manager (then there are no screens of its own), or null. */
     private static String noDisplays;
     private static Handler frames;
+    /** Handler bound to this Shizuku service worker's own Looper. */
+    private static Handler shellHandler;
     private static Object inputManager;
     private static Method inject, setDisplayId;
 
@@ -121,7 +123,8 @@ public final class Shell {
         final String mcpToken = a.length > 2 ? a[2] : "";
         if (mcpToken.isEmpty() || !buddyMcpAlive(mcpToken))
             throw new IllegalStateException("Buddy MCP listener unavailable or token rejected");
-        Looper.prepareMainLooper();
+        Looper.prepare();
+        shellHandler = new Handler(Looper.myLooper());
         try {
             dm = displayManager();
         } catch (Throwable e) { // an Android version or a maker's build that differs: the commands still work, and "open" says why
@@ -154,7 +157,7 @@ public final class Shell {
         });
         t.setDaemon(true);
         t.start();
-        final Handler main = new Handler(Looper.getMainLooper());
+        final Handler main = shellHandler;
         main.postDelayed(new Runnable() {
             @Override
             public void run() {
@@ -392,7 +395,7 @@ public final class Shell {
                 synchronized (screens) {
                     for (String k : new ArrayList<>(screens.keySet())) close(k);
                 }
-                new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
+                shellHandler.postDelayed(new Runnable() {
                     @Override
                     public void run() {
                         System.exit(0);

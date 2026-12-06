@@ -272,7 +272,6 @@ final class FilePlaces {
             boolean ok = false;
             for (File root : roots(c, chat)) ok |= inside(opened, root);
             if (!ok) throw new IOException(c.getString(R.string.files_outside));
-            Os.fcntlInt(pfd.getFileDescriptor(), OsConstants.F_SETFL, 0); // (a plain reading file again for whoever gets it)
             return pfd;
         } catch (Exception e) {
             pfd.close();
