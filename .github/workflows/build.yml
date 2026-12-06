@@ -413,3 +413,5 @@ jobs:
           assert 'VERSION = "2.4.1"' in version and "VERSION_CODE = 265" in version, "Unexpected app version"
           print("PASS: Android 10 helper Looper, FilePlaces API compatibility/security, and version 2.4.1 (265)")
           PY
+
+# CI retrigger for Buddy 2.4.1 Android 10 compatibility validation.
