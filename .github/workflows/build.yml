@@ -384,3 +384,32 @@ jobs:
             # Keep this check POSIX-shell compatible in the emulator runner.
             if adb shell pidof app.buddy.assistant >/dev/null 2>&1; then echo "FAIL: Buddy process remains after uninstall"; exit 1; fi
             echo "PASS: uninstall leaves no Buddy process"
+
+  android10-api29-compat-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Verify Android 10 Shizuku and file-provider compatibility fixes
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          root = Path("app/src/main/java/app/buddy/assistant")
+          shell = (root / "Shell.java").read_text(encoding="utf-8")
+          places = (root / "FilePlaces.java").read_text(encoding="utf-8")
+          version = (root / "BuildInfo.java").read_text(encoding="utf-8")
+
+          assert "Looper.prepareMainLooper()" not in shell, "Shizuku worker must not prepare the process main Looper"
+          assert "Looper.prepare();" in shell, "Shizuku worker must prepare its own Looper"
+          assert "shellHandler = new Handler(Looper.myLooper());" in shell, "Worker Handler must bind to its own Looper"
+          assert "final Handler main = shellHandler;" in shell, "Helper lifecycle callbacks must use the worker Handler"
+          assert "shellHandler.postDelayed(" in shell, "Helper delayed callbacks must use the worker Handler"
+          assert "new Handler(Looper.getMainLooper())" not in shell, "Helper must not post to the process main Looper"
+
+          assert "Os.fcntlInt(" not in places, "Os.fcntlInt is unavailable on Android 10"
+          for check in ("OsConstants.O_NONBLOCK", "OsConstants.O_NOFOLLOW", "OsConstants.O_CLOEXEC",
+                        "OsConstants.S_ISREG", 'Os.readlink("/proc/self/fd/', "inside(opened, root)"):
+              assert check in places, f"File access security check was lost: {check}"
+
+          assert 'VERSION = "2.4.1"' in version and "VERSION_CODE = 265" in version, "Unexpected app version"
+          print("PASS: Android 10 helper Looper, FilePlaces API compatibility/security, and version 2.4.1 (265)")
+          PY
