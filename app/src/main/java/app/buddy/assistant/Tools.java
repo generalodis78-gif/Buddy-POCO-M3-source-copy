@@ -1279,7 +1279,7 @@ final class Tools {
             if (n.isEditable() && n.isShowingHintText()) sb.append(" (hint)");
             else if (n.isEditable() && !empty(n.getHintText())) sb.append(" hint=\"").append(clip(n.getHintText())).append('"');
             if (!empty(error)) sb.append(" error=\"").append(clip(error)).append('"');
-            if (!empty(n.getStateDescription())) sb.append(" state=\"").append(clip(n.getStateDescription())).append('"');
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R && !empty(n.getStateDescription())) sb.append(" state=\"").append(clip(n.getStateDescription())).append('"');
             if (!empty(tooltip) && !tooltip.toString().equals(String.valueOf(desc))) sb.append(" tooltip=\"").append(clip(tooltip)).append('"');
             if (!empty(pane)) sb.append(" pane=\"").append(clip(pane)).append('"');
             sb.append(" @").append(r.centerX()).append(',').append(r.centerY());
@@ -2450,7 +2450,8 @@ final class Tools {
         b.append(r.left).append(',').append(r.top).append(',').append(r.right).append(',').append(r.bottom)
                 .append(n.isChecked() ? " c" : "").append(n.isSelected() ? " s" : "").append(n.isFocused() ? " f" : "")
                 .append(n.isEnabled() ? "" : " d").append(' ')
-                .append(n.getText()).append('|').append(n.getContentDescription()).append('|').append(n.getStateDescription()).append('\n');
+                .append(n.getText()).append('|').append(n.getContentDescription()).append('|')
+                .append(android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R ? n.getStateDescription() : "").append('\n');
         for (int i = 0; i < n.getChildCount(); i++) print(n.getChild(i), b, r);
     }
 
