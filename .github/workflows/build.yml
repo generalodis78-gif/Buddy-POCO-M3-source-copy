@@ -8,10 +8,9 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write # needed to attach the APK to a GitHub release on tags
+  contents: write
 
 jobs:
-  # buddy-run's translation of each agent's output, on recorded runs (linux/test/run.sh); jq comes with the runner
   helper-tests:
     runs-on: ubuntu-latest
     steps:
@@ -24,16 +23,13 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          submodules: true # proot and libandroid-shmem (third_party/)
-
+          submodules: true
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
           distribution: temurin
           java-version: "21"
-
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6
 
-      # proot, talloc, libandroid-shmem and the pty helper, from source with a fixed NDK
       - name: Build native libraries
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION" >/dev/null
@@ -41,90 +37,82 @@ jobs:
         env:
           NDK_VERSION: 27.2.12479018
 
-      # Release signing is optional: add the BUDDY_KEYSTORE_BASE64 and BUDDY_KEYSTORE_PASSWORD
-      # repository secrets to get a signed APK; otherwise the APK is unsigned.
-      - name: Decode signing key
+      # Without the persisted release key, build only the debug test APK. Never upload an unsigned release as an update.
+      - name: Decode and validate release signing key
+        id: signing
         env:
           KEYSTORE_BASE64: ${{ secrets.BUDDY_KEYSTORE_BASE64 }}
-        if: env.KEYSTORE_BASE64 != ''
+          KEYSTORE_PASSWORD: ${{ secrets.BUDDY_KEYSTORE_PASSWORD }}
         run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "No release signing key configured; only debug test APK will be built."
+            exit 0
+          fi
+          test -n "$KEYSTORE_PASSWORD" || { echo "::error::BUDDY_KEYSTORE_PASSWORD is missing"; exit 1; }
           echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          test -s "$RUNNER_TEMP/release.jks"
+          keytool -list -keystore "$RUNNER_TEMP/release.jks" -storepass "$KEYSTORE_PASSWORD" -alias buddy >/dev/null
           echo "BUDDY_KEYSTORE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+          echo "configured=true" >> "$GITHUB_OUTPUT"
 
-      # github: the release here. fdroid: F-Droid builds it from this source too, and ships this signed copy when its
-      # own build comes out identical (reproducible builds), so users can switch between the two.
-      - name: Build release APKs (GitHub and F-Droid)
+      - name: Build Android 10 debug test APK
+        run: ./gradlew --no-daemon assembleGithubDebug
+
+      - name: Build signed update APK
+        if: steps.signing.outputs.configured == 'true'
         env:
           BUDDY_KEYSTORE_PASSWORD: ${{ secrets.BUDDY_KEYSTORE_PASSWORD }}
-        run: ./gradlew --no-daemon assembleGithubDebug assembleGithubRelease assembleFdroidRelease
+        run: ./gradlew --no-daemon assembleGithubRelease
 
-      - name: Collect APK
+      - name: Collect APKs
+        env:
+          SIGNING_CONFIGURED: ${{ steps.signing.outputs.configured }}
         run: |
+          set -e
           mkdir -p dist
-          apk=$(find app/build/outputs/apk/github/release -name '*.apk' | head -1)
-          cp "$apk" "dist/buddy-${GITHUB_REF_NAME//\//-}.apk"
-          # fixed name too, so releases/latest/download/buddy.apk always gets the newest version
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then cp "$apk" dist/buddy.apk; fi
-          # Debug is signed by Gradle's temporary debug key: suitable for a first-install test, not stable updates.
           debug=$(find app/build/outputs/apk/github/debug -name '*.apk' | head -1)
+          test -n "$debug"
           cp "$debug" dist/buddy-debug-test.apk
-          fd=$(find app/build/outputs/apk/fdroid/release -name '*.apk' | head -1)
-          # named so nobody picks it by mistake: it doesn't update itself (F-Droid's Binaries line must match this name)
-          cp "$fd" "dist/fdroid-check-only-${GITHUB_REF_NAME//\//-}.apk"
-          echo "FDROID_APK=$PWD/dist/fdroid-check-only-${GITHUB_REF_NAME//\//-}.apk" >> "$GITHUB_ENV"
+          if [ "$SIGNING_CONFIGURED" = "true" ]; then
+            release=$(find app/build/outputs/apk/github/release -name '*.apk' | head -1)
+            test -n "$release"
+            cp "$release" "dist/buddy-${GITHUB_REF_NAME//\//-}.apk"
+          fi
           ls -l dist
 
-      - name: Verify Android 10 test APK metadata and signature
+      - name: Verify package, Android 10 minimum, ABI and signatures
         run: |
+          set -e
           build_tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
-          "$build_tools/aapt" dump badging dist/buddy-debug-test.apk | tee dist/buddy-debug-test.badging.txt
-          grep -q "package: name='app.buddy.assistant'" dist/buddy-debug-test.badging.txt
-          grep -q "sdkVersion:'29'" dist/buddy-debug-test.badging.txt
-          grep -q "targetSdkVersion:'36'" dist/buddy-debug-test.badging.txt
-          grep -q "native-code: 'arm64-v8a'" dist/buddy-debug-test.badging.txt
-          "$build_tools/apksigner" verify --verbose dist/buddy-debug-test.apk
+          for apk in dist/*.apk; do
+            "$build_tools/aapt" dump badging "$apk" > "$apk.badging.txt"
+            grep -q "package: name='app.buddy.assistant'" "$apk.badging.txt"
+            grep -q "sdkVersion:'29'" "$apk.badging.txt"
+            grep -q "targetSdkVersion:'36'" "$apk.badging.txt"
+            grep -q "native-code: 'arm64-v8a'" "$apk.badging.txt"
+            "$build_tools/apksigner" verify --verbose "$apk"
+          done
+          sha256sum dist/*.apk > dist/SHA256SUMS.txt
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: buddy-apk
-          path: dist/*.apk
+          path: dist/*
+
+      - name: Refuse unsigned tag release
+        if: startsWith(github.ref, 'refs/tags/v') && steps.signing.outputs.configured != 'true'
+        run: |
+          echo "::error::Cannot publish an update without the release signing key."
+          exit 1
 
       - name: Publish GitHub release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: startsWith(github.ref, 'refs/tags/v') && steps.signing.outputs.configured == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-        # a release made by hand first (with its own notes) just gets the CI-built APKs attached
         run: |
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             gh release upload "$GITHUB_REF_NAME" dist/*.apk --clobber
           else
             gh release create "$GITHUB_REF_NAME" dist/*.apk --title "Buddy $GITHUB_REF_NAME" --generate-notes
           fi
-          # which of the APKs to download, at the end of the notes (once)
-          notes=$(gh release view "$GITHUB_REF_NAME" --json body -q .body)
-          case "$notes" in
-            *"Which file?"*) ;;
-            *) printf '%s\n\n%s\n' "$notes" "**Which file?** Download \`buddy.apk\`: it updates itself. Buddy is also on [F-Droid](https://f-droid.org/packages/app.buddy.assistant/), where each version arrives a few days after it is released here. \`fdroid-check-only-$GITHUB_REF_NAME.apk\` is only there for F-Droid's reproducible-build check, and doesn't update itself." \
-                 | gh release edit "$GITHUB_REF_NAME" --notes-file - ;;
-          esac
-
-      # What F-Droid will do: build the fdroid APK again, unsigned, somewhere else, and check it matches the signed one
-      # above but for the signature. After publishing, so a mismatch shows up red without holding the release back.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          submodules: true
-          path: rebuild-check # a second copy at another path, as F-Droid's build machine would have
-
-      # This comparison needs the signed GitHub/F-Droid APK produced with the repository keystore.
-      # Without signing secrets both release APKs are unsigned, so apksigcopier cannot compare signatures.
-      - name: Check the F-Droid APK is reproducible
-        if: env.BUDDY_KEYSTORE != ''
-        run: |
-          pip install --quiet apksigcopier
-          export PATH="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1):$PATH" # apksigner
-          cd rebuild-check
-          ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018" native/build.sh
-          env -u BUDDY_KEYSTORE ./gradlew --no-daemon assembleFdroidRelease
-          unsigned=$(find app/build/outputs/apk/fdroid/release -name '*.apk' | head -1)
-          apksigcopier compare --unsigned "$FDROID_APK" "$unsigned"
-          echo "The F-Droid APK is reproducible"
