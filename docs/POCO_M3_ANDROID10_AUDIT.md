@@ -51,3 +51,12 @@ CI compilation and APK metadata verification are not an Android 10 runtime test.
 ## Current status
 
 The API 29 compatibility changes compile, native libraries build, helper tests pass, and CI verifies an installable debug-signed test APK with the expected package/minimum SDK/ABI metadata. The branch is a CI-validated Android 10 test candidate, not yet a device-verified port. No claim is made that every Buddy feature already works on the POCO M3.
+
+
+## Follow-up development branch `buddy-dev`
+
+- Branch base: `7c192eb491a549f74ce637099b6c5d36c994f01c` (`poco-m3-android10`); the protected/reference branch is not changed.
+- Planned app version: `2.4.2` / versionCode `266`, above the observed installed `2.4.1` / `265`.
+- `Tools.java`: `AccessibilityNodeInfo.getStateDescription()` is called only on API 30+; Android 10 omits the optional state description.
+- CI: without the persistent release key, only a debug-signed test APK is built and uploaded. A signed update APK is produced only when the configured alias `buddy` and release keystore are validated.
+- CI success is not a physical-device acceptance test. Final release is gated on matching the installed signing certificate and on-device testing.
