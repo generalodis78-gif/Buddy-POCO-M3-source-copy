@@ -3097,4 +3097,29 @@
     <string name="files_attachments_hint">These are copies of what you attached in this chat. To give the agent another file, upload it to the workspace or to Sent to Linux tools.</string>
     <string name="debug_lock_settings_text">Background mode can’t start again until it’s on. If the phone asks, tick “Always allow on this network”, then Allow.</string>
     <string name="debug_lock_turn_on">Turn it on</string>
+
+    <string name="settings_control">Buddy Control Center</string>
+    <string name="settings_control_sub">Service, bridge and port diagnostics</string>
+    <string name="control_intro">Status of Buddy's built-in components and local port reachability. This check does not start or stop services or change settings.</string>
+    <string name="control_refresh">Refresh diagnostics</string>
+    <string name="control_report">Detailed report</string>
+    <string name="control_service">Buddy service</string>
+    <string name="control_linux">Linux environment</string>
+    <string name="control_codex">Codex authorization</string>
+    <string name="control_mcp_token">MCP token</string>
+    <string name="control_network_services">Network services</string>
+    <string name="control_checking">Checking…</string>
+    <string name="control_state_active">Active</string>
+    <string name="control_state_stopped">Stopped / no response</string>
+    <string name="control_state_off">Not enabled</string>
+    <string name="control_port_mcp">MCP local interface</string>
+    <string name="control_port_microphone">Microphone bridge</string>
+    <string name="control_port_background">Background helper</string>
+    <string name="control_port_model">On-device model</string>
+    <string name="control_port_value">%1$d · %2$s</string>
+    <string name="control_port_reachable">TCP port responds; owning process is not identified.</string>
+    <string name="control_port_unreachable">No TCP response on the local port.</string>
+    <string name="control_report_title">Buddy diagnostics</string>
+    <string name="control_diagnostic_caveat">A reachable TCP port does not prove a ChatGPT connection, remote-client authorization, or a complete command round trip.</string>
+
 </resources>
