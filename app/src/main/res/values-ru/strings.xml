@@ -2864,4 +2864,29 @@
     <string name="files_attachments_hint">Это копии того, что вы прикрепили в этом чате. Чтобы дать агенту другой файл, загрузите его в рабочую папку или в отправленные в инструменты Linux.</string>
     <string name="debug_lock_settings_text">Фоновый режим не сможет запуститься снова, пока она не включена. Если телефон спросит, отметьте «Всегда разрешать в этой сети» и нажмите «Разрешить».</string>
     <string name="debug_lock_turn_on">Включить</string>
+
+    <string name="settings_control">Центр управления Buddy</string>
+    <string name="settings_control_sub">Состояние служб, мостов и диагностика портов</string>
+    <string name="control_intro">Состояние встроенных компонентов Buddy и доступность локальных портов. Проверка не запускает и не останавливает службы и не меняет настройки.</string>
+    <string name="control_refresh">Обновить диагностику</string>
+    <string name="control_report">Подробный отчёт</string>
+    <string name="control_service">Служба Buddy</string>
+    <string name="control_linux">Среда Linux</string>
+    <string name="control_codex">Авторизация Codex</string>
+    <string name="control_mcp_token">Токен MCP</string>
+    <string name="control_network_services">Сетевые службы</string>
+    <string name="control_checking">Проверка…</string>
+    <string name="control_state_active">Работает</string>
+    <string name="control_state_stopped">Остановлено / нет ответа</string>
+    <string name="control_state_off">Не включено</string>
+    <string name="control_port_mcp">MCP, локальный интерфейс</string>
+    <string name="control_port_microphone">Мост микрофона</string>
+    <string name="control_port_background">Фоновый помощник</string>
+    <string name="control_port_model">Локальная модель</string>
+    <string name="control_port_value">%1$d · %2$s</string>
+    <string name="control_port_reachable">TCP-порт отвечает; процесс-владелец не установлен.</string>
+    <string name="control_port_unreachable">Нет TCP-ответа на локальном порту.</string>
+    <string name="control_report_title">Диагностика Buddy</string>
+    <string name="control_diagnostic_caveat">Доступность TCP-порта не подтверждает подключение ChatGPT, авторизацию удалённого клиента или полный обмен командами.</string>
+
 </resources>
