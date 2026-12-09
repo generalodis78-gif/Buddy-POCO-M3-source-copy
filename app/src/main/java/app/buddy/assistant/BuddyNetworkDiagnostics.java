@@ -33,10 +33,10 @@ final class BuddyNetworkDiagnostics {
 
     static List<PortStatus> inspect(Context context) {
         int[][] ports = {
-                {R.string.control_port_mcp, 8765},
-                {R.string.control_port_microphone, 8766},
-                {R.string.control_port_background, 8771},
-                {R.string.control_port_model, 8772}
+                {R.string.control_port_mcp, McpServer.PORT},
+                {R.string.control_port_microphone, MicServer.PORT},
+                {R.string.control_port_background, Background.PORT},
+                {R.string.control_port_model, OnPhone.PORT}
         };
         List<PortStatus> result = new ArrayList<>();
         for (int[] item : ports) {
