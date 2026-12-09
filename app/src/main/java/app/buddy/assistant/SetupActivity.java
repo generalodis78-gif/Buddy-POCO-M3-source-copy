@@ -39,6 +39,8 @@ public class SetupActivity extends Screen implements Account.Listener, RemoteSes
     private Boolean setupOpen;
     /** The page shown (see pages()); null: the menu. */
     private String page;
+    private long controlDiagnosticsGeneration;
+    private LinearLayout controlPortsView;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -232,6 +234,9 @@ public class SetupActivity extends Screen implements Account.Listener, RemoteSes
                 phoneToolsSection();
                 remoteSection();
                 break;
+            case "control":
+                controlSection();
+                break;
             case "appearance":
                 appearanceSection();
                 break;
@@ -251,6 +256,7 @@ public class SetupActivity extends Screen implements Account.Listener, RemoteSes
                 {"safety", R.drawable.ms_shield_person, R.string.settings_safety, R.string.settings_safety_sub},
                 {"background", R.drawable.ms_layers, R.string.settings_background, R.string.settings_background_sub},
                 {"tools", R.drawable.ms_terminal, R.string.settings_tools, R.string.settings_tools_sub},
+                {"control", R.drawable.ms_terminal, R.string.settings_control, R.string.settings_control_sub},
                 {"appearance", R.drawable.ms_image, R.string.setup_appearance, R.string.settings_appearance_sub},
                 {"about", R.drawable.ms_backup, R.string.settings_about, R.string.settings_about_sub},
         };
@@ -412,6 +418,137 @@ public class SetupActivity extends Screen implements Account.Listener, RemoteSes
                 replied ? Boolean.TRUE : null, null, null, null, null);
         setupCard(steps);
 
+    }
+
+    /**
+     * Read-only dashboard: it reports the state of Buddy and probes local TCP listeners.
+     * It deliberately does not install Linux, start/stop services, or change permissions.
+     */
+    private void controlSection() {
+        TextView intro = text(this, getString(R.string.control_intro), 14, TEXT2);
+        intro.setPaddingRelative(dp(this, 20), dp(this, 4), dp(this, 20), dp(this, 12));
+        list.addView(intro, full());
+
+        LinearLayout actions = card();
+        Button refresh = button(this, getString(R.string.control_refresh), true);
+        refresh.setOnClickListener(v -> render());
+        LinearLayout.LayoutParams actionParams = full();
+        actionParams.setMargins(dp(this, 12), dp(this, 6), dp(this, 12), dp(this, 6));
+        actions.addView(refresh, actionParams);
+        Button report = button(this, getString(R.string.control_report), false);
+        report.setOnClickListener(v -> showControlDiagnostics());
+        LinearLayout.LayoutParams reportParams = full();
+        reportParams.setMargins(dp(this, 12), dp(this, 6), dp(this, 12), dp(this, 10));
+        actions.addView(report, reportParams);
+        addCard(actions);
+
+        BuddyService service = BuddyService.get();
+        boolean serviceActive = service != null;
+        LinearLayout status = card();
+        addControlStatus(status, getString(R.string.control_service),
+                getString(serviceActive ? R.string.control_state_active : R.string.control_state_stopped),
+                serviceActive);
+        boolean linux = Linux.installed(this);
+        addControlStatus(status, getString(R.string.control_linux),
+                getString(linux ? R.string.control_state_active : R.string.control_state_off), linux);
+        boolean codex = SetupState.planSignedIn(this, "codex");
+        addControlStatus(status, getString(R.string.control_codex),
+                getString(codex ? R.string.control_state_active : R.string.control_state_off), codex);
+        String token = Prefs.token(this);
+        boolean hasToken = token != null && !token.trim().isEmpty();
+        addControlStatus(status, getString(R.string.control_mcp_token),
+                getString(hasToken ? R.string.control_state_active : R.string.control_state_off), hasToken);
+        addCard(status);
+
+        LinearLayout ports = card();
+        controlPortsView = ports;
+        addControlStatus(ports, getString(R.string.control_network_services),
+                getString(R.string.control_checking), false);
+        addCard(ports);
+
+        final long generation = ++controlDiagnosticsGeneration;
+        final android.content.Context app = getApplicationContext();
+        new Thread(() -> {
+            List<BuddyNetworkDiagnostics.PortStatus> results = BuddyNetworkDiagnostics.inspect(app);
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed() || !"control".equals(page)
+                        || generation != controlDiagnosticsGeneration || controlPortsView != ports) return;
+                ports.removeAllViews();
+                for (BuddyNetworkDiagnostics.PortStatus p : results) {
+                    if (ports.getChildCount() > 0) ports.addView(divider(), lineParams());
+                    String value = getString(R.string.control_port_value, p.port,
+                            getString(p.state == BuddyNetworkDiagnostics.State.ACTIVE
+                                    ? R.string.control_state_active : R.string.control_state_stopped));
+                    addControlStatus(ports, getString(p.label), value,
+                            p.state == BuddyNetworkDiagnostics.State.ACTIVE);
+                    if (ports.getChildCount() > 0) {
+                        TextView detail = text(this, p.detail, 12, MUTED);
+                        detail.setPaddingRelative(dp(this, 16), 0, dp(this, 16), dp(this, 8));
+                        ports.addView(detail, full());
+                    }
+                }
+            });
+        }, "buddy-control-diagnostics").start();
+
+        TextView note = text(this, getString(R.string.control_diagnostic_caveat), 12, MUTED);
+        note.setPaddingRelative(dp(this, 20), dp(this, 10), dp(this, 20), 0);
+        list.addView(note, full());
+    }
+
+    private void addControlStatus(LinearLayout parent, String label, String value, boolean active) {
+        LinearLayout r = row(this);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setPaddingRelative(dp(this, 16), dp(this, 11), dp(this, 16), dp(this, 11));
+        TextView left = text(this, label, 14, TEXT);
+        r.addView(left, weight1());
+        TextView right = text(this, value, 12, active ? ACCENT : TEXT2);
+        right.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        right.setMaxWidth(dp(this, 220));
+        r.addView(right);
+        parent.addView(r, full());
+    }
+
+    private String controlStateText(BuddyNetworkDiagnostics.State state) {
+        return getString(state == BuddyNetworkDiagnostics.State.ACTIVE
+                ? R.string.control_state_active : R.string.control_state_stopped);
+    }
+
+    private void showControlDiagnostics() {
+        Toast.makeText(this, R.string.control_checking, Toast.LENGTH_SHORT).show();
+        final android.content.Context app = getApplicationContext();
+        new Thread(() -> {
+            List<BuddyNetworkDiagnostics.PortStatus> results = BuddyNetworkDiagnostics.inspect(app);
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                StringBuilder report = new StringBuilder();
+                BuddyService service = BuddyService.get();
+                report.append(getString(R.string.control_service)).append(": ")
+                        .append(getString(service == null ? R.string.control_state_stopped
+                                : R.string.control_state_active)).append("\n");
+                report.append(getString(R.string.control_linux)).append(": ")
+                        .append(getString(Linux.installed(this) ? R.string.control_state_active
+                                : R.string.control_state_off)).append("\n");
+                boolean codex = SetupState.planSignedIn(this, "codex");
+                report.append(getString(R.string.control_codex)).append(": ")
+                        .append(getString(codex ? R.string.control_state_active
+                                : R.string.control_state_off)).append("\n");
+                String token = Prefs.token(this);
+                report.append(getString(R.string.control_mcp_token)).append(": ")
+                        .append(getString(token != null && !token.trim().isEmpty()
+                                ? R.string.control_state_active : R.string.control_state_off));
+                for (BuddyNetworkDiagnostics.PortStatus p : results) {
+                    report.append("\n\n").append(getString(p.label)).append(" : ").append(p.port)
+                            .append(" — ").append(controlStateText(p.state))
+                            .append("\n").append(p.detail);
+                }
+                report.append("\n\n").append(getString(R.string.control_diagnostic_caveat));
+                new android.app.AlertDialog.Builder(this)
+                        .setTitle(R.string.control_report_title)
+                        .setMessage(report.toString())
+                        .setPositiveButton(android.R.string.ok, null)
+                        .show();
+            });
+        }, "buddy-control-report").start();
     }
 
     /** Appearance: light or dark, the accent, the surface, Buddy's look. */
