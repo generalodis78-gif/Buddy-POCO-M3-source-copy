@@ -3100,7 +3100,7 @@
 
     <string name="settings_control">Buddy Control Center</string>
     <string name="settings_control_sub">Service, bridge and port diagnostics</string>
-    <string name="control_intro">Status of Buddy's built-in components and local port reachability. This check does not start or stop services or change settings.</string>
+    <string name="control_intro">Built-in Buddy components and local port reachability. This check does not start or stop services or change settings.</string>
     <string name="control_refresh">Refresh diagnostics</string>
     <string name="control_report">Detailed report</string>
     <string name="control_service">Buddy service</string>
