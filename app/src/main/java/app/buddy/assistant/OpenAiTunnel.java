@@ -56,8 +56,8 @@ final class OpenAiTunnel {
         stop();
         File dir = configDir(context);
         if (!dir.exists() && !dir.mkdirs()) throw new IOException("Cannot create private tunnel configuration directory.");
-        writePrivate(keyFile(context), key + "\n");
-        writePrivate(authFile(context), "Bearer " + Prefs.token(context) + "\n");
+        writePrivate(keyFile(context), key);
+        writePrivate(authFile(context), "Bearer " + Prefs.token(context));
         String yaml =
                 "config_version: 1\n" +
                 "forward_request_id: mcp\n" +
@@ -106,7 +106,7 @@ final class OpenAiTunnel {
         try {
             if (!Linux.installed(app)) throw new IOException("Buddy's built-in Linux environment is not installed.");
             installRuntime(app);
-            writePrivate(authFile(app), "Bearer " + Prefs.token(app) + "\n");
+            writePrivate(authFile(app), "Bearer " + Prefs.token(app));
             if (!configFile(app).isFile()) throw new IOException("Tunnel configuration is missing.");
 
             ProcessBuilder builder = Linux.builder(app,
