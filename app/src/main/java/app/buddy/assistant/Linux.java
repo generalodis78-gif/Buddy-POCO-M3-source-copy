@@ -88,8 +88,6 @@ final class Linux {
         // the phone's own fonts, for every script and emoji: the background browser shows pages in any language
         // without a big font download (Alpine's Chromium only brings a Latin one)
         if (new File("/system/fonts").isDirectory()) a.addAll(Arrays.asList("-b", "/system/fonts:/usr/share/fonts/android"));
-        File tunnelSecrets = new File(c.getFilesDir(), "openai-tunnel");
-        if (tunnelSecrets.isDirectory()) a.addAll(Arrays.asList("-b", tunnelSecrets.getAbsolutePath() + ":/run/buddy-secrets"));
         a.addAll(Arrays.asList("/usr/bin/env", "-i", "HOME=/root", "LANG=C.UTF-8", "TERM=xterm-256color", "COLORTERM=truecolor",
                 "PATH=/root/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"));
         a.addAll(Arrays.asList(cmd));
@@ -97,10 +95,27 @@ final class Linux {
     }
 
     static ProcessBuilder builder(Context c, String... cmd) {
+        return builder(c, command(c, cmd));
+    }
+
+    /** Run a single trusted child with an extra bind mount; do not expose tunnel credentials to general Linux tools. */
+    static ProcessBuilder builderWithBind(Context c, File source, String target, String... cmd) {
+        if (source == null || !source.isDirectory() || target == null || target.isEmpty()) {
+            throw new IllegalArgumentException("A valid private bind mount is required.");
+        }
+        List<String> args = command(c, cmd);
+        int env = args.indexOf("/usr/bin/env");
+        if (env < 0) throw new IllegalStateException("Buddy Linux command has no environment boundary.");
+        args.add(env, "-b");
+        args.add(env + 1, source.getAbsolutePath() + ":" + target);
+        return builder(c, args);
+    }
+
+    private static ProcessBuilder builder(Context c, List<String> args) {
         String lib = c.getApplicationInfo().nativeLibraryDir;
         File tmp = new File(c.getCacheDir(), "proot");
         tmp.mkdirs();
-        ProcessBuilder pb = new ProcessBuilder(command(c, cmd));
+        ProcessBuilder pb = new ProcessBuilder(args);
         pb.environment().put("PROOT_LOADER", lib + "/libproot-loader.so");
         pb.environment().put("PROOT_TMP_DIR", tmp.getAbsolutePath());
         pb.environment().put("LD_LIBRARY_PATH", lib);
