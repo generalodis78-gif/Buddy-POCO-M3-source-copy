@@ -66,6 +66,56 @@ There must be exactly one active owner of the tunnel connection:
 
 Do not start both. First inspect the actual profile schema, executable invocation, listener/forwarding direction and health-check behavior. Determine whether the tunnel forwards to port 8765 or requires a compatibility listener on 8766. Preserve the existing MCP listener and authentication boundary.
 
+
+## OpenAI Secure MCP Tunnel transport verified
+
+The historical component is the official `openai/tunnel-client` project, not a generic TCP tunnel. The requested `0.0.19` release is tagged in the official repository as `v0.0.19` (tagged 2026-10-30). Its documented architecture already provides the required two-way flow:
+
+1. tunnel-client authenticates outbound to `https://api.openai.com`;
+2. it long-polls `GET /v1/tunnels/{tunnel_id}/poll`;
+3. forwards each received MCP JSON-RPC request to the configured local MCP server;
+4. posts the MCP result/notification back through `POST /v1/tunnels/{tunnel_id}/response`;
+5. ChatGPT receives the final MCP response/stream through the OpenAI tunnel service.
+
+No inbound public port is required on the phone. The MCP server stays on loopback. Do not implement this OpenAI control-plane protocol inside Buddy: use the official tunnel-client as the transport daemon.
+
+The official v0.0.19 profile schema supports:
+- `control_plane.base_url`, `control_plane.tunnel_id`, and `control_plane.api_key`;
+- `health.listen_addr`;
+- `mcp.server_urls` for Streamable HTTP;
+- `mcp.extra_headers`, including `env:VARNAME` values for local MCP authentication.
+
+A ready-to-copy, secret-free profile template is tracked at `config/tunnel-client/buddy-myai.yaml.example`. It targets the current Buddy MCP listener directly and reads all credentials from the Termux environment.
+
+### Port reconciliation
+
+The selected Buddy 2.4.3 source has `McpServer.PORT = 8765`. The same port is present in the ADB/Shizuku feature branch and Android 10 compatibility branch. Device diagnostics also recorded an HTTP `401 Unauthorized` response from `127.0.0.1:8765`, which confirms that a service answered there and enforced authentication.
+
+The old tunnel profile reference to `127.0.0.1:8766/mcp` does not match the current Buddy source. There is no 8766 listener in the selected app code. The new example therefore points tunnel-client at `http://127.0.0.1:8765/mcp`. Retain 8766 only if a separate, intentionally installed local proxy is independently verified to listen there and forward to Buddy; do not change Buddy's MCP port to accommodate an unverified historical value.
+
+The historical health listener `127.0.0.1:39073` belongs to tunnel-client, not Buddy. Check tunnel-client with `/healthz` and `/readyz`; check Buddy MCP separately on port 8765 using its authenticated `/health` or MCP endpoint.
+
+### Termux launch contract
+
+The intended profile location remains:
+
+```text
+~/.config/tunnel-client-buddy/buddy-myai.yaml
+```
+
+The Termux environment must provide three independent values:
+- `CONTROL_PLANE_TUNNEL_ID`: the existing OpenAI tunnel ID;
+- `CONTROL_PLANE_API_KEY`: an OpenAI runtime API key with permission to use that tunnel;
+- `BUDDY_MCP_AUTHORIZATION`: the full `Bearer <token>` value copied from Buddy's MCP settings.
+
+Run the official client with the explicit profile directory and name:
+
+```sh
+tunnel-client run --profile-dir "$HOME/.config/tunnel-client-buddy" --profile buddy-myai
+```
+
+Do not put either API key or the Buddy bearer token in the repository, profile file, command line, logs or diagnostic output. The MCP extra header is scoped to the configured Buddy MCP origin; it is not the OpenAI control-plane credential.
+
 ## Acceptance checks before producing an installable APK
 
 1. Android 10 build succeeds with `minSdk 29`, package `app.buddy.assistant`.
