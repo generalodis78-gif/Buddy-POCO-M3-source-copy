@@ -130,6 +130,42 @@ jobs:
           print("PASS: ports 8765/8766/8771/8772 are unique; legacy SSH removed; helper is owner-bound; MCP interfaces are intentional")
           PY
 
+  openai-tunnel-contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Audit OpenAI Tunnel wiring and secret handling
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          root = Path("app/src/main/java/app/buddy/assistant")
+          tunnel = (root / "OpenAiTunnel.java").read_text(encoding="utf-8")
+          linux = (root / "Linux.java").read_text(encoding="utf-8")
+          runtime = (root / "BuddyRuntime.java").read_text(encoding="utf-8")
+          service = (root / "BuddyService.java").read_text(encoding="utf-8")
+          setup = (root / "SetupActivity.java").read_text(encoding="utf-8")
+          build = Path(".github/workflows/build.yml").read_text(encoding="utf-8")
+          mcp = (root / "McpServer.java").read_text(encoding="utf-8")
+          assert 'VERSION = "2.4.1"' in (root / "BuildInfo.java").read_text(encoding="utf-8")
+          assert 'tunnel_6b1e8f3a94748191bcb64b262e90c0ec' in tunnel
+          assert 'McpServer.PORT + "/mcp"' in tunnel and "static final int PORT = 8765" in mcp
+          assert "file:/run/buddy-secrets/runtime.key" in tunnel
+          assert "file:/run/buddy-secrets/buddy-mcp-auth" in tunnel
+          assert "runtimeKey" not in tunnel.split("String yaml =", 1)[1], "Runtime key must never be embedded in YAML"
+          assert "Authorization: file:" in tunnel, "Buddy MCP bearer token must be file-backed"
+          assert "openai-tunnel" in linux and ":/run/buddy-secrets" in linux
+          assert '"run",' in tunnel and '"--config", "/run/buddy-secrets/buddy.yaml"' in tunnel
+          assert "health-url" in tunnel and "127.0.0.1:0" in tunnel, "Health listener must use a collision-free port"
+          assert "OpenAiTunnel.start" in runtime and "OpenAiTunnel.stop()" in runtime
+          assert "OpenAiTunnel.stop()" in service
+          assert "openAiTunnelSection()" in setup and "configureOpenAiTunnel()" in setup
+          assert "Start OpenAI Tunnel" in setup and "Stop OpenAI Tunnel" in setup
+          assert "Download and verify OpenAI Tunnel runtime" in build
+          assert "tunnel-client-runtime-v${VERSION}-linux-arm64.zip" in build
+          assert "sha256sum --check" in build and "readelf -h" in build
+          print("PASS: tunnel ID, local MCP 8765, file-backed credentials, PRoot bind, lifecycle, Control Center and verified ARM64 runtime")
+          PY
+
   shizuku-contract:
     runs-on: ubuntu-latest
     steps:
