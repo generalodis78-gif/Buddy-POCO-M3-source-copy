@@ -2,7 +2,6 @@ package app.buddy.assistant;
 
 import android.content.Context;
 import android.system.Os;
-import android.util.Log;
 
 import java.io.BufferedReader;
 import java.io.File;
@@ -45,9 +44,9 @@ final class OpenAiTunnel {
         return p != null && p.isAlive();
     }
 
-    static String state() {
+    static String state(Context context) {
         if (running()) return state;
-        return configured(BuddyApp.get()) ? (lastError.isEmpty() ? "Stopped" : "Error: " + lastError) : "Runtime API key required";
+        return configured(context.getApplicationContext()) ? (lastError.isEmpty() ? "Stopped" : "Error: " + lastError) : "Runtime API key required";
     }
 
     /** Save the runtime key only in Buddy's private files; never store it in YAML, argv or logs. */
@@ -57,6 +56,7 @@ final class OpenAiTunnel {
         if (key.length() > 4096 || key.indexOf('\n') >= 0 || key.indexOf('\r') >= 0) {
             throw new IOException("Runtime API key format is invalid.");
         }
+        stop();
         File dir = configDir(context);
         if (!dir.exists() && !dir.mkdirs()) throw new IOException("Cannot create private tunnel configuration directory.");
         writePrivate(keyFile(context), key + "\n");
@@ -112,7 +112,7 @@ final class OpenAiTunnel {
             ProcessBuilder builder = Linux.builder(app,
                     "/root/usr/local/bin/tunnel-client-runtime",
                     "run",
-                    "--config", "/root/.config/tunnel-client/buddy.yaml");
+                    "--config", "/run/buddy-secrets/buddy.yaml");
             started = builder.start();
             synchronized (LOCK) {
                 process = started;
@@ -220,7 +220,7 @@ final class OpenAiTunnel {
     }
 
     private static File configDir(Context c) {
-        return new File(Linux.root(c), "root/.config/tunnel-client");
+        return new File(c.getFilesDir(), "openai-tunnel");
     }
 
     private static File keyFile(Context c) { return new File(configDir(c), "runtime.key"); }
