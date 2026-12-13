@@ -110,6 +110,7 @@ public class BuddyService extends AccessibilityService implements McpServer.Hand
             runtime.stop();
             runtime = null;
         } else {
+            OpenAiTunnel.stop();
             Background.stopHelper(this);
             MicServer.stop();
             OnPhone.stopLater();
