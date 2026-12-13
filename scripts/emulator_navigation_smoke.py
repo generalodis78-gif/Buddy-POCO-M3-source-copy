@@ -56,7 +56,7 @@ adb("shell", "am", "force-stop", "app.buddy.assistant")
 adb(
     "shell", "run-as", "app.buddy.assistant", "sh", "-c",
     "mkdir -p shared_prefs && printf '%s' "
-    "'<map><boolean name=\\\"onboarded\\\" value=\\\"true\\\" /></map>' "
+    "'<map><boolean name=\"onboarded\" value=\"true\" /></map>' "
     "> shared_prefs/buddy.xml"
 )
 prefs = adb("shell", "run-as", "app.buddy.assistant", "cat",
