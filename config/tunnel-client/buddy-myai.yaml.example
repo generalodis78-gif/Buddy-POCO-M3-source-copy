@@ -1,0 +1,31 @@
+# OpenAI Secure MCP Tunnel client v0.0.19 profile for Buddy on Android/Termux.
+# Copy to: ~/.config/tunnel-client-buddy/buddy-myai.yaml
+# Keep API keys and Buddy's MCP bearer token in the Termux environment, never in this file.
+
+config_version: 1
+
+control_plane:
+  base_url: "https://api.openai.com"
+  # Supply CONTROL_PLANE_TUNNEL_ID in the Termux environment.
+  api_key: env:CONTROL_PLANE_API_KEY
+
+health:
+  # Historical local health listener used by the Buddy setup.
+  listen_addr: "127.0.0.1:39073"
+
+admin_ui:
+  open_browser: false
+
+log:
+  level: info
+  format: json
+
+mcp:
+  server_urls:
+    - channel: main
+      # Buddy 2.4.3's McpServer.PORT is 8765 (not 8766).
+      url: "http://127.0.0.1:8765/mcp"
+  # Buddy requires Authorization: Bearer <Buddy MCP token>.
+  # The value is read from Termux environment and sent only to this MCP origin.
+  extra_headers:
+    Authorization: env:BUDDY_MCP_AUTHORIZATION
