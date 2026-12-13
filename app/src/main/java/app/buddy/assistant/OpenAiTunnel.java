@@ -28,6 +28,7 @@ final class OpenAiTunnel {
     private static volatile String state = "Not configured";
     private static volatile String lastError = "";
     private static final Object LOCK = new Object();
+    private static long generation;
 
     private OpenAiTunnel() {}
 
@@ -84,6 +85,7 @@ final class OpenAiTunnel {
 
     static void start(Context context, Callback callback) {
         final Context app = context.getApplicationContext();
+        final long ticket;
         synchronized (LOCK) {
             if (running()) {
                 boolean ready = "Connected and ready".equals(state);
@@ -95,15 +97,17 @@ final class OpenAiTunnel {
                 if (callback != null) callback.onResult(false, "Add the OpenAI runtime API key in Buddy Control Center first.");
                 return;
             }
+            ticket = ++generation;
             state = "Starting";
             lastError = "";
         }
-        new Thread(() -> startWorker(app, callback), "buddy-openai-tunnel-start").start();
+        new Thread(() -> startWorker(app, callback, ticket), "buddy-openai-tunnel-start").start();
     }
 
-    private static void startWorker(Context app, Callback callback) {
+    private static void startWorker(Context app, Callback callback, long ticket) {
         Process started = null;
         try {
+            if (!current(ticket)) return;
             if (!Linux.installed(app)) throw new IOException("Buddy's built-in Linux environment is not installed.");
             installRuntime(app);
             writePrivate(authFile(app), "Bearer " + Prefs.token(app));
@@ -115,6 +119,10 @@ final class OpenAiTunnel {
                     "--config", "/run/buddy-secrets/buddy.yaml");
             started = builder.start();
             synchronized (LOCK) {
+                if (ticket != generation) {
+                    started.destroy();
+                    return;
+                }
                 process = started;
                 state = "Connecting to OpenAI";
             }
@@ -133,9 +141,13 @@ final class OpenAiTunnel {
             while (System.currentTimeMillis() < deadline) {
                 if (!started.isAlive()) throw new IOException("Tunnel Client exited during startup (exit " + safeExit(started) + ").");
                 if (ready()) {
-                    synchronized (LOCK) { state = "Connected and ready"; lastError = ""; }
-                    if (callback != null) callback.onResult(true, "OpenAI Secure MCP Tunnel is ready.");
-                    watchExit(started);
+                    synchronized (LOCK) {
+                        if (ticket != generation || process != started) return;
+                        state = "Connected and ready";
+                        lastError = "";
+                    }
+                    if (callback != null && current(ticket)) callback.onResult(true, "OpenAI Secure MCP Tunnel is ready.");
+                    watchExit(started, ticket);
                     return;
                 }
                 Thread.sleep(1000L);
@@ -147,21 +159,31 @@ final class OpenAiTunnel {
                 catch (Exception ignored) { started.destroyForcibly(); }
             }
             String message = safeMessage(error);
+            boolean notify;
             synchronized (LOCK) {
-                if (process == started) process = null;
-                state = "Error";
-                lastError = message;
+                notify = ticket == generation;
+                if (notify) {
+                    if (process == started) process = null;
+                    state = "Error";
+                    lastError = message;
+                }
             }
-            if (callback != null) callback.onResult(false, message);
+            if (callback != null && notify) callback.onResult(false, message);
         }
     }
 
-    private static void watchExit(Process child) {
+    private static boolean current(long ticket) {
+        synchronized (LOCK) {
+            return ticket == generation;
+        }
+    }
+
+    private static void watchExit(Process child, long ticket) {
         Thread watcher = new Thread(() -> {
             try {
                 int code = child.waitFor();
                 synchronized (LOCK) {
-                    if (process == child) {
+                    if (ticket == generation && process == child) {
                         process = null;
                         state = "Stopped";
                         lastError = code == 0 ? "" : "Tunnel Client exited (code " + code + ").";
@@ -178,9 +200,11 @@ final class OpenAiTunnel {
     static void stop() {
         Process old;
         synchronized (LOCK) {
+            generation++;
             old = process;
             process = null;
             state = "Stopped";
+            lastError = "";
         }
         if (old != null) {
             old.destroy();
