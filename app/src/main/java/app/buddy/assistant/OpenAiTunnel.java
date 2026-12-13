@@ -66,7 +66,7 @@ final class OpenAiTunnel {
                 "forward_request_id: mcp\n" +
                 "control_plane:\n" +
                 "  tunnel_id: \"" + TUNNEL_ID + "\"\n" +
-                "  api_key: file:/root/.config/tunnel-client/runtime.key\n" +
+                "  api_key: file:/run/buddy-secrets/runtime.key\n" +
                 "log:\n" +
                 "  level: warn\n" +
                 "  format: json\n" +
@@ -77,7 +77,7 @@ final class OpenAiTunnel {
                 "    - channel: main\n" +
                 "      url: http://127.0.0.1:" + McpServer.PORT + "/mcp\n" +
                 "  extra_headers:\n" +
-                "    Authorization: file:/root/.config/tunnel-client/buddy-mcp-auth\n" +
+                "    Authorization: file:/run/buddy-secrets/buddy-mcp-auth\n" +
                 "  startup_wait_timeout: 60s\n";
         writePrivate(configFile(context), yaml);
         state = "Configured; tunnel will connect automatically";
