@@ -86,7 +86,9 @@ final class OpenAiTunnel {
         final Context app = context.getApplicationContext();
         synchronized (LOCK) {
             if (running()) {
-                if (callback != null) callback.onResult(true, "OpenAI Tunnel is already running.");
+                boolean ready = "Connected and ready".equals(state);
+                if (callback != null) callback.onResult(ready,
+                        ready ? "OpenAI Tunnel is already ready." : "OpenAI Tunnel is still starting.");
                 return;
             }
             if (!configured(app)) {
