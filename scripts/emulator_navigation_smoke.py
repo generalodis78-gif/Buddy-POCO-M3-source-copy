@@ -23,16 +23,23 @@ def adb(*args, capture=False, check=True):
 
 
 def dump_ui():
-    path = "/sdcard/buddy-ui.xml"
+    # /sdcard is not consistently mounted for shell on every API-29 emulator image.
+    # Use the shell-owned temp directory, then validate the returned hierarchy:
+    # adb exec-out can return exit code 0 even when remote cat itself reports an error.
+    path = "/data/local/tmp/buddy-ui.xml"
     result = adb("shell", "uiautomator", "dump", "--compressed", path, capture=True)
     try:
-        return adb("exec-out", "cat", path, capture=True)
-    except subprocess.CalledProcessError:
+        xml = adb("exec-out", "cat", path, capture=True)
+        ET.fromstring(xml)
+        return xml
+    except (subprocess.CalledProcessError, ET.ParseError):
         print("uiautomator dump output:")
         print(result)
+        print("UI hierarchy readback:")
+        print(xml if "xml" in locals() else "(no output)")
         print("Current activity/window state:")
         print(adb("shell", "dumpsys", "activity", "activities", capture=True)[-6000:])
-        raise SystemExit("FAIL: UI hierarchy could not be dumped; see activity diagnostics above")
+        raise SystemExit("FAIL: UI hierarchy could not be dumped/read; see diagnostics above")
 
 
 def tap_text(labels, prefer_bottom=False, exact_only=False):
