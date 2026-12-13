@@ -220,6 +220,28 @@ jobs:
           echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
           echo "BUDDY_KEYSTORE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
 
+      # Official OpenAI Secure MCP Tunnel runtime for the POCO M3 (Linux ARM64).
+      # Verify the upstream release checksum before embedding the runtime in Buddy's APK.
+      - name: Download and verify OpenAI Tunnel runtime
+        run: |
+          set -euo pipefail
+          VERSION=0.0.23
+          ASSET="tunnel-client-runtime-v${VERSION}-linux-arm64.zip"
+          BASE="https://github.com/openai/tunnel-client/releases/download/v${VERSION}"
+          mkdir -p app/src/main/assets
+          curl --fail --location --retry 3 --output "$RUNNER_TEMP/$ASSET" "$BASE/$ASSET"
+          curl --fail --location --retry 3 --output "$RUNNER_TEMP/SHA256SUMS.txt" "$BASE/SHA256SUMS.txt"
+          EXPECTED="$(awk -v name="$ASSET" '$2 == name || $2 == "*" name {print $1}' "$RUNNER_TEMP/SHA256SUMS.txt" | head -n1)"
+          test -n "$EXPECTED"
+          printf '%s  %s\n' "$EXPECTED" "$RUNNER_TEMP/$ASSET" | sha256sum --check -
+          MEMBER="$(unzip -Z1 "$RUNNER_TEMP/$ASSET" | awk '/(^|\/)tunnel-client-runtime$/ {print; exit}')"
+          test -n "$MEMBER"
+          unzip -p "$RUNNER_TEMP/$ASSET" "$MEMBER" > app/src/main/assets/tunnel-client-runtime-linux-arm64
+          chmod 0644 app/src/main/assets/tunnel-client-runtime-linux-arm64
+          readelf -h app/src/main/assets/tunnel-client-runtime-linux-arm64 | grep -q 'AArch64'
+          test "$(stat -c %s app/src/main/assets/tunnel-client-runtime-linux-arm64)" -gt 1000000
+          echo "Verified OpenAI tunnel-client-runtime v${VERSION} for Linux ARM64."
+
       # github: the release here. fdroid: F-Droid builds it from this source too, and ships this signed copy when its
       # own build comes out identical (reproducible builds), so users can switch between the two.
       - name: Build release APKs (GitHub and F-Droid)
