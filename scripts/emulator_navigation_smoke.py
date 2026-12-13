@@ -94,7 +94,7 @@ def open_settings():
     prefs = adb("shell", "run-as", "app.buddy.assistant", "cat", "shared_prefs/buddy.xml", capture=True)
     if 'name="onboarded" value="true"' not in prefs:
         raise SystemExit(f"FAIL: CI onboarding preference was not seeded correctly: {prefs}")
-    started = adb("shell", "am", "start", "-W", "-n", "app.buddy.assistant/.MainActivity", capture=True)
+    started = adb("shell", "am", "start", "-n", "app.buddy.assistant/.MainActivity", capture=True)
     print("MainActivity launch result:")
     print(started)
     time.sleep(3)
