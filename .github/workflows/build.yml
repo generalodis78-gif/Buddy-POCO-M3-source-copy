@@ -263,20 +263,26 @@ jobs:
           set -euo pipefail
           VERSION=0.0.23
           ASSET="tunnel-client-runtime-v${VERSION}-linux-arm64.zip"
+          LICENSES="tunnel-client-runtime-v${VERSION}-linux-arm64-licenses.txt"
+          SPDX="tunnel-client-runtime-v${VERSION}-linux-arm64.spdx.json"
           BASE="https://github.com/openai/tunnel-client/releases/download/v${VERSION}"
           mkdir -p app/src/main/assets
-          curl --fail --location --retry 3 --output "$RUNNER_TEMP/$ASSET" "$BASE/$ASSET"
           curl --fail --location --retry 3 --output "$RUNNER_TEMP/SHA256SUMS.txt" "$BASE/SHA256SUMS.txt"
-          EXPECTED="$(awk -v name="$ASSET" '$2 == name || $2 == "*" name {print $1}' "$RUNNER_TEMP/SHA256SUMS.txt" | head -n1)"
-          test -n "$EXPECTED"
-          printf '%s  %s\n' "$EXPECTED" "$RUNNER_TEMP/$ASSET" | sha256sum --check -
+          for FILE in "$ASSET" "$LICENSES" "$SPDX"; do
+            curl --fail --location --retry 3 --output "$RUNNER_TEMP/$FILE" "$BASE/$FILE"
+            EXPECTED="$(awk -v name="$FILE" '$2 == name || $2 == "*" name {print $1}' "$RUNNER_TEMP/SHA256SUMS.txt" | head -n1)"
+            test -n "$EXPECTED"
+            printf '%s  %s\n' "$EXPECTED" "$RUNNER_TEMP/$FILE" | sha256sum --check -
+          done
           MEMBER="$(unzip -Z1 "$RUNNER_TEMP/$ASSET" | awk '/(^|\/)tunnel-client-runtime$/ {print; exit}')"
           test -n "$MEMBER"
           unzip -p "$RUNNER_TEMP/$ASSET" "$MEMBER" > app/src/main/assets/tunnel-client-runtime-linux-arm64
-          chmod 0644 app/src/main/assets/tunnel-client-runtime-linux-arm64
+          cp "$RUNNER_TEMP/$LICENSES" app/src/main/assets/openai-tunnel-client-runtime-LICENSES.txt
+          cp "$RUNNER_TEMP/$SPDX" app/src/main/assets/openai-tunnel-client-runtime.spdx.json
+          chmod 0644 app/src/main/assets/tunnel-client-runtime-linux-arm64 app/src/main/assets/openai-tunnel-client-runtime-LICENSES.txt app/src/main/assets/openai-tunnel-client-runtime.spdx.json
           readelf -h app/src/main/assets/tunnel-client-runtime-linux-arm64 | grep -q 'AArch64'
           test "$(stat -c %s app/src/main/assets/tunnel-client-runtime-linux-arm64)" -gt 1000000
-          echo "Verified OpenAI tunnel-client-runtime v${VERSION} for Linux ARM64."
+          echo "Verified OpenAI tunnel-client-runtime v${VERSION} for Linux ARM64, including its upstream license and SBOM."
 
       # github: the release here. fdroid: F-Droid builds it from this source too, and ships this signed copy when its
       # own build comes out identical (reproducible builds), so users can switch between the two.
