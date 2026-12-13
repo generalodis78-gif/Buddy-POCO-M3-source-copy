@@ -79,6 +79,8 @@ final class Linux {
                 "--kill-on-exit", "--link2symlink", "-0",
                 "-r", root(c).getAbsolutePath(),
                 "-b", "/dev", "-b", "/proc", "-b", "/sys",
+                // OpenAI Tunnel credentials/config live in app-private storage, outside the replaceable Alpine rootfs.
+                // The bind mount makes them readable to tunnel-client without putting secrets in argv or YAML literals.
                 // one sound card, "Buddy microphone" (Android hides its own): programs then try to record, and
                 // recording goes through Buddy's stand-in arecord/rec (MicServer)
                 "-b", root(c).getAbsolutePath() + "/etc/buddy/asound-cards:/proc/asound/cards",
@@ -86,6 +88,8 @@ final class Linux {
         // the phone's own fonts, for every script and emoji: the background browser shows pages in any language
         // without a big font download (Alpine's Chromium only brings a Latin one)
         if (new File("/system/fonts").isDirectory()) a.addAll(Arrays.asList("-b", "/system/fonts:/usr/share/fonts/android"));
+        File tunnelSecrets = new File(c.getFilesDir(), "openai-tunnel");
+        if (tunnelSecrets.isDirectory()) a.addAll(Arrays.asList("-b", tunnelSecrets.getAbsolutePath() + ":/run/buddy-secrets"));
         a.addAll(Arrays.asList("/usr/bin/env", "-i", "HOME=/root", "LANG=C.UTF-8", "TERM=xterm-256color", "COLORTERM=truecolor",
                 "PATH=/root/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"));
         a.addAll(Arrays.asList(cmd));
