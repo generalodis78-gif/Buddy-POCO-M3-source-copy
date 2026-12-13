@@ -367,6 +367,12 @@ jobs:
         run: |
           pip install --quiet apksigcopier
           export PATH="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1):$PATH" # apksigner
+          # The verified Tunnel Client binary/license/SBOM are fetched in the main build job.
+          # Copy those exact bytes into the clean source checkout so the F-Droid comparison includes them.
+          mkdir -p rebuild-check/app/src/main/assets
+          cp app/src/main/assets/tunnel-client-runtime-linux-arm64 rebuild-check/app/src/main/assets/
+          cp app/src/main/assets/openai-tunnel-client-runtime-LICENSES.txt rebuild-check/app/src/main/assets/
+          cp app/src/main/assets/openai-tunnel-client-runtime.spdx.json rebuild-check/app/src/main/assets/
           cd rebuild-check
           ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018" native/build.sh
           env -u BUDDY_KEYSTORE ./gradlew --no-daemon assembleFdroidRelease
