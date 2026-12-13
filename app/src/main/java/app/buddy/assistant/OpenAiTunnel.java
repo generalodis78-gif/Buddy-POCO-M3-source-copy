@@ -111,6 +111,8 @@ final class OpenAiTunnel {
             if (!Linux.installed(app)) throw new IOException("Buddy's built-in Linux environment is not installed.");
             installRuntime(app);
             writePrivate(authFile(app), "Bearer " + Prefs.token(app));
+            File oldHealth = healthFile(app);
+            if (oldHealth.exists() && !oldHealth.delete()) throw new IOException("Cannot clear the previous tunnel health marker.");
             if (!configFile(app).isFile()) throw new IOException("Tunnel configuration is missing.");
 
             ProcessBuilder builder = Linux.builder(app,
@@ -216,7 +218,7 @@ final class OpenAiTunnel {
     private static boolean ready() {
         HttpURLConnection connection = null;
         try {
-            File healthFile = new File(configDir(BuddyApp.context()), "health-url");
+            File healthFile = healthFile(BuddyApp.context());
             if (!healthFile.isFile() || healthFile.length() > 2048) return false;
             byte[] bytes;
             try (InputStream in = new java.io.FileInputStream(healthFile)) {
@@ -259,6 +261,7 @@ final class OpenAiTunnel {
         chmodPrivate(target, 0700);
     }
 
+    private static File healthFile(Context c) { return new File(configDir(c), "health-url"); }
     private static File configDir(Context c) {
         return new File(c.getFilesDir(), "openai-tunnel");
     }
