@@ -17,12 +17,16 @@ final class BuddyRuntime {
 
     private final Runnable startRemoteSession;
     private final Runnable startCodexRemote;
+    private final Runnable startOpenAiTunnel;
 
     BuddyRuntime(BuddyService service, Handler main) {
         this.service = service;
         this.main = main;
         this.startRemoteSession = () -> RemoteSession.ensure(this.service);
         this.startCodexRemote = () -> CodexRemote.ensure(this.service);
+        this.startOpenAiTunnel = () -> {
+            if (OpenAiTunnel.configured(this.service)) OpenAiTunnel.start(this.service, null);
+        };
     }
 
     /** Start MCP immediately and defer heavier Linux services until Buddy has initialized. */
@@ -35,6 +39,8 @@ final class BuddyRuntime {
 
         main.postDelayed(startRemoteSession, 4000);
         main.postDelayed(startCodexRemote, 4000);
+        // Start the configured OpenAI Secure MCP Tunnel only after Buddy's local MCP listener has had time to bind.
+        main.postDelayed(startOpenAiTunnel, 6000);
     }
 
     boolean mcpLocalListening() {
@@ -60,7 +66,9 @@ final class BuddyRuntime {
 
         main.removeCallbacks(startRemoteSession);
         main.removeCallbacks(startCodexRemote);
+        main.removeCallbacks(startOpenAiTunnel);
 
+        OpenAiTunnel.stop();
         Background.stopHelper(service);
         MicServer.stop();
         OnPhone.stopLater();

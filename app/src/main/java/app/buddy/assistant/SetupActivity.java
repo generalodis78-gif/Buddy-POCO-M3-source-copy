@@ -446,6 +446,7 @@ public class SetupActivity extends Screen implements Account.Listener, RemoteSes
         addControlStatus(status, getString(R.string.control_mcp_auth),
                 token ? getString(R.string.control_state_active) : getString(R.string.control_state_error), token);
         addCard(status);
+        openAiTunnelSection();
 
         LinearLayout ports = card();
         controlPortsView = ports;
@@ -469,6 +470,79 @@ public class SetupActivity extends Screen implements Account.Listener, RemoteSes
                 }
             });
         }, "buddy-control-diagnostics").start();
+    }
+
+    /** OpenAI's official Secure MCP Tunnel is an optional section inside the existing Control Center. */
+    private void openAiTunnelSection() {
+        LinearLayout tunnel = card();
+        addControlStatus(tunnel, "OpenAI Secure MCP Tunnel", OpenAiTunnel.state(this), OpenAiTunnel.running());
+        TextView info = text(this,
+                "Uses the existing OpenAI tunnel and Buddy's local MCP on 127.0.0.1:8765. The runtime API key is separate from the Tunnel ID and Buddy MCP token.",
+                12, MUTED);
+        info.setPaddingRelative(dp(this, 16), dp(this, 4), dp(this, 16), dp(this, 10));
+        tunnel.addView(info, full());
+
+        Button configure = button(this, OpenAiTunnel.configured(this) ? "Change runtime API key" : "Add runtime API key", false);
+        configure.setOnClickListener(v -> configureOpenAiTunnel());
+        LinearLayout.LayoutParams lp = full();
+        lp.setMargins(dp(this, 12), dp(this, 5), dp(this, 12), dp(this, 5));
+        tunnel.addView(configure, lp);
+
+        Button start = button(this, "Start OpenAI Tunnel", true);
+        start.setOnClickListener(v -> startOpenAiTunnelFromControl());
+        lp = full();
+        lp.setMargins(dp(this, 12), dp(this, 5), dp(this, 12), dp(this, 5));
+        tunnel.addView(start, lp);
+
+        Button stop = button(this, "Stop OpenAI Tunnel", false);
+        stop.setOnClickListener(v -> {
+            OpenAiTunnel.stop();
+            render();
+        });
+        lp = full();
+        lp.setMargins(dp(this, 12), dp(this, 5), dp(this, 12), dp(this, 5));
+        tunnel.addView(stop, lp);
+        addCard(tunnel);
+    }
+
+    private void configureOpenAiTunnel() {
+        LinearLayout content = column(this);
+        content.setPaddingRelative(dp(this, 20), dp(this, 8), dp(this, 20), dp(this, 4));
+        content.addView(title(this, "OpenAI runtime API key", 18));
+        content.addView(text(this,
+                "Enter the runtime key with Tunnels Read + Use permission. Do not enter an admin key, your Tunnel ID, or Buddy's MCP token.",
+                13, MUTED), topGap(8));
+        final android.widget.EditText key = new android.widget.EditText(this);
+        key.setSingleLine(true);
+        key.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+                | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+                | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        key.setHint("sk-…");
+        key.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        key.setTextColor(TEXT);
+        key.setHintTextColor(MUTED);
+        content.addView(key, full());
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("Configure OpenAI Secure MCP Tunnel")
+                .setView(content)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton("Save and connect", (dialog, which) -> {
+                    try {
+                        OpenAiTunnel.configure(this, key.getText().toString());
+                        startOpenAiTunnelFromControl();
+                    } catch (Exception error) {
+                        Toast.makeText(this, "Could not save tunnel key: " + error.getMessage(), Toast.LENGTH_LONG).show();
+                    }
+                })
+                .show();
+    }
+
+    private void startOpenAiTunnelFromControl() {
+        OpenAiTunnel.start(this, (ready, message) -> runOnUiThread(() -> {
+            if (isFinishing() || isDestroyed()) return;
+            Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+            render();
+        }));
     }
 
     private void addControlButton(LinearLayout parent, int label, boolean primary, Runnable action) {
@@ -527,6 +601,7 @@ public class SetupActivity extends Screen implements Account.Listener, RemoteSes
         }
         if (Linux.installed(this)) {
             service.startAll();
+            if (OpenAiTunnel.configured(this)) OpenAiTunnel.start(this, null);
             renderControlSoon();
             return;
         }
@@ -538,6 +613,7 @@ public class SetupActivity extends Screen implements Account.Listener, RemoteSes
                 runOnUiThread(() -> {
                     BuddyService current = BuddyService.get();
                     if (current != null) current.startAll();
+                    if (OpenAiTunnel.configured(app)) OpenAiTunnel.start(app, null);
                     Toast.makeText(this, R.string.control_linux_installed, Toast.LENGTH_LONG).show();
                     renderControlSoon();
                 });
@@ -556,6 +632,7 @@ public class SetupActivity extends Screen implements Account.Listener, RemoteSes
             return;
         }
         service.startAll();
+        if (OpenAiTunnel.configured(this)) OpenAiTunnel.start(this, null);
         renderControlSoon();
         Toast.makeText(this, R.string.control_started, Toast.LENGTH_SHORT).show();
     }
@@ -568,6 +645,7 @@ public class SetupActivity extends Screen implements Account.Listener, RemoteSes
         if (service != null) {
             service.stopAll();
         } else {
+            OpenAiTunnel.stop();
             ChatHub.get(this).stopAll();
             Background.stopHelper(this);
             MicServer.stop();

@@ -130,6 +130,45 @@ jobs:
           print("PASS: ports 8765/8766/8771/8772 are unique; legacy SSH removed; helper is owner-bound; MCP interfaces are intentional")
           PY
 
+  openai-tunnel-contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Audit OpenAI Tunnel wiring and secret handling
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          root = Path("app/src/main/java/app/buddy/assistant")
+          tunnel = (root / "OpenAiTunnel.java").read_text(encoding="utf-8")
+          linux = (root / "Linux.java").read_text(encoding="utf-8")
+          runtime = (root / "BuddyRuntime.java").read_text(encoding="utf-8")
+          service = (root / "BuddyService.java").read_text(encoding="utf-8")
+          setup = (root / "SetupActivity.java").read_text(encoding="utf-8")
+          build = Path(".github/workflows/build.yml").read_text(encoding="utf-8")
+          mcp = (root / "McpServer.java").read_text(encoding="utf-8")
+          assert 'VERSION = "2.4.3"' in (root / "BuildInfo.java").read_text(encoding="utf-8")
+          assert 'tunnel_6b1e8f3a94748191bcb64b262e90c0ec' in tunnel
+          assert 'McpServer.PORT + "/mcp\\n"' in tunnel and "static final int PORT = 8765" in mcp
+          assert "file:/run/buddy-secrets/runtime.key" in tunnel
+          assert "file:/run/buddy-secrets/buddy-mcp-auth" in tunnel
+          assert "runtimeKey" not in tunnel.split("String yaml =", 1)[1], "Runtime key must never be embedded in YAML"
+          assert "Authorization: file:" in tunnel, "Buddy MCP bearer token must be file-backed"
+          assert "openai-tunnel" in tunnel and "source.getAbsolutePath()" in linux and '"/run/buddy-secrets"' in tunnel
+          assert "Linux.builderWithBind" in tunnel and "static ProcessBuilder builderWithBind" in linux
+          assert "File tunnelSecrets" not in linux, "Tunnel secrets must not be visible to general Linux agent processes"
+          assert '"run",' in tunnel and '"--config", "/run/buddy-secrets/buddy.yaml"' in tunnel
+          assert "health-url" in tunnel and "127.0.0.1:0" in tunnel, "Health listener must use a collision-free port"
+          assert "OpenAiTunnel.start" in runtime and "OpenAiTunnel.stop()" in runtime
+          assert "OpenAiTunnel.stop()" in service
+          assert "openAiTunnelSection()" in setup and "configureOpenAiTunnel()" in setup
+          assert "Start OpenAI Tunnel" in setup and "Stop OpenAI Tunnel" in setup
+          assert "Download and verify OpenAI Tunnel runtime" in build
+          assert "tunnel-client-runtime-v${VERSION}-linux-arm64.zip" in build
+          assert "sha256sum --check" in build and "readelf -h" in build
+          assert "rebuild-check/app/src/main/assets" in build and "cp app/src/main/assets/tunnel-client-runtime-linux-arm64" in build
+          print("PASS: tunnel ID, local MCP 8765, file-backed credentials, PRoot bind, lifecycle, Control Center and verified ARM64 runtime")
+          PY
+
   shizuku-contract:
     runs-on: ubuntu-latest
     steps:
@@ -220,6 +259,35 @@ jobs:
           echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
           echo "BUDDY_KEYSTORE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
 
+      # Official OpenAI Secure MCP Tunnel runtime for the POCO M3 (Linux ARM64).
+      # Verify the upstream release checksum before embedding the runtime in Buddy's APK.
+      - name: Download and verify OpenAI Tunnel runtime
+        run: |
+          set -euo pipefail
+          VERSION=0.0.23
+          ASSET="tunnel-client-runtime-v${VERSION}-linux-arm64.zip"
+          LICENSES="tunnel-client-runtime-v${VERSION}-linux-arm64-licenses.txt"
+          SPDX="tunnel-client-runtime-v${VERSION}-linux-arm64.spdx.json"
+          BASE="https://github.com/openai/tunnel-client/releases/download/v${VERSION}"
+          mkdir -p app/src/main/assets
+          curl --fail --location --retry 3 --output "$RUNNER_TEMP/SHA256SUMS.txt" "$BASE/SHA256SUMS.txt"
+          printf '%s  %s\n' "067f738e45f773e454f91640feb905409df5c53752037ca0d1b22637e4b1a97e" "$RUNNER_TEMP/SHA256SUMS.txt" | sha256sum --check -
+          for FILE in "$ASSET" "$LICENSES" "$SPDX"; do
+            curl --fail --location --retry 3 --output "$RUNNER_TEMP/$FILE" "$BASE/$FILE"
+            EXPECTED="$(awk -v name="$FILE" '$2 == name || $2 == "*" name {print $1}' "$RUNNER_TEMP/SHA256SUMS.txt" | head -n1)"
+            test -n "$EXPECTED"
+            printf '%s  %s\n' "$EXPECTED" "$RUNNER_TEMP/$FILE" | sha256sum --check -
+          done
+          MEMBER="$(unzip -Z1 "$RUNNER_TEMP/$ASSET" | awk '/(^|\/)tunnel-client-runtime$/ {print; exit}')"
+          test -n "$MEMBER"
+          unzip -p "$RUNNER_TEMP/$ASSET" "$MEMBER" > app/src/main/assets/tunnel-client-runtime-linux-arm64
+          cp "$RUNNER_TEMP/$LICENSES" app/src/main/assets/openai-tunnel-client-runtime-LICENSES.txt
+          cp "$RUNNER_TEMP/$SPDX" app/src/main/assets/openai-tunnel-client-runtime.spdx.json
+          chmod 0644 app/src/main/assets/tunnel-client-runtime-linux-arm64 app/src/main/assets/openai-tunnel-client-runtime-LICENSES.txt app/src/main/assets/openai-tunnel-client-runtime.spdx.json
+          readelf -h app/src/main/assets/tunnel-client-runtime-linux-arm64 | grep -q 'AArch64'
+          test "$(stat -c %s app/src/main/assets/tunnel-client-runtime-linux-arm64)" -gt 1000000
+          echo "Verified OpenAI tunnel-client-runtime v${VERSION} for Linux ARM64, including its upstream license and SBOM."
+
       # github: the release here. fdroid: F-Droid builds it from this source too, and ships this signed copy when its
       # own build comes out identical (reproducible builds), so users can switch between the two.
       - name: Build release APKs (GitHub and F-Droid)
@@ -300,6 +368,12 @@ jobs:
         run: |
           pip install --quiet apksigcopier
           export PATH="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1):$PATH" # apksigner
+          # The verified Tunnel Client binary/license/SBOM are fetched in the main build job.
+          # Copy those exact bytes into the clean source checkout so the F-Droid comparison includes them.
+          mkdir -p rebuild-check/app/src/main/assets
+          cp app/src/main/assets/tunnel-client-runtime-linux-arm64 rebuild-check/app/src/main/assets/
+          cp app/src/main/assets/openai-tunnel-client-runtime-LICENSES.txt rebuild-check/app/src/main/assets/
+          cp app/src/main/assets/openai-tunnel-client-runtime.spdx.json rebuild-check/app/src/main/assets/
           cd rebuild-check
           ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018" native/build.sh
           env -u BUDDY_KEYSTORE ./gradlew --no-daemon assembleFdroidRelease
