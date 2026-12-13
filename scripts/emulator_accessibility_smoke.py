@@ -58,15 +58,17 @@ def mcp(token, name, arguments=None, request_id=1):
     return "\n".join(texts)
 
 
-# Wait for Android to bind the actual AccessibilityService, not merely enable its setting.
-bound = ""
+# Wait for onServiceConnected to finish; an enabled setting or a pending bind is not enough.
+startup = ""
 for _ in range(30):
-    bound = adb("shell", "dumpsys", "accessibility")
-    if "app.buddy.assistant" in bound and "Bound services" in bound:
+    startup = adb("logcat", "-d", "-s", "BuddyService:I")
+    if "Accessibility service startup sequence finished" in startup:
         break
     time.sleep(1)
-if "app.buddy.assistant" not in bound or "Bound services" not in bound:
-    raise SystemExit("FAIL: Buddy AccessibilityService was enabled but never appeared as bound")
+if "Accessibility service startup sequence finished" not in startup:
+    activity = adb("shell", "dumpsys", "activity", "services", "app.buddy.assistant")
+    raise SystemExit("FAIL: Buddy AccessibilityService never completed onServiceConnected\\n"
+                     + startup[-4000:] + "\\n" + activity[-4000:])
 
 # The debug-only smoke APK is debuggable, so read the generated per-install MCP token
 # without exposing it in CI logs.
