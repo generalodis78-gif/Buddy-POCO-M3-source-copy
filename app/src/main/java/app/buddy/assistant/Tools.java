@@ -11,6 +11,7 @@ import android.graphics.Bitmap;
 import android.graphics.Path;
 import android.graphics.Rect;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.util.Base64;
 import android.util.DisplayMetrics;
@@ -1149,6 +1150,9 @@ final class Tools {
     private boolean ownScreenEmpty() {
         int d = Background.displayOf(screenKey());
         if (d == Display.DEFAULT_DISPLAY) return true;
+        // AccessibilityService.getWindowsOnAllDisplays() was added in Android 11 (API 30).
+        // Hidden displays are not available through this API on Android 10.
+        if (Build.VERSION.SDK_INT < 30) return true;
         List<AccessibilityWindowInfo> l = svc.getWindowsOnAllDisplays().get(d);
         if (l == null) return true;
         for (AccessibilityWindowInfo w : l) {
@@ -1161,6 +1165,8 @@ final class Tools {
     private List<AccessibilityWindowInfo> windows() {
         int d = display();
         if (d == Display.DEFAULT_DISPLAY) return svc.getWindows();
+        // AccessibilityService.getWindowsOnAllDisplays() was added in Android 11 (API 30).
+        if (Build.VERSION.SDK_INT < 30) return new ArrayList<>();
         List<AccessibilityWindowInfo> l = svc.getWindowsOnAllDisplays().get(d);
         return l == null ? new ArrayList<>() : l;
     }
@@ -1279,7 +1285,8 @@ final class Tools {
             if (n.isEditable() && n.isShowingHintText()) sb.append(" (hint)");
             else if (n.isEditable() && !empty(n.getHintText())) sb.append(" hint=\"").append(clip(n.getHintText())).append('"');
             if (!empty(error)) sb.append(" error=\"").append(clip(error)).append('"');
-            if (!empty(n.getStateDescription())) sb.append(" state=\"").append(clip(n.getStateDescription())).append('"');
+            CharSequence state = stateDescription(n);
+            if (!empty(state)) sb.append(" state=\"").append(clip(state)).append('"');
             if (!empty(tooltip) && !tooltip.toString().equals(String.valueOf(desc))) sb.append(" tooltip=\"").append(clip(tooltip)).append('"');
             if (!empty(pane)) sb.append(" pane=\"").append(clip(pane)).append('"');
             sb.append(" @").append(r.centerX()).append(',').append(r.centerY());
@@ -1388,6 +1395,11 @@ final class Tools {
         StringBuilder s = new StringBuilder();
         for (int i = 0; i < Math.min(d, 8); i++) s.append("  ");
         return s.toString();
+    }
+
+    /** Android 11 added AccessibilityNodeInfo.getStateDescription(). */
+    private static CharSequence stateDescription(AccessibilityNodeInfo node) {
+        return Build.VERSION.SDK_INT >= 30 ? node.getStateDescription() : null;
     }
 
     private static boolean empty(CharSequence c) {
@@ -2450,7 +2462,7 @@ final class Tools {
         b.append(r.left).append(',').append(r.top).append(',').append(r.right).append(',').append(r.bottom)
                 .append(n.isChecked() ? " c" : "").append(n.isSelected() ? " s" : "").append(n.isFocused() ? " f" : "")
                 .append(n.isEnabled() ? "" : " d").append(' ')
-                .append(n.getText()).append('|').append(n.getContentDescription()).append('|').append(n.getStateDescription()).append('\n');
+                .append(n.getText()).append('|').append(n.getContentDescription()).append('|').append(stateDescription(n)).append('\n');
         for (int i = 0; i < n.getChildCount(); i++) print(n.getChild(i), b, r);
     }
 
