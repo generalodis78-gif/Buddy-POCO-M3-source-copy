@@ -165,6 +165,7 @@ jobs:
           assert "Download and verify OpenAI Tunnel runtime" in build
           assert "tunnel-client-runtime-v${VERSION}-linux-arm64.zip" in build
           assert "sha256sum --check" in build and "readelf -h" in build
+          assert "rebuild-check/app/src/main/assets" in build and "cp app/src/main/assets/tunnel-client-runtime-linux-arm64" in build
           print("PASS: tunnel ID, local MCP 8765, file-backed credentials, PRoot bind, lifecycle, Control Center and verified ARM64 runtime")
           PY
 
