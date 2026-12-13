@@ -153,7 +153,7 @@ jobs:
           assert "file:/run/buddy-secrets/buddy-mcp-auth" in tunnel
           assert "runtimeKey" not in tunnel.split("String yaml =", 1)[1], "Runtime key must never be embedded in YAML"
           assert "Authorization: file:" in tunnel, "Buddy MCP bearer token must be file-backed"
-          assert "openai-tunnel" in linux and ":/run/buddy-secrets" in linux
+          assert "openai-tunnel" in tunnel and "source.getAbsolutePath()" in linux and '"/run/buddy-secrets"' in tunnel
           assert "Linux.builderWithBind" in tunnel and "static ProcessBuilder builderWithBind" in linux
           assert "File tunnelSecrets" not in linux, "Tunnel secrets must not be visible to general Linux agent processes"
           assert '"run",' in tunnel and '"--config", "/run/buddy-secrets/buddy.yaml"' in tunnel
