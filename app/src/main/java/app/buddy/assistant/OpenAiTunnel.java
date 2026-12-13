@@ -115,7 +115,7 @@ final class OpenAiTunnel {
             if (oldHealth.exists() && !oldHealth.delete()) throw new IOException("Cannot clear the previous tunnel health marker.");
             if (!configFile(app).isFile()) throw new IOException("Tunnel configuration is missing.");
 
-            ProcessBuilder builder = Linux.builder(app,
+            ProcessBuilder builder = Linux.builderWithBind(app, configDir(app), "/run/buddy-secrets",
                     "/root/usr/local/bin/tunnel-client-runtime",
                     "run",
                     "--config", "/run/buddy-secrets/buddy.yaml");
