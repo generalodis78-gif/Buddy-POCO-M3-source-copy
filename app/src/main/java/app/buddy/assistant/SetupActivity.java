@@ -511,7 +511,7 @@ public class SetupActivity extends Screen implements Account.Listener, RemoteSes
         content.addView(title(this, "OpenAI runtime API key", 18));
         content.addView(text(this,
                 "Enter the runtime key with Tunnels Read + Use permission. Do not enter an admin key, your Tunnel ID, or Buddy's MCP token.",
-                13, MUTED), gap(8));
+                13, MUTED), topGap(8));
         final android.widget.EditText key = new android.widget.EditText(this);
         key.setSingleLine(true);
         key.setInputType(android.text.InputType.TYPE_CLASS_TEXT
