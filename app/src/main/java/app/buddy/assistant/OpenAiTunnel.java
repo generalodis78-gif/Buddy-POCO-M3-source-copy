@@ -68,7 +68,8 @@ final class OpenAiTunnel {
                 "  level: warn\n" +
                 "  format: json\n" +
                 "health:\n" +
-                "  listen_addr: \"127.0.0.1:" + HEALTH_PORT + "\"\n" +
+                "  listen_addr: \\"127.0.0.1:0\\"\\n" +
+                "  url_file: /run/buddy-secrets/health-url\\n" +
                 "mcp:\n" +
                 "  server_urls:\n" +
                 "    - channel: main\n" +
