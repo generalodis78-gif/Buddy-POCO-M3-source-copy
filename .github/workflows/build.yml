@@ -270,6 +270,7 @@ jobs:
           BASE="https://github.com/openai/tunnel-client/releases/download/v${VERSION}"
           mkdir -p app/src/main/assets
           curl --fail --location --retry 3 --output "$RUNNER_TEMP/SHA256SUMS.txt" "$BASE/SHA256SUMS.txt"
+          printf '%s  %s\n' "067f738e45f773e454f91640feb905409df5c53752037ca0d1b22637e4b1a97e" "$RUNNER_TEMP/SHA256SUMS.txt" | sha256sum --check -
           for FILE in "$ASSET" "$LICENSES" "$SPDX"; do
             curl --fail --location --retry 3 --output "$RUNNER_TEMP/$FILE" "$BASE/$FILE"
             EXPECTED="$(awk -v name="$FILE" '$2 == name || $2 == "*" name {print $1}' "$RUNNER_TEMP/SHA256SUMS.txt" | head -n1)"
