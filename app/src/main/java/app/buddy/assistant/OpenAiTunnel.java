@@ -3,11 +3,9 @@ package app.buddy.assistant;
 import android.content.Context;
 import android.system.Os;
 
-import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
-import java.io.InputStreamReader;
 import java.io.IOException;
 import java.net.HttpURLConnection;
 import java.net.URL;
@@ -21,7 +19,6 @@ import java.util.concurrent.TimeUnit;
 final class OpenAiTunnel {
     static final String TUNNEL_ID = "tunnel_6b1e8f3a94748191bcb64b262e90c0ec";
     static final String CLIENT_VERSION = "0.0.23";
-    static final int HEALTH_PORT = 39073;
 
     interface Callback {
         void onResult(boolean ready, String message);
@@ -192,7 +189,23 @@ final class OpenAiTunnel {
     private static boolean ready() {
         HttpURLConnection connection = null;
         try {
-            connection = (HttpURLConnection) new URL("http://127.0.0.1:" + HEALTH_PORT + "/readyz").openConnection();
+            File healthFile = new File(configDir(BuddyApp.context()), "health-url");
+            if (!healthFile.isFile() || healthFile.length() > 2048) return false;
+            byte[] bytes;
+            try (InputStream in = new java.io.FileInputStream(healthFile)) {
+                bytes = new byte[(int) healthFile.length()];
+                int offset = 0;
+                while (offset < bytes.length) {
+                    int n = in.read(bytes, offset, bytes.length - offset);
+                    if (n < 0) break;
+                    offset += n;
+                }
+                if (offset != bytes.length) return false;
+            }
+            String base = new String(bytes, StandardCharsets.UTF_8).trim();
+            if (!base.startsWith("http://127.0.0.1:") && !base.startsWith("http://localhost:")) return false;
+            String endpoint = (base.endsWith("/") ? base : base + "/") + "readyz";
+            connection = (HttpURLConnection) new URL(endpoint).openConnection();
             connection.setConnectTimeout(700);
             connection.setReadTimeout(700);
             connection.setRequestMethod("GET");
