@@ -232,7 +232,7 @@ final class OpenAiTunnel {
             while ((n = in.read(buffer)) != -1) out.write(buffer, 0, n);
             out.getFD().sync();
         }
-        Os.chmod(target.getAbsolutePath(), 0700);
+        chmodPrivate(target, 0700);
     }
 
     private static File configDir(Context c) {
@@ -252,7 +252,15 @@ final class OpenAiTunnel {
             out.flush();
             out.getFD().sync();
         }
-        Os.chmod(file.getAbsolutePath(), 0600);
+        chmodPrivate(file, 0600);
+    }
+
+    private static void chmodPrivate(File file, int mode) throws IOException {
+        try {
+            Os.chmod(file.getAbsolutePath(), mode);
+        } catch (Exception error) {
+            throw new IOException("Could not set private tunnel file permissions.", error);
+        }
     }
 
     private static int safeExit(Process p) {
