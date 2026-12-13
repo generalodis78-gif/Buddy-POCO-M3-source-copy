@@ -601,6 +601,7 @@ public class SetupActivity extends Screen implements Account.Listener, RemoteSes
         }
         if (Linux.installed(this)) {
             service.startAll();
+            if (OpenAiTunnel.configured(this)) OpenAiTunnel.start(this, null);
             renderControlSoon();
             return;
         }
@@ -612,6 +613,7 @@ public class SetupActivity extends Screen implements Account.Listener, RemoteSes
                 runOnUiThread(() -> {
                     BuddyService current = BuddyService.get();
                     if (current != null) current.startAll();
+                    if (OpenAiTunnel.configured(app)) OpenAiTunnel.start(app, null);
                     Toast.makeText(this, R.string.control_linux_installed, Toast.LENGTH_LONG).show();
                     renderControlSoon();
                 });
@@ -630,6 +632,7 @@ public class SetupActivity extends Screen implements Account.Listener, RemoteSes
             return;
         }
         service.startAll();
+        if (OpenAiTunnel.configured(this)) OpenAiTunnel.start(this, null);
         renderControlSoon();
         Toast.makeText(this, R.string.control_started, Toast.LENGTH_SHORT).show();
     }
@@ -642,6 +645,7 @@ public class SetupActivity extends Screen implements Account.Listener, RemoteSes
         if (service != null) {
             service.stopAll();
         } else {
+            OpenAiTunnel.stop();
             ChatHub.get(this).stopAll();
             Background.stopHelper(this);
             MicServer.stop();
