@@ -92,8 +92,10 @@ if not apk_line.startswith("package:"):
     raise SystemExit(f"FAIL: could not locate Buddy APK for app_process: {apk_line}")
 apk_path = apk_line.split(":", 1)[1]
 looper_command = (
-    f"CLASSPATH={apk_path} app_process /system/bin "
-    f"app.buddy.assistant.ShellLooperSmoke 8771 looper-smoke-only {token}"
+    "echo BUDDY_APP_PROCESS_BEGIN; "
+    f"CLASSPATH='{apk_path}' app_process /system/bin "
+    f"app.buddy.assistant.ShellLooperSmoke 8771 looper-smoke-only {token}; "
+    "rc=$?; echo BUDDY_APP_PROCESS_EXIT:$rc; exit $rc"
 )
 looper_result = subprocess.run(
     ["adb", "shell", "sh", "-c", looper_command],
