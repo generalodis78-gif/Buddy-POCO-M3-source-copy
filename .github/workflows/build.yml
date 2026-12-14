@@ -180,6 +180,7 @@ jobs:
           root = Path("app/src/main/java/app/buddy/assistant")
           bridge = (root / "ShizukuBridge.java").read_text(encoding="utf-8")
           service = (root / "ShellUserService.java").read_text(encoding="utf-8")
+          shell = (root / "Shell.java").read_text(encoding="utf-8")
           manifest = Path("app/src/main/AndroidManifest.xml").read_text(encoding="utf-8")
           gradle = Path("app/build.gradle.kts").read_text(encoding="utf-8")
           assert "addBinderReceivedListenerSticky" in bridge and "addBinderDeadListener" in bridge
@@ -192,6 +193,13 @@ jobs:
           assert "IBinder.FIRST_CALL_TRANSACTION" in service and "16777115" in service
           assert "data.enforceInterface(DESCRIPTOR)" in service
           assert "Shell.main(new String[]{String.valueOf(port), helperToken, mcpToken})" in service
+          assert "Looper.myLooper()" in shell and "Looper.getMainLooper() == null" in shell
+          assert "Looper.prepareMainLooper()" in shell and "Looper.prepare();" in shell, (
+              "Shell must support standalone app_process and an existing Shizuku process main Looper"
+          )
+          assert "new Handler(helperLooper)" in shell and "Looper.loop();" in shell, (
+              "Shell's periodic tasks must run on its own helper Looper"
+          )
           assert "attachInterface(null, DESCRIPTOR)" in service
           assert "rikka.shizuku.ShizukuProvider" in manifest
           assert 'android:authorities="${applicationId}.shizuku"' in manifest
