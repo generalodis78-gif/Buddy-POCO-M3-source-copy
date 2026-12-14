@@ -52,13 +52,25 @@ def assert_no_fatal(label):
 
 
 # Seed the CI-only onboarding flag before creating MainActivity.
+# Avoid nested shell quoting through "adb shell run-as ... sh -c": adb joins
+# remote arguments and Android's shell can split the XML command unexpectedly.
+# Push a tiny prefs file to /data/local/tmp, then copy it as the app UID.
+import os
+import tempfile
+
 adb("shell", "am", "force-stop", "app.buddy.assistant")
-adb(
-    "shell", "run-as", "app.buddy.assistant", "sh", "-c",
-    "mkdir -p shared_prefs && printf '%s' "
-    "'<map><boolean name=\"onboarded\" value=\"true\" /></map>' "
-    "> shared_prefs/buddy.xml"
-)
+with tempfile.NamedTemporaryFile("w", encoding="utf-8", delete=False) as prefs_file:
+    prefs_file.write('<map><boolean name="onboarded" value="true" /></map>')
+    prefs_path = prefs_file.name
+try:
+    adb("push", prefs_path, "/data/local/tmp/buddy-ci-prefs.xml")
+    adb("shell", "run-as", "app.buddy.assistant", "mkdir", "-p", "shared_prefs")
+    adb("shell", "run-as", "app.buddy.assistant", "cp",
+        "/data/local/tmp/buddy-ci-prefs.xml", "shared_prefs/buddy.xml")
+finally:
+    os.unlink(prefs_path)
+    adb("shell", "rm", "-f", "/data/local/tmp/buddy-ci-prefs.xml", check=False)
+
 prefs = adb("shell", "run-as", "app.buddy.assistant", "cat",
             "shared_prefs/buddy.xml", capture=True)
 if 'name="onboarded" value="true"' not in prefs:
