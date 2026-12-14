@@ -17,7 +17,7 @@ def adb(*args, check=True):
             f"FAIL: adb {' '.join(args)} returned {result.returncode}\n"
             f"{result.stdout}\n{result.stderr}"
         )
-    return result.stdout
+    return result.stdout + result.stderr
 
 
 def mcp(token, name, arguments=None, request_id=1):
