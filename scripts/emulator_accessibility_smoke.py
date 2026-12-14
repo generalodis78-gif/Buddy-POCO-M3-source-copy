@@ -91,13 +91,20 @@ apk_line = adb("shell", "pm", "path", "app.buddy.assistant").strip()
 if not apk_line.startswith("package:"):
     raise SystemExit(f"FAIL: could not locate Buddy APK for app_process: {apk_line}")
 apk_path = apk_line.split(":", 1)[1]
-looper_probe = adb(
-    "shell", "sh", "-c",
-    f"CLASSPATH={apk_path} app_process / app.buddy.assistant.ShellLooperSmoke 8771 looper-smoke-only {token}",
-    check=False,
+looper_command = (
+    f"CLASSPATH={apk_path} app_process /system/bin "
+    f"app.buddy.assistant.ShellLooperSmoke 8771 looper-smoke-only {token}"
+)
+looper_result = subprocess.run(
+    ["adb", "shell", "sh", "-c", looper_command],
+    text=True, capture_output=True, timeout=20, check=False,
+)
+looper_probe = (
+    looper_result.stdout + looper_result.stderr
+    + f"\\n[adb shell exit code: {looper_result.returncode}]"
 )
 if "PASS: Shell opened port 8771" not in looper_probe:
-    raise SystemExit("FAIL: Shizuku-style helper Looper smoke test failed:\n" + looper_probe[-5000:])
+    raise SystemExit("FAIL: Shizuku-style helper Looper smoke test failed:\\n" + looper_probe[-5000:])
 print("PASS: Shizuku-style existing-main-Looper path starts the 8771 helper listener")
 
 # read_screen exercises Tools.windows(), AccessibilityNodeInfo traversal and the
