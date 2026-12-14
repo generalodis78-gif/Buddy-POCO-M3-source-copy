@@ -201,6 +201,10 @@ jobs:
               "Shell's periodic tasks must run on its own helper Looper"
           )
           assert "attachInterface(null, DESCRIPTOR)" in service
+          assert 'android:name=".SetupActivity"' in manifest
+          assert 'android:name=".BackgroundActivity"' in manifest, (
+              "Background settings Activity must remain declared in the manifest"
+          )
           assert "rikka.shizuku.ShizukuProvider" in manifest
           assert 'android:authorities="${applicationId}.shizuku"' in manifest
           assert "android.permission.INTERACT_ACROSS_USERS_FULL" in manifest
