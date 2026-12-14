@@ -121,7 +121,23 @@ public final class Shell {
         final String mcpToken = a.length > 2 ? a[2] : "";
         if (mcpToken.isEmpty() || !buddyMcpAlive(mcpToken))
             throw new IllegalStateException("Buddy MCP listener unavailable or token rejected");
-        Looper.prepareMainLooper();
+        // A Shizuku UserService process already owns its process main Looper. Shell runs on a
+        // dedicated worker there, so it must prepare a thread-local Looper instead of replacing
+        // the process main Looper. Standalone app_process still prepares its own main Looper.
+        Looper looper = Looper.myLooper();
+        if (looper == null) {
+            if (Looper.getMainLooper() == null) {
+                Looper.prepareMainLooper();
+                looper = Looper.getMainLooper();
+            } else {
+                Looper.prepare();
+                looper = Looper.myLooper();
+            }
+        }
+        if (looper == null) {
+            throw new IllegalStateException("Could not prepare Buddy helper Looper");
+        }
+        final Looper helperLooper = looper;
         try {
             dm = displayManager();
         } catch (Throwable e) { // an Android version or a maker's build that differs: the commands still work, and "open" says why
@@ -154,7 +170,7 @@ public final class Shell {
         });
         t.setDaemon(true);
         t.start();
-        final Handler main = new Handler(Looper.getMainLooper());
+        final Handler main = new Handler(helperLooper);
         main.postDelayed(new Runnable() {
             @Override
             public void run() {

@@ -146,7 +146,7 @@ jobs:
           setup = (root / "SetupActivity.java").read_text(encoding="utf-8")
           build = Path(".github/workflows/build.yml").read_text(encoding="utf-8")
           mcp = (root / "McpServer.java").read_text(encoding="utf-8")
-          assert 'VERSION = "2.4.3"' in (root / "BuildInfo.java").read_text(encoding="utf-8")
+          assert 'VERSION = "2.4.4"' in (root / "BuildInfo.java").read_text(encoding="utf-8")
           assert 'tunnel_6b1e8f3a94748191bcb64b262e90c0ec' in tunnel
           assert 'McpServer.PORT + "/mcp\\n"' in tunnel and "static final int PORT = 8765" in mcp
           assert "file:/run/buddy-secrets/runtime.key" in tunnel
@@ -180,6 +180,7 @@ jobs:
           root = Path("app/src/main/java/app/buddy/assistant")
           bridge = (root / "ShizukuBridge.java").read_text(encoding="utf-8")
           service = (root / "ShellUserService.java").read_text(encoding="utf-8")
+          shell = (root / "Shell.java").read_text(encoding="utf-8")
           manifest = Path("app/src/main/AndroidManifest.xml").read_text(encoding="utf-8")
           gradle = Path("app/build.gradle.kts").read_text(encoding="utf-8")
           assert "addBinderReceivedListenerSticky" in bridge and "addBinderDeadListener" in bridge
@@ -192,7 +193,18 @@ jobs:
           assert "IBinder.FIRST_CALL_TRANSACTION" in service and "16777115" in service
           assert "data.enforceInterface(DESCRIPTOR)" in service
           assert "Shell.main(new String[]{String.valueOf(port), helperToken, mcpToken})" in service
+          assert "Looper.myLooper()" in shell and "Looper.getMainLooper() == null" in shell
+          assert "Looper.prepareMainLooper()" in shell and "Looper.prepare();" in shell, (
+              "Shell must support standalone app_process and an existing Shizuku process main Looper"
+          )
+          assert "new Handler(helperLooper)" in shell and "Looper.loop();" in shell, (
+              "Shell's periodic tasks must run on its own helper Looper"
+          )
           assert "attachInterface(null, DESCRIPTOR)" in service
+          assert 'android:name=".SetupActivity"' in manifest
+          assert 'android:name=".BackgroundActivity"' in manifest, (
+              "Background settings Activity must remain declared in the manifest"
+          )
           assert "rikka.shizuku.ShizukuProvider" in manifest
           assert 'android:authorities="${applicationId}.shizuku"' in manifest
           assert "android.permission.INTERACT_ACROSS_USERS_FULL" in manifest
@@ -442,8 +454,9 @@ jobs:
             adb shell settings put secure enabled_accessibility_services app.buddy.assistant/app.buddy.assistant.BuddyService
             adb shell settings put secure accessibility_enabled 1
             sleep 12
-
             adb forward tcp:18765 tcp:8765
+            python3 scripts/emulator_accessibility_smoke.py
+
             python3 -c 'import socket; s=socket.create_connection(("127.0.0.1",18765),timeout=8); s.settimeout(8); s.sendall(b"GET /mcp HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"); response=s.recv(4096); s.close(); assert b"401" in response, f"MCP auth check failed: {response!r}"; print("PASS: MCP listener on 8765 responds and rejects unauthenticated access")'
 
             adb shell cat /proc/net/tcp /proc/net/tcp6 > /tmp/buddy-tcp.txt
