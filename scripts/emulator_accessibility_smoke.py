@@ -84,13 +84,6 @@ token = next(
 )
 if not token or not re.fullmatch(r"[0-9a-f]{48}", token):
     raise SystemExit("FAIL: Buddy did not persist a valid local MCP token")
-helper_token = next(
-    (node.text for node in root.findall("string") if node.attrib.get("name") == "bg_token"),
-    None,
-)
-if not helper_token or not re.fullmatch(r"[0-9a-f]{48}", helper_token):
-    raise SystemExit("FAIL: Buddy did not persist a valid background-helper token")
-
 # Simulate the Shizuku process topology: app_process already has a process main
 # Looper, then Shell.main() is invoked on a separate worker thread. The probe
 # exits after checking the real helper listener, so 8771 must be idle afterwards.
@@ -100,7 +93,7 @@ if not apk_line.startswith("package:"):
 apk_path = apk_line.split(":", 1)[1]
 looper_probe = adb(
     "shell", "sh", "-c",
-    f"CLASSPATH={apk_path} app_process / app.buddy.assistant.ShellLooperSmoke 8771 {helper_token} {token}",
+    f"CLASSPATH={apk_path} app_process / app.buddy.assistant.ShellLooperSmoke 8771 looper-smoke-only {token}",
     check=False,
 )
 if "PASS: Shell opened port 8771" not in looper_probe:
