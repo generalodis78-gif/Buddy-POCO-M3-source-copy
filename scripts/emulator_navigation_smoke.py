@@ -78,7 +78,9 @@ assert_no_fatal("MainActivity")
 print("PASS: MainActivity starts and survives initial render on Android 10")
 
 package_dump = adb("shell", "dumpsys", "package", "app.buddy.assistant", capture=True)
-for activity in ("app.buddy.assistant.SetupActivity", "app.buddy.assistant.BackgroundActivity"):
+for activity in ("SetupActivity", "BackgroundActivity"):
+    # dumpsys package commonly renders components in relative form
+    # (app.buddy.assistant/.SetupActivity), not as a fully qualified class.
     if activity not in package_dump:
         raise SystemExit(f"FAIL: expected non-exported activity is not declared: {activity}")
     print(f"PASS: {activity} is declared in the installed package")
