@@ -363,6 +363,10 @@ final class Background {
     static String appOn(BuddyService svc, String chat) {
         int d = displayOf(chat);
         if (d == Display.DEFAULT_DISPLAY) return null;
+        // getWindowsOnAllDisplays() was added in API 30. On Android 10 the
+        // hidden display cannot be inspected through AccessibilityService; return
+        // no app rather than crashing the entire Buddy process.
+        if (android.os.Build.VERSION.SDK_INT < 30) return null;
         List<AccessibilityWindowInfo> ws = svc.getWindowsOnAllDisplays().get(d);
         AccessibilityWindowInfo top = null;
         if (ws != null) for (AccessibilityWindowInfo w : ws)
