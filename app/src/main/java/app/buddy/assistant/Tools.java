@@ -3218,7 +3218,7 @@ final class Tools {
 
     /**
      * API-30 screenshot types live in ToolsScreenshot, loaded reflectively only on Android 11+.
-     * This keeps Android 10 from resolving TakeScreenshotCallback while loading Tools.
+     * This keeps Android 10 from resolving API-30-only platform types while loading Tools.
      */
     private JSONObject screenshotOnce() throws Exception {
         try {
