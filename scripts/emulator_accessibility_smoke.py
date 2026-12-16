@@ -123,6 +123,14 @@ if "Pressed" not in back:
     raise SystemExit(f"FAIL: accessibility Back action did not complete: {back[:1200]}")
 print("PASS: stepped phone action loads StepLog without Android 11 class-linkage errors")
 
+# The real-screen screenshot tool is API 30+ only. On Android 10 it must
+# return a clear unsupported message without resolving the absent callback class.
+screenshot = mcp(token, "screenshot", request_id=3)
+if "requires Android 11 (API 30)" not in screenshot:
+    raise SystemExit("FAIL: Android 10 screenshot tool did not return its API-29 fallback: "
+                     + screenshot[:1200])
+print("PASS: screenshot tool degrades gracefully on Android 10 without API linkage errors")
+
 time.sleep(2)
 logs = adb("logcat", "-d", "-s", "AndroidRuntime:E")
 bad = [
