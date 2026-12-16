@@ -116,9 +116,16 @@ if not re.search(r"Screen\s+\d+x\d+\s+px", screen):
     raise SystemExit(f"FAIL: read_screen returned no screen dimensions: {screen[:1200]}")
 print("PASS: authenticated read_screen traverses Android 10 accessibility windows")
 
+# The real-screen screenshot API was added in Android 11. On API 29 the tool
+# must report that limitation without loading Android 11 callback/result classes.
+shot = mcp(token, "screenshot", request_id=2)
+if "requires Android 11 (API 30) or later" not in shot:
+    raise SystemExit(f"FAIL: Android 10 screenshot did not return the supported fallback: {shot[:1200]}")
+print("PASS: screenshot reports the Android 10 limitation without crashing")
+
 # A harmless Back action enters the stepped-tool path and forces StepLog to load.
 # On API 29 this must not resolve Android 11 screenshot callback/result classes.
-back = mcp(token, "press", {"button": "back"}, request_id=2)
+back = mcp(token, "press", {"button": "back"}, request_id=3)
 if "Pressed" not in back:
     raise SystemExit(f"FAIL: accessibility Back action did not complete: {back[:1200]}")
 print("PASS: stepped phone action loads StepLog without Android 11 class-linkage errors")

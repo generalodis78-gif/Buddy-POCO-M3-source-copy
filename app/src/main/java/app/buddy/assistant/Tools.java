@@ -3201,6 +3201,12 @@ final class Tools {
             if (full == null) return text("The background screen shows nothing yet. Open an app with open_app first.");
             return picture(full);
         }
+        // The real-screen Accessibility screenshot API was added in Android 11 (API 30).
+        // Keep this unsupported on Android 10 instead of resolving its callback class and crashing BuddyService.
+        if (Build.VERSION.SDK_INT < 30) {
+            return text("Capturing the real screen with AccessibilityService requires Android 11 (API 30) or later. "
+                    + "Screen reading and other phone actions remain available on Android 10.");
+        }
         try {
             return screenshotOnce();
         } catch (IllegalStateException e) { // too soon after "View steps" took its own: once more, a second later
@@ -3210,40 +3216,21 @@ final class Tools {
         }
     }
 
+    /**
+     * API-30 screenshot types live in ToolsScreenshot, loaded reflectively only on Android 11+.
+     * This keeps Android 10 from resolving API-30-only platform types while loading Tools.
+     */
     private JSONObject screenshotOnce() throws Exception {
-        svc.setBubblePassThrough(true);
-        Thread.sleep(150);
-        final CountDownLatch done = new CountDownLatch(1);
-        final AtomicReference<Bitmap> shot = new AtomicReference<>();
-        final AtomicReference<String> error = new AtomicReference<>();
         try {
-            svc.takeScreenshot(Display.DEFAULT_DISPLAY, svc.getMainExecutor(), new AccessibilityService.TakeScreenshotCallback() {
-                @Override
-                public void onSuccess(AccessibilityService.ScreenshotResult r) {
-                    try {
-                        Bitmap hw = Bitmap.wrapHardwareBuffer(r.getHardwareBuffer(), r.getColorSpace());
-                        if (hw != null) shot.set(hw.copy(Bitmap.Config.ARGB_8888, false));
-                        r.getHardwareBuffer().close();
-                    } catch (Exception e) {
-                        error.set(String.valueOf(e.getMessage()));
-                    }
-                    done.countDown();
-                }
-
-                @Override
-                public void onFailure(int code) {
-                    error.set(code == AccessibilityService.ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT
-                            ? "Screenshots are rate-limited; wait a second and retry." : "Screenshot failed (code " + code + ").");
-                    done.countDown();
-                }
-            });
-            done.await(5, TimeUnit.SECONDS);
-        } finally {
-            svc.setBubblePassThrough(false);
+            Class<?> api30 = Class.forName("app.buddy.assistant.ToolsScreenshot");
+            Bitmap full = (Bitmap) api30.getDeclaredMethod("capture", BuddyService.class).invoke(null, svc);
+            return picture(full);
+        } catch (java.lang.reflect.InvocationTargetException e) {
+            Throwable cause = e.getCause();
+            if (cause instanceof Exception) throw (Exception) cause;
+            if (cause instanceof Error) throw (Error) cause;
+            throw e;
         }
-        Bitmap full = shot.get();
-        if (full == null) throw new IllegalStateException(error.get() != null ? error.get() : "Screenshot timed out.");
-        return picture(full);
     }
 
     /** A screenshot as the tool's answer: scaled down, with how to turn its coordinates into the screen's. */
