@@ -663,19 +663,24 @@ public final class Shell {
             s = screens.remove(chat);
         }
         if (s == null) return;
-        try {
-            s.display.release();
-        } catch (Exception ignored) {
-        }
+        ImageReader reader;
         synchronized (s) {
+            reader = s.reader;
+            s.reader = null; // Reject any callback that finishes after teardown starts.
             recycle(s.latest);
             s.latest = null;
             recycle(s.still);
             s.still = null;
         }
         try {
-            s.reader.close();
+            s.display.release();
         } catch (Exception ignored) {
+        }
+        if (reader != null) {
+            try {
+                reader.close();
+            } catch (Exception ignored) {
+            }
         }
     }
 
