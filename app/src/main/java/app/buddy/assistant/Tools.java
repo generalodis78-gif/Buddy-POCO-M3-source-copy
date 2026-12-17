@@ -51,8 +51,6 @@ final class Tools {
     private static final ThreadLocal<AccessibilityNodeInfo> REC_NODE = new ThreadLocal<>();
     private final BrowserTools browser;
     private final PhoneTools phone;
-    /** Last app launched on this chat's hidden display; Android 10 has no accessibility window tree for it. */
-    private String lastBackgroundApp;
 
     Tools(BuddyService svc) {
         this.svc = svc;
@@ -2652,24 +2650,20 @@ final class Tools {
         String text = a.getString("text");
         AccessibilityNodeInfo target = node(a);
         if (target == null) target = findFocusedInput();
-        if (target == null && background() && Build.VERSION.SDK_INT < 30
-                && "com.termux".equals(lastBackgroundApp)) {
+        if (target == null && background() && Build.VERSION.SDK_INT < 30) {
             // Android 10 has no getWindowsOnAllDisplays(): the hidden display's focused editor cannot be
-            // represented by AccessibilityNodeInfo. Termux is the one explicitly supported fallback here.
-            // Send real virtual-keyboard events through the same shell-user helper that performs hidden-display
-            // gestures. Do not broaden this to arbitrary apps: without a node we cannot identify password fields.
-            if (a.has("element")) throw new IllegalStateException("The hidden Termux screen has no accessibility elements on Android 10; use screenshot coordinates and tap the terminal first.");
-            if (text.indexOf('\t') >= 0) throw new IllegalArgumentException("Tabs cannot be typed into the Android 10 Termux fallback.");
+            // represented by AccessibilityNodeInfo. Use the existing shell-user virtual-keyboard injection
+            // only after the agent has visually inspected the hidden-screen screenshot and tapped the intended
+            // non-sensitive input. Password/secret fields must remain user-entered; this path cannot inspect them.
+            if (a.has("element")) throw new IllegalStateException("The hidden screen has no accessibility elements on Android 10; use screenshot coordinates and tap the intended text field first.");
+            if (a.optBoolean("submit")) throw new IllegalStateException("Text can be entered on this Android 10 hidden display, but Enter is not automated without an accessible field to apply Buddy's normal send/submit safeguards. Tap the app's Enter/submit key after checking the text.");
+            if (text.indexOf('\\t') >= 0) throw new IllegalArgumentException("Tabs cannot be typed into the Android 10 hidden-display fallback.");
             try {
-                Background.call(svc, "text\t" + screenKey() + "\t" + text);
-                if (a.optBoolean("submit")) {
-                    Background.call(svc, "key\t" + screenKey() + "\t" + android.view.KeyEvent.KEYCODE_ENTER);
-                }
+                Background.call(svc, "text\\t" + screenKey() + "\\t" + text);
             } catch (java.io.IOException e) {
-                throw new IllegalStateException("Could not type into Termux on the hidden display: " + e.getMessage(), e);
+                throw new IllegalStateException("Could not type on the hidden display: " + e.getMessage(), e);
             }
-            return "Typed " + text.length() + " characters into Termux using the hidden-display virtual keyboard."
-                    + (a.optBoolean("submit") ? " Pressed Enter." : "");
+            return "Typed " + text.length() + " characters using the Android 10 hidden-display virtual keyboard. Enter was not pressed; verify the text and submit manually.";
         }
         if (target == null)
             throw new IllegalStateException("No text field is focused. Tap the text field first, then type.");
@@ -3045,7 +3039,6 @@ final class Tools {
             if (launch.getComponent() == null) return "App " + bestLabel + " cannot be launched.";
             try {
                 Background.call(svc, "start\t" + screenKey() + "\t" + launch.getComponent().flattenToString());
-                lastBackgroundApp = best;
             } catch (java.io.IOException e) {
                 return "Could not open " + bestLabel + " in the background: " + e.getMessage();
             }
