@@ -51,6 +51,7 @@ final class Tools {
     private static final ThreadLocal<AccessibilityNodeInfo> REC_NODE = new ThreadLocal<>();
     private final BrowserTools browser;
     private final PhoneTools phone;
+    private String lastBackgroundApp;
 
     Tools(BuddyService svc) {
         this.svc = svc;
@@ -2646,24 +2647,38 @@ final class Tools {
         return null;
     }
 
+    private static boolean safeTermuxDiagnostic(String command) {
+        if (command == null || command.length() > 256) return false;
+        String value = command.trim();
+        return value.matches("getprop(\\s+ro\\.[A-Za-z0-9_.-]+)?")
+                || value.matches("id")
+                || value.matches("uname(\\s+-[a-zA-Z]+)?")
+                || value.matches("ps(\\s+-[A-Za-z]+)?")
+                || value.matches("command\\s+-v\\s+[A-Za-z0-9_.-]+")
+                || value.matches("cat\\s+/proc/net/tcp(6)?");
+    }
+
     private String typeText(JSONObject a) throws Exception {
         String text = a.getString("text");
         AccessibilityNodeInfo target = node(a);
         if (target == null) target = findFocusedInput();
         if (target == null && background() && Build.VERSION.SDK_INT < 30) {
-            // Android 10 has no getWindowsOnAllDisplays(): the hidden display's focused editor cannot be
-            // represented by AccessibilityNodeInfo. Use the existing shell-user virtual-keyboard injection
-            // only after the agent has visually inspected the hidden-screen screenshot and tapped the intended
-            // non-sensitive input. Password/secret fields must remain user-entered; this path cannot inspect them.
-            if (a.has("element")) throw new IllegalStateException("The hidden screen has no accessibility elements on Android 10; use screenshot coordinates and tap the intended text field first.");
-            if (a.optBoolean("submit")) throw new IllegalStateException("Text can be entered on this Android 10 hidden display, but Enter is not automated without an accessible field to apply Buddy's normal send/submit safeguards. Tap the app's Enter/submit key after checking the text.");
-            if (text.indexOf('\t') >= 0) throw new IllegalArgumentException("Tabs cannot be typed into the Android 10 hidden-display fallback.");
+            // Android 10 cannot expose the hidden display's Accessibility window tree.
+            // Restrict keyboard injection to the explicitly launched Termux app and to read-only diagnostics.
+            if (!"com.termux".equals(lastBackgroundApp))
+                throw new IllegalStateException("Android 10 hidden-display text entry is limited to Termux diagnostics.");
+            if (a.has("element"))
+                throw new IllegalStateException("The hidden Termux screen has no Accessibility elements on Android 10; tap the intended terminal area first.");
+            if (a.optBoolean("submit"))
+                throw new IllegalStateException("Enter is not automated on this fallback. Verify the command in Termux and submit it manually.");
+            if (!safeTermuxDiagnostic(text))
+                throw new IllegalArgumentException("This Android 10 fallback accepts read-only diagnostic commands only (getprop, id, uname, ps, command -v, or cat /proc/net/tcp).");
             try {
                 Background.call(svc, "text\t" + screenKey() + "\t" + text);
             } catch (java.io.IOException e) {
-                throw new IllegalStateException("Could not type on the hidden display: " + e.getMessage(), e);
+                throw new IllegalStateException("Could not type on the hidden Termux display: " + e.getMessage(), e);
             }
-            return "Typed " + text.length() + " characters using the Android 10 hidden-display virtual keyboard. Enter was not pressed; verify the text and submit manually.";
+            return "Typed a read-only diagnostic command into Termux using the Android 10 hidden-display virtual keyboard. Enter was not pressed; verify the command and submit manually.";
         }
         if (target == null)
             throw new IllegalStateException("No text field is focused. Tap the text field first, then type.");
@@ -3039,6 +3054,7 @@ final class Tools {
             if (launch.getComponent() == null) return "App " + bestLabel + " cannot be launched.";
             try {
                 Background.call(svc, "start\t" + screenKey() + "\t" + launch.getComponent().flattenToString());
+                lastBackgroundApp = best;
             } catch (java.io.IOException e) {
                 return "Could not open " + bestLabel + " in the background: " + e.getMessage();
             }
