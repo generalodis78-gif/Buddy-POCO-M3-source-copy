@@ -155,6 +155,8 @@ public class BuddyService extends AccessibilityService implements McpServer.Hand
     @Override
     protected void onServiceConnected() {
         super.onServiceConnected();
+        Log.i("BuddyService", "Accessibility connected; sdk=" + android.os.Build.VERSION.SDK_INT
+                + "; pid=" + android.os.Process.myPid());
         startupStep("service-instance", () -> {
             instance = this;
             Prefs.setAccessWanted(this, true);
@@ -415,6 +417,7 @@ public class BuddyService extends AccessibilityService implements McpServer.Hand
 
     @Override
     public void onInterrupt() {
+        Log.w("BuddyService", "Accessibility interrupted by Android");
     }
 
     /**
@@ -423,6 +426,7 @@ public class BuddyService extends AccessibilityService implements McpServer.Hand
      */
     @Override
     public boolean onUnbind(Intent intent) {
+        Log.w("BuddyService", "Accessibility unbound by Android; clearing the user's active-service marker");
         Prefs.setAccessWanted(this, false);
         return super.onUnbind(intent);
     }
@@ -489,6 +493,20 @@ public class BuddyService extends AccessibilityService implements McpServer.Hand
      * that choice stands. Unknown (an older Android, no record) counts as no.
      */
     private static boolean stoppedFromOutside(Context c) {
+        if (android.os.Build.VERSION.SDK_INT < 30) {
+            /*
+             * Android 10 (API 29) has no ApplicationExitInfo, so lastEnd() cannot identify a force-stop,
+             * package stop or update. The durable marker is set only when Accessibility connects and cleared
+             * by onUnbind when Android performs an orderly user-initiated disable. If the marker is still set,
+             * permit the bounded recovery check; restoreAccess() below first reads Android's real enabled-service
+             * list, refuses to overwrite an uncertain empty list, preserves other services and rate-limits writes.
+             *
+             * API 29 cannot distinguish a user disabling Buddy while its process is already dead from an
+             * external stop. We therefore only recover when the user had previously enabled Background mode,
+             * and never if onUnbind observed an orderly disable.
+             */
+            return Prefs.accessWanted(c);
+        }
         int why = lastEnd(c);
         // REASON_USER_REQUESTED, REASON_USER_STOPPED, REASON_PACKAGE_STATE_CHANGE, REASON_PACKAGE_UPDATED
         return why == 10 || why == 11 || why == 15 || why == 16;
@@ -515,6 +533,7 @@ public class BuddyService extends AccessibilityService implements McpServer.Hand
 
     private static boolean not(String why) {
         notRestored = why;
+        Log.i("BuddyService", "Accessibility recovery not performed: " + why);
         return false;
     }
 
@@ -557,6 +576,8 @@ public class BuddyService extends AccessibilityService implements McpServer.Hand
 
     @Override
     public void onDestroy() {
+        Log.w("BuddyService", "Accessibility service onDestroy; accessWanted="
+                + Prefs.accessWanted(this) + "; sdk=" + android.os.Build.VERSION.SDK_INT);
         try {
             Background.stopWifiWait(this);
             Events.stop(this);
