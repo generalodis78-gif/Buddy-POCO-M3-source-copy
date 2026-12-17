@@ -26,6 +26,8 @@ jobs:
         run: python3 scripts/image_reader_lifecycle_audit.py
       - name: Audit Android 10 Accessibility recovery
         run: python3 scripts/accessibility_recovery_android10_audit.py
+      - name: Audit Android 10 hidden-display Termux input fallback
+        run: python3 scripts/android10_hidden_termux_io_audit.py
       - name: Audit Buddy bridge references and declared network ports
         run: |
           python3 - <<'PY'
@@ -150,7 +152,7 @@ jobs:
           setup = (root / "SetupActivity.java").read_text(encoding="utf-8")
           build = Path(".github/workflows/build.yml").read_text(encoding="utf-8")
           mcp = (root / "McpServer.java").read_text(encoding="utf-8")
-          assert 'VERSION = "2.4.6"' in (root / "BuildInfo.java").read_text(encoding="utf-8")
+          assert 'VERSION = "2.4.7"' in (root / "BuildInfo.java").read_text(encoding="utf-8")
           assert 'tunnel_6b1e8f3a94748191bcb64b262e90c0ec' in tunnel
           assert 'McpServer.PORT + "/mcp\\n"' in tunnel and "static final int PORT = 8765" in mcp
           assert "file:/run/buddy-secrets/runtime.key" in tunnel
