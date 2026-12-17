@@ -30,7 +30,13 @@ assert "static String call(Context c, String command)" in background, (
 assert "new ServerSocket(port, 16, InetAddress.getByName(\"127.0.0.1\"))" in shell, (
     "The helper must remain loopback-only"
 )
-assert "Termux" not in tools and "termux" not in tools.lower(), (
-    "Do not add an external terminal-app dependency to Buddy"
+assert '"com.termux".equals(lastBackgroundApp)' in type_text, (
+    "Fallback must be restricted to the explicitly launched Termux app"
 )
-print("PASS: Android 10 hidden-display typing uses the existing authenticated helper, remains background-only, and does not bypass Enter safeguards")
+assert "safeTermuxDiagnostic(text)" in type_text and "private static boolean safeTermuxDiagnostic" in tools, (
+    "Fallback must reject arbitrary commands and accept only read-only diagnostics"
+)
+assert "Termux" not in background and "Termux" not in shell, (
+    "Do not add a runtime dependency on Termux to Buddy's helper"
+)
+print("PASS: Android 10 hidden-display typing uses the authenticated helper, is restricted to Termux read-only diagnostics, and does not automate Enter")
