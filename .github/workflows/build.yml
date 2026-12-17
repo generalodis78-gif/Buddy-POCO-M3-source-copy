@@ -348,7 +348,7 @@ jobs:
           grep -q "native-code: 'arm64-v8a'" dist/buddy-release.badging.txt
           cert_info=$("$build_tools/apksigner" verify --verbose --print-certs "$release_apk" 2>&1)
           printf '%s\\n' "$cert_info"
-          cert_sha256=$(printf '%s\\n' "$cert_info" | awk -F': ' '/Signer #1 certificate SHA-256 digest/ {print tolower($2)}')
+          cert_sha256=$(printf '%s\\n' "$cert_info" | awk -F': ' '/certificate SHA-256 digest:/ {print tolower($2)}' | tail -n1 | tr -d '[:space:]')
           test "$cert_sha256" = "1be06d41617f730551f458acd3b93885193305704b186bc4a7f9d4efc01bbad6" || {
             echo "Refusing APK signed with an unexpected Buddy certificate: $cert_sha256"
             exit 1
