@@ -26,6 +26,8 @@ jobs:
         run: python3 scripts/image_reader_lifecycle_audit.py
       - name: Audit Android 10 Accessibility recovery
         run: python3 scripts/accessibility_recovery_android10_audit.py
+      - name: Audit Android 10 hidden-display text input
+        run: python3 scripts/android10_hidden_display_text_audit.py
       - name: Audit Android 10 hidden-display Termux input fallback
         run: python3 scripts/android10_hidden_termux_io_audit.py
       - name: Audit Buddy bridge references and declared network ports
