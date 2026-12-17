@@ -32,6 +32,9 @@ seed = adb("shell", "run-as", PACKAGE, "sh", "-c",
            "printf '%s' '" + prefs + "' > shared_prefs/buddy.xml", check=False)
 if seed and "error" in seed.lower():
     raise SystemExit("FAIL: could not seed recovery preferences through run-as: " + seed)
+seeded = adb("shell", "run-as", PACKAGE, "cat", "shared_prefs/buddy.xml")
+if 'name="a11y_wanted" value="true"' not in seeded or 'name="bg_paired" value="true"' not in seeded:
+    raise SystemExit("FAIL: recovery preferences were not seeded as expected: " + seeded)
 
 # Keep a non-empty existing service list so the recovery must preserve it.
 adb("shell", "settings", "put", "secure", "enabled_accessibility_services", PROBE)
@@ -48,6 +51,14 @@ while time.time() < deadline:
         break
     time.sleep(1)
 
+if SERVICE not in enabled or SERVICE not in bound or "Bound services" not in bound:
+    print("Recovery diagnostics:")
+    print("enabled_accessibility_services=" + enabled)
+    print("accessibility_enabled=" + adb("shell", "settings", "get", "secure", "accessibility_enabled"))
+    print("BuddyService log:")
+    print(adb("logcat", "-d", "-s", "BuddyService:I", "BuddyService:W", "BuddyService:E"))
+    print("permission=" + adb("shell", "pm", "check-permission", PACKAGE, "android.permission.WRITE_SECURE_SETTINGS", check=False))
+    print("process=" + adb("shell", "pidof", PACKAGE, check=False))
 assert SERVICE in enabled, f"Android 10 recovery did not restore Buddy in the enabled list: {enabled}"
 assert PROBE in enabled, f"Recovery overwrote another Accessibility service: {enabled}"
 assert SERVICE in bound, "Buddy was listed but did not bind after recovery"
