@@ -38,6 +38,9 @@ assert re.search(r"finally\s*\{\s*recycle\(b\);\s*\}", frame), (
 close_start = source.index("private static void close(String chat)")
 close_end = source.index("private static void releaseIdle()", close_start)
 close = source[close_start:close_end]
+assert "reader = s.reader;" in close and "s.reader = null;" in close, (
+    "Teardown must reject callbacks before releasing the ImageReader"
+)
 assert "recycle(s.latest);" in close and "recycle(s.still);" in close, (
     "Closing a display must release both retained Bitmaps"
 )
