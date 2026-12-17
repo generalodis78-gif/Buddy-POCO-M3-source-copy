@@ -22,6 +22,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Test the helper on recorded agent output
         run: bash linux/test/run.sh
+      - name: Audit ImageReader frame buffer ownership
+        run: python3 scripts/image_reader_lifecycle_audit.py
       - name: Audit Buddy bridge references and declared network ports
         run: |
           python3 - <<'PY'
