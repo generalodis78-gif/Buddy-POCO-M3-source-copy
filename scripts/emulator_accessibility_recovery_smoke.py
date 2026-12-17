@@ -1,0 +1,48 @@
+#!/usr/bin/env python3
+"""Exercise the API 29 recovery path after the app process is killed."""
+import subprocess
+import time
+
+PACKAGE = "app.buddy.assistant"
+SERVICE = "app.buddy.assistant/app.buddy.assistant.BuddyService"
+PROBE = "com.android.settings/.BuddyRecoveryProbe"
+
+def adb(*args, check=True):
+    return subprocess.run(
+        ["adb", *args],
+        check=check,
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        timeout=30,
+    ).stdout.strip()
+
+# The emulator is disposable. Grant the same secure-settings capability the
+# already-configured Background helper provides on a real device.
+adb("shell", "pm", "grant", PACKAGE, "android.permission.WRITE_SECURE_SETTINGS")
+adb("shell", "am", "force-stop", PACKAGE)
+
+# Simulate a previously enabled Accessibility + configured Background mode.
+# The process is stopped, so this does not call BuddyService.onUnbind().
+prefs = '<map><boolean name="a11y_wanted" value="true"/><boolean name="bg_paired" value="true"/></map>'
+adb("shell", "run-as", PACKAGE, "sh", "-c", "printf '%s' '" + prefs + "' > shared_prefs/buddy.xml")
+
+# Keep a non-empty existing service list so the recovery must preserve it.
+adb("shell", "settings", "put", "secure", "enabled_accessibility_services", PROBE)
+adb("shell", "settings", "put", "secure", "accessibility_enabled", "1")
+adb("shell", "monkey", "-p", PACKAGE, "1")
+
+deadline = time.time() + 25
+enabled = ""
+bound = ""
+while time.time() < deadline:
+    enabled = adb("shell", "settings", "get", "secure", "enabled_accessibility_services")
+    bound = adb("shell", "dumpsys", "accessibility")
+    if SERVICE in enabled and SERVICE in bound and "Bound services" in bound:
+        break
+    time.sleep(1)
+
+assert SERVICE in enabled, f"Android 10 recovery did not restore Buddy in the enabled list: {enabled}"
+assert PROBE in enabled, f"Recovery overwrote another Accessibility service: {enabled}"
+assert SERVICE in bound, "Buddy was listed but did not bind after recovery"
+print("PASS: Android 10 restores Buddy after process stop, retains the other enabled service, and reconnects Accessibility")
