@@ -459,11 +459,10 @@ public final class Shell {
     private static void rest(Screen s) throws Exception {
         if (wakeDisplay == null) wake(s); // (it looks the power service up)
         if (power == null) return;
-        if (!s.resting) {
-            Bitmap snapshot = shot(s);
-            synchronized (s) {
+        synchronized (s) {
+            if (!s.resting) {
                 recycle(s.still);
-                s.still = snapshot;
+                s.still = shot(s);
                 s.resting = true;
             }
         }
