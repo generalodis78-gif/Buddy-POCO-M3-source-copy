@@ -25,7 +25,13 @@ adb("shell", "am", "force-stop", PACKAGE)
 # Simulate a previously enabled Accessibility + configured Background mode.
 # The process is stopped, so this does not call BuddyService.onUnbind().
 prefs = '<map><boolean name="a11y_wanted" value="true"/><boolean name="bg_paired" value="true"/></map>'
-adb("shell", "run-as", PACKAGE, "sh", "-c", "printf '%s' '" + prefs + "' > shared_prefs/buddy.xml")
+# A fresh install may not have created shared_prefs yet.
+# Create the private directory first, then seed only the two recovery flags.
+adb("shell", "run-as", PACKAGE, "mkdir", "-p", "shared_prefs")
+seed = adb("shell", "run-as", PACKAGE, "sh", "-c",
+           "printf '%s' '" + prefs + "' > shared_prefs/buddy.xml", check=False)
+if seed and "error" in seed.lower():
+    raise SystemExit("FAIL: could not seed recovery preferences through run-as: " + seed)
 
 # Keep a non-empty existing service list so the recovery must preserve it.
 adb("shell", "settings", "put", "secure", "enabled_accessibility_services", PROBE)
