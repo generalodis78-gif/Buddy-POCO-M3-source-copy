@@ -2657,9 +2657,9 @@ final class Tools {
             // non-sensitive input. Password/secret fields must remain user-entered; this path cannot inspect them.
             if (a.has("element")) throw new IllegalStateException("The hidden screen has no accessibility elements on Android 10; use screenshot coordinates and tap the intended text field first.");
             if (a.optBoolean("submit")) throw new IllegalStateException("Text can be entered on this Android 10 hidden display, but Enter is not automated without an accessible field to apply Buddy's normal send/submit safeguards. Tap the app's Enter/submit key after checking the text.");
-            if (text.indexOf('\\t') >= 0) throw new IllegalArgumentException("Tabs cannot be typed into the Android 10 hidden-display fallback.");
+            if (text.indexOf('\t') >= 0) throw new IllegalArgumentException("Tabs cannot be typed into the Android 10 hidden-display fallback.");
             try {
-                Background.call(svc, "text\\t" + screenKey() + "\\t" + text);
+                Background.call(svc, "text\t" + screenKey() + "\t" + text);
             } catch (java.io.IOException e) {
                 throw new IllegalStateException("Could not type on the hidden display: " + e.getMessage(), e);
             }
