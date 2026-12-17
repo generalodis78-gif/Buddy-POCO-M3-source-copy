@@ -12,7 +12,7 @@ type_text = tools.split("private String typeText(JSONObject a)", 1)[1].split(
 )[0]
 assert "Build.VERSION.SDK_INT < 30" in type_text, "Fallback must be limited to Android 10 and earlier"
 assert "background()" in type_text, "Fallback must only operate on a hidden background display"
-assert 'Background.call(svc, "text\\\\t" + screenKey()' in type_text, (
+assert 'Background.call(svc, "text\\t" + screenKey()' in type_text, (
     "Fallback must use the authenticated helper protocol for the current chat display"
 )
 assert "a.optBoolean(\"submit\")" in type_text and "Enter is not automated" in type_text, (
