@@ -446,7 +446,7 @@ public class BuddyService extends AccessibilityService implements McpServer.Hand
      */
     static boolean restoreAccess(Context c) {
         try {
-            if (instance != null) return false;
+            if (instance != null) return not("service is already connected");
             if (!Prefs.accessWanted(c)) return not("it was switched off by you");
             if (!Background.setUp(c)) return not("background mode isn't set up");
             if (!stoppedFromOutside(c)) return not("Buddy last ended with reason " + lastEnd(c) + ", not a stop from outside");
@@ -473,16 +473,18 @@ public class BuddyService extends AccessibilityService implements McpServer.Hand
             if (list != null) for (String s : list.split(":")) {
                 android.content.ComponentName n = android.content.ComponentName.unflattenFromString(s);
                 // listed: it's on and Android will bind it, or it's on and dead, which only off and on again mends
-                if (n != null && n.flattenToString().equals(me)) return false;
+                if (n != null && n.flattenToString().equals(me)) {
+                    return not("Buddy is still in Android's enabled list; waiting for Android to bind it");
+                }
             }
             Prefs.setAccessRestoredAt(c, now); // (before writing: a write that fails isn't tried over and over either)
             if (!android.provider.Settings.Secure.putString(cr, android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
-                    list + ":" + me)) return false;
+                    list + ":" + me)) return not("Android refused the enabled Accessibility services update");
             android.provider.Settings.Secure.putInt(cr, android.provider.Settings.Secure.ACCESSIBILITY_ENABLED, 1);
             restoredAt = android.os.SystemClock.uptimeMillis();
             return true;
-        } catch (Exception e) { // (a phone that refuses the write after all: as before, the user switches it on)
-            return false;
+        } catch (Exception e) {
+            return not("recovery failed: " + e.getClass().getSimpleName() + ": " + String.valueOf(e.getMessage()));
         }
     }
 
