@@ -160,6 +160,11 @@ if not display_id.isdigit() or int(display_id) <= 0:
     raise SystemExit(f"FAIL: helper did not create an isolated virtual display: {display_id!r}")
 print(f"PASS: shell helper created hidden display {display_id} on Android 10")
 
+dimensions = helper(f"size\\t{CHAT}")
+if dimensions != "480 800":
+    raise SystemExit(f"FAIL: hidden display dimensions are incorrect: {dimensions!r}")
+print(f"PASS: helper reports the active hidden display size as {dimensions}")
+
 resolved = adb(
     "shell", "cmd", "package", "resolve-activity", "--brief", "--user", "0",
     "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER",
