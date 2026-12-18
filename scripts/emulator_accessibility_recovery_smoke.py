@@ -39,12 +39,19 @@ atexit.register(cleanup)
 # The helper token is test-only. It is not a release credential.
 adb("shell", "pm", "grant", PACKAGE, "android.permission.WRITE_SECURE_SETTINGS")
 helper_token = "0123456789abcdef0123456789abcdef0123456789abcdef"
-adb("shell", "run-as", PACKAGE, "sh", "-c",
-    "sed -i '/name=\"bg_paired\"/d; /name=\"a11y_restored_at\"/d; /name=\"bg_token\"/d; "
-    "s#</map>#<boolean name=\"bg_paired\" value=\"true\" />"
-    "<long name=\"a11y_restored_at\" value=\"0\" />"
-    "<string name=\"bg_token\">" + helper_token + "</string></map>#' "
-    "shared_prefs/buddy.xml")
+seed_script = (
+    "sed '/name=\\\"bg_paired\\\"/d; /name=\\\"a11y_restored_at\\\"/d; /name=\\\"bg_token\\\"/d; "
+    "s#</map>#<boolean name=\\\"bg_paired\\\" value=\\\"true\\\" />"
+    "<long name=\\\"a11y_restored_at\\\" value=\\\"0\\\" />"
+    "<string name=\\\"bg_token\\\">" + helper_token + "</string></map>#' "
+    "shared_prefs/buddy.xml > shared_prefs/buddy.xml.tmp && "
+    "cat shared_prefs/buddy.xml.tmp > shared_prefs/buddy.xml && "
+    "rm shared_prefs/buddy.xml.tmp"
+)
+seed = adb("shell", "run-as", PACKAGE, "sh", "-c", seed_script, check=False)
+if "error" in seed.lower() or "cannot" in seed.lower():
+    raise SystemExit("FAIL: could not seed helper prerequisites: " + seed)
+
 
 prefs_text = adb("shell", "run-as", PACKAGE, "cat", "shared_prefs/buddy.xml")
 try:
