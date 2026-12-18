@@ -104,8 +104,20 @@ for _ in range(20):
     except Exception:
         time.sleep(1)
 if not ready:
-    raise SystemExit("FAIL: authenticated shell helper did not become ready: "
-                     + adb("shell", "cat", HELPER_LOG, check=False)[-4000:])
+    pid = adb("shell", "cat", HELPER_PID, check=False)
+    process = adb("shell", "ps -A", check=False)
+    log = adb("shell", "cat", HELPER_LOG, check=False)
+    runtime = adb("logcat", "-d", "-t", "500", check=False)
+    raise SystemExit(
+        "FAIL: authenticated shell helper did not become ready"
+        + "\\nhelper pid=" + pid
+        + "\\nhelper process matches=" + "\\n".join(
+            line for line in process.splitlines()
+            if "app_process" in line or "ShellLooperSmoke" in line
+        )
+        + "\\nhelper log=" + log[-5000:]
+        + "\\nrecent runtime log=" + runtime[-7000:]
+    )
 
 display_id = helper(f"open\t{CHAT}\t480\t800\t240")
 if not display_id.isdigit() or int(display_id) <= 0:
