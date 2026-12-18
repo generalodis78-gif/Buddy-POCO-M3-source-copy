@@ -112,7 +112,7 @@ helper_process = subprocess.Popen(
 adb("forward", f"tcp:{FORWARD_PORT}", f"tcp:{HELPER_PORT}")
 
 ready = False
-for _ in range(20):
+for _ in range(45):
     try:
         answer = helper("ping")
         if answer.startswith("14 "):
@@ -126,10 +126,17 @@ for _ in range(20):
             break
         time.sleep(1)
 if not ready:
-    runtime = adb("logcat", "-d", "-t", "500", check=False)
+    # Preserve process and service diagnostics before terminating the host-side
+    # adb transport. This distinguishes a dead app_process from a live helper
+    # blocked before bind(), and records Shizuku/MCP startup exceptions.
+    process_state = adb("shell", "ps", "-A", check=False)
+    shizuku_log = adb("logcat", "-d", "-s", "BuddyShizuku:E", "BuddyMcp:E", check=False)
+    runtime = adb("logcat", "-d", "-t", "700", check=False)
     helper_output = ""
+    helper_status = None
     if helper_process is not None:
-        if helper_process.poll() is None:
+        helper_status = helper_process.poll()
+        if helper_status is None:
             helper_process.terminate()
         try:
             helper_output = helper_process.communicate(timeout=5)[0] or ""
@@ -138,8 +145,11 @@ if not ready:
             helper_output = helper_process.communicate()[0] or ""
     raise SystemExit(
         "FAIL: authenticated shell helper did not become ready"
+        + "\\nhelper adb-process exit=" + repr(helper_status)
         + "\\nhelper process output=" + helper_output[-5000:]
-        + "\\nrecent runtime log=" + runtime[-7000:]
+        + "\\napp_process state=" + process_state[-5000:]
+        + "\\nBuddy/Shizuku errors=" + shizuku_log[-5000:]
+        + "\\nrecent runtime log=" + runtime[-9000:]
     )
 
 display_id = helper(f"open\t{CHAT}\t480\t800\t240")
