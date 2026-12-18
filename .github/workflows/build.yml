@@ -161,7 +161,7 @@ jobs:
           mcp = (root / "McpServer.java").read_text(encoding="utf-8")
           assert 'VERSION = "2.4.7"' in (root / "BuildInfo.java").read_text(encoding="utf-8")
           assert 'tunnel_6b1e8f3a94748191bcb64b262e90c0ec' in tunnel
-          assert 'McpServer.PORT + "/mcp\\n"' in tunnel and "static final int PORT = 8765" in mcp
+          assert 'McpServer.PORT + "/mcp\n"' in tunnel and "static final int PORT = 8765" in mcp
           assert "file:/run/buddy-secrets/runtime.key" in tunnel
           assert "file:/run/buddy-secrets/buddy-mcp-auth" in tunnel
           assert "runtimeKey" not in tunnel.split("String yaml =", 1)[1], "Runtime key must never be embedded in YAML"
@@ -496,11 +496,11 @@ jobs:
                   with socket.create_connection(("127.0.0.1", 18765), timeout=2) as s:
                       s.settimeout(2)
                       s.sendall(
-                          b"POST /mcp HTTP/1.1\\r\\n"
-                          b"Host: localhost\\r\\n"
-                          b"Content-Type: application/json\\r\\n"
-                          b"Content-Length: 53\\r\\n"
-                          b"Connection: close\\r\\n\\r\\n"
+                          b"POST /mcp HTTP/1.1\r\n"
+                          b"Host: localhost\r\n"
+                          b"Content-Type: application/json\r\n"
+                          b"Content-Length: 53\r\n"
+                          b"Connection: close\r\n\r\n"
                           b'{"jsonrpc":"2.0","id":90,"method":"ping","params":{}}'
                       )
                       chunks = []
