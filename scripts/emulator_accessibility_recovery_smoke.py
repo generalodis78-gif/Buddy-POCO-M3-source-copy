@@ -10,8 +10,8 @@ import xml.etree.ElementTree as ET
 PACKAGE = "app.buddy.assistant"
 SERVICE = "app.buddy.assistant/app.buddy.assistant.BuddyService"
 SHORT_SERVICE = "app.buddy.assistant/.BuddyService"
-HELPER_PID = "/data/local/tmp/buddy-recovery-helper.pid"
-HELPER_LOG = "/data/local/tmp/buddy-recovery-helper.log"
+helper_process = None
+helper_pid = None
 HELPER_TOKEN = "0123456789abcdef0123456789abcdef0123456789abcdef"
 FORWARD_PORT = 18771
 
@@ -60,15 +60,27 @@ def helper(command):
 
 
 def cleanup():
+    global helper_process, helper_pid
+    if helper_process is not None and helper_process.poll() is None:
+        try:
+            helper("quit")
+        except Exception:
+            pass
+        if helper_pid is not None:
+            adb("shell", "kill", str(helper_pid), check=False)
+        try:
+            helper_process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            helper_process.terminate()
+            try:
+                helper_process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                helper_process.kill()
+                helper_process.wait(timeout=5)
     try:
-        pid = adb("shell", "cat", HELPER_PID, check=False).strip()
-        if pid.isdigit():
-            adb("shell", "kill", pid, check=False)
         adb("forward", "--remove", f"tcp:{FORWARD_PORT}", check=False)
-        adb("shell", "rm", "-f", HELPER_PID, HELPER_LOG, check=False)
     except Exception:
         pass
-
 
 atexit.register(cleanup)
 
@@ -111,23 +123,39 @@ if not apk_line.startswith("package:"):
 apk_path = apk_line.split(":", 1)[1]
 helper_command = (
     f"CLASSPATH='{apk_path}' app_process /system/bin "
-    f"app.buddy.assistant.ShellLooperSmoke 8771 {HELPER_TOKEN} {mcp_token} stay "
-    f"> {HELPER_LOG} 2>&1 & echo $! > {HELPER_PID}"
+    f"app.buddy.assistant.ShellLooperSmoke 8771 {HELPER_TOKEN} {mcp_token} stay"
 )
-adb("shell", "/system/bin/sh", "-c", helper_command)
+helper_process = subprocess.Popen(
+    ["adb", "shell", "/system/bin/sh", "-c", helper_command],
+    text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+)
 adb("forward", f"tcp:{FORWARD_PORT}", "tcp:8771")
 
 ready = False
 for _ in range(15):
     try:
-        if helper("ping").startswith("14 "):
+        answer = helper("ping")
+        if answer.startswith("14 "):
+            fields = answer.split()
+            if len(fields) > 1 and fields[1].isdigit():
+                helper_pid = int(fields[1])
             ready = True
             break
     except Exception:
+        if helper_process.poll() is not None:
+            break
         time.sleep(1)
 if not ready:
-    raise SystemExit("FAIL: persistent shell-UID helper did not open port 8771: "
-                     + adb("shell", "cat", HELPER_LOG, check=False))
+    output = ""
+    if helper_process is not None:
+        if helper_process.poll() is None:
+            helper_process.terminate()
+        try:
+            output = helper_process.communicate(timeout=5)[0] or ""
+        except subprocess.TimeoutExpired:
+            helper_process.kill()
+            output = helper_process.communicate()[0] or ""
+    raise SystemExit("FAIL: persistent shell-UID helper did not open port 8771: " + output[-5000:])
 
 # Keep Buddy enabled while adding an uninstalled sentinel. The helper then
 # executes the same remove/re-add-only-Buddy operation as restoreThroughHelper().
