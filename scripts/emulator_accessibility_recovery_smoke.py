@@ -46,10 +46,10 @@ seed_script = (
     "<string name=\\\"bg_token\\\">" + helper_token + "</string></map>#' "
     "shared_prefs/buddy.xml > shared_prefs/buddy.xml.tmp && "
     "cat shared_prefs/buddy.xml.tmp > shared_prefs/buddy.xml && "
-    "rm shared_prefs/buddy.xml.tmp"
+    "rm shared_prefs/buddy.xml.tmp && echo BUDDY_PREFS_SEEDED"
 )
 seed = adb("shell", "run-as", PACKAGE, "sh", "-c", seed_script, check=False)
-if "error" in seed.lower() or "cannot" in seed.lower():
+if "BUDDY_PREFS_SEEDED" not in seed:
     raise SystemExit("FAIL: could not seed helper prerequisites: " + seed)
 
 
