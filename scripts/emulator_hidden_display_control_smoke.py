@@ -10,8 +10,7 @@ PACKAGE = "app.buddy.assistant"
 HELPER_PORT = 8771
 FORWARD_PORT = 18771
 CHAT = "controlsmoke"
-HELPER_PID = "/data/local/tmp/buddy-control-helper.pid"
-HELPER_LOG = "/data/local/tmp/buddy-control-helper.log"
+helper_process = None
 HELPER_TOKEN = "0123456789abcdef0123456789abcdef0123456789abcdef"
 
 
@@ -59,15 +58,21 @@ def helper(command):
 
 
 def cleanup():
+    global helper_process
+    if helper_process is not None and helper_process.poll() is None:
+        try:
+            helper("quit")
+        except Exception:
+            helper_process.terminate()
+        try:
+            helper_process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            helper_process.kill()
+            helper_process.wait(timeout=5)
     try:
-        pid = adb("shell", "cat", HELPER_PID, check=False).strip()
-        if pid.isdigit():
-            adb("shell", "kill", pid, check=False)
         adb("forward", "--remove", f"tcp:{FORWARD_PORT}", check=False)
-        adb("shell", "rm", "-f", HELPER_PID, HELPER_LOG, check=False)
     except Exception:
         pass
-
 
 atexit.register(cleanup)
 
@@ -87,11 +92,16 @@ if not apk_line.startswith("package:"):
     raise SystemExit("FAIL: Buddy APK path was not found")
 apk_path = apk_line.split(":", 1)[1]
 helper_command = (
-    f"CLASSPATH='{apk_path}' app_process /system/bin "
-    f"app.buddy.assistant.ShellLooperSmoke {HELPER_PORT} {HELPER_TOKEN} {mcp_token} stay "
-    f"> {HELPER_LOG} 2>&1 & echo $! > {HELPER_PID}"
+    f"CLASSPATH='{apk_path}' exec app_process /system/bin "
+    f"app.buddy.assistant.ShellLooperSmoke {HELPER_PORT} {HELPER_TOKEN} {mcp_token} stay"
 )
-adb("shell", "/system/bin/sh", "-c", helper_command)
+# Keep the adb shell transport open for the lifetime of app_process. Starting
+# it with '&' lets Android's shell session tear down the child before tests can
+# connect, which looks like a dead 8771 listener.
+helper_process = subprocess.Popen(
+    ["adb", "shell", "/system/bin/sh", "-c", helper_command],
+    text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+)
 adb("forward", f"tcp:{FORWARD_PORT}", f"tcp:{HELPER_PORT}")
 
 ready = False
@@ -104,18 +114,18 @@ for _ in range(20):
     except Exception:
         time.sleep(1)
 if not ready:
-    pid = adb("shell", "cat", HELPER_PID, check=False)
-    process = adb("shell", "ps -A", check=False)
-    log = adb("shell", "cat", HELPER_LOG, check=False)
     runtime = adb("logcat", "-d", "-t", "500", check=False)
+    helper_output = ""
+    if helper_process is not None:
+        helper_process.terminate()
+        try:
+            helper_output = helper_process.communicate(timeout=5)[0] or ""
+        except subprocess.TimeoutExpired:
+            helper_process.kill()
+            helper_output = helper_process.communicate()[0] or ""
     raise SystemExit(
         "FAIL: authenticated shell helper did not become ready"
-        + "\\nhelper pid=" + pid
-        + "\\nhelper process matches=" + "\\n".join(
-            line for line in process.splitlines()
-            if "app_process" in line or "ShellLooperSmoke" in line
-        )
-        + "\\nhelper log=" + log[-5000:]
+        + "\\nhelper process output=" + helper_output[-5000:]
         + "\\nrecent runtime log=" + runtime[-7000:]
     )
 
