@@ -20,4 +20,13 @@ assert "Accessibility unbound by Android" in source, "User/service unbind must b
 assert "Accessibility service onDestroy" in source, "Service destruction must be logged"
 assert "Accessibility recovery not performed:" in source, "Recovery refusal reason must be logged"
 
+assert "requestRebindIfEnabled(c, now)" in source, "A still-enabled but disconnected service must request framework rebind"
+assert "AccessibilityService.requestRebind(expected)" in source, "Recovery must use the Android framework rebind API"
+assert "ACCESS_WATCHDOG_MS = 60_000L" in Path("app/src/main/java/app/buddy/assistant/BuddyApp.java").read_text(encoding="utf-8"), (
+    "Application watchdog must recheck the Accessibility binding periodically"
+)
+assert "BuddyService.get() == null" in Path("app/src/main/java/app/buddy/assistant/BuddyApp.java").read_text(encoding="utf-8"), (
+    "Watchdog must only recover when no live Accessibility instance exists"
+)
+
 print("PASS: Android 10 recovery is opt-in, bounded, preserves other services, and records Accessibility lifecycle")
