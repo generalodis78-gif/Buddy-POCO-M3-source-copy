@@ -557,7 +557,7 @@ public class BuddyService extends AccessibilityService implements McpServer.Hand
                 android.content.ComponentName n = new android.content.ComponentName(c, BuddyService.class);
                 String me = n.flattenToString(), brief = n.flattenToShortString();
                 String cmd = "l=$(settings get secure enabled_accessibility_services); "
-                        + "case \":$l:\" in *\":" + me + ":\\"*|*\":" + brief + ":\\"*) exit 3;; esac; "
+                        + "case \":$l:\" in *\":" + me + ":\"*|*\":" + brief + ":\"*) exit 3;; esac; "
                         + "if [ -z \"$l\" ] || [ \"$l\" = null ]; then n='" + me + "'; else n=\"$l:" + me + "\"; fi; "
                         + "settings put secure enabled_accessibility_services \"$n\" && settings put secure accessibility_enabled 1";
                 String[] r = Background.execIfRunning(c, cmd, 10);
