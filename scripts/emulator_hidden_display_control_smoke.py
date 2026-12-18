@@ -105,11 +105,14 @@ helper_command = (
 # Keep app_process in the foreground of this adb shell transport. Do not detach
 # it with '&' or replace the shell with exec: the host retains the session and
 # can capture startup errors and terminate the exact helper PID after the test.
+# Install the forward before the listener starts. Otherwise a very fast helper
+# can bind and pass its own loopback readiness probe before adb has installed
+# the host-side forward, creating a false-negative startup race.
+adb("forward", f"tcp:{FORWARD_PORT}", f"tcp:{HELPER_PORT}")
 helper_process = subprocess.Popen(
     ["adb", "shell", "/system/bin/sh", "-c", helper_command],
     text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
 )
-adb("forward", f"tcp:{FORWARD_PORT}", f"tcp:{HELPER_PORT}")
 
 ready = False
 for _ in range(45):
