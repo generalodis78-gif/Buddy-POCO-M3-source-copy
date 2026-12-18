@@ -94,7 +94,7 @@ apk_path = apk_line.split(":", 1)[1]
 looper_command = (
     "echo BUDDY_APP_PROCESS_BEGIN; "
     f"CLASSPATH='{apk_path}' app_process /system/bin "
-    f"app.buddy.assistant.ShellLooperSmoke 8771 looper-smoke-only {token}; "
+    f"app.buddy.assistant.ShellLooperSmoke 18770 looper-smoke-only {token}; "
     "rc=$?; echo BUDDY_APP_PROCESS_EXIT:$rc; exit $rc"
 )
 looper_result = subprocess.run(
@@ -105,9 +105,9 @@ looper_probe = (
     looper_result.stdout + looper_result.stderr
     + f"\\n[adb shell exit code: {looper_result.returncode}]"
 )
-if "PASS: Shell opened port 8771" not in looper_probe:
+if "PASS: Shell opened port 18770" not in looper_probe:
     raise SystemExit("FAIL: Shizuku-style helper Looper smoke test failed:\\n" + looper_probe[-5000:])
-print("PASS: Shizuku-style existing-main-Looper path starts the 8771 helper listener")
+print("PASS: Shizuku-style existing-main-Looper path starts the isolated helper listener on 18770")
 
 # read_screen exercises Tools.windows(), AccessibilityNodeInfo traversal and the
 # API-29 stateDescription fallback through the real authenticated MCP path.
