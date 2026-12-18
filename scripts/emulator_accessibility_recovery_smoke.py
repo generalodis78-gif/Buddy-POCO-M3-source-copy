@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Exercise the API 29 recovery path after the app process is killed."""
+import base64
 import subprocess
 import time
 
@@ -28,20 +29,22 @@ adb("shell", "settings", "put", "secure", "enabled_accessibility_services", PROB
 adb("shell", "settings", "put", "secure", "accessibility_enabled", "1")
 adb("shell", "am", "force-stop", PACKAGE)
 
-# Simulate a previously enabled Accessibility + configured Background mode.
-# Buddy is stopped and no longer registered as an enabled service while the
-# test seeds preferences, so its process cannot race with this setup.
+# Seed a clean recovery fixture. Remove SharedPreferences backup files first
+# so Android cannot restore stale values over the fixture on the next launch.
 prefs = '<map><boolean name="a11y_wanted" value="true"/><boolean name="bg_paired" value="true"/></map>'
-# A fresh install may not have created shared_prefs yet.
-# Create the private directory first, then seed only the two recovery flags.
 adb("shell", "run-as", PACKAGE, "mkdir", "-p", "shared_prefs")
+adb("shell", "run-as", PACKAGE, "rm", "-f",
+    "shared_prefs/buddy.xml", "shared_prefs/buddy.xml.bak", "shared_prefs/buddy.xml.tmp")
+payload = base64.b64encode(prefs.encode("utf-8")).decode("ascii")
 seed = adb("shell", "run-as", PACKAGE, "sh", "-c",
-           "printf '%s' '" + prefs + "' > shared_prefs/buddy.xml", check=False)
+           "printf '%s' '" + payload + "' | base64 -d > shared_prefs/buddy.xml", check=False)
 if seed and "error" in seed.lower():
     raise SystemExit("FAIL: could not seed recovery preferences through run-as: " + seed)
 seeded = adb("shell", "run-as", PACKAGE, "cat", "shared_prefs/buddy.xml")
-if 'name="a11y_wanted" value="true"' not in seeded or 'name="bg_paired" value="true"' not in seeded:
+if '<boolean name="a11y_wanted" value="true"' not in seeded or '<boolean name="bg_paired" value="true"' not in seeded:
     raise SystemExit("FAIL: recovery preferences were not seeded as expected: " + seeded)
+if adb("shell", "pidof", PACKAGE, check=False):
+    raise SystemExit("FAIL: Buddy process restarted before recovery test launch; fixture may have raced")
 
 # Keep the independent service enabled so recovery must preserve it.
 adb("shell", "monkey", "-p", PACKAGE, "1")
