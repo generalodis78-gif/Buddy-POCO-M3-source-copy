@@ -903,7 +903,7 @@ public final class Shell {
         }
         boolean lifted = false;
         try {
-            int steps = xs.length == 1 ? 0 : (int) Math.max(xs.length - 1, ms / 12);
+            int steps = xs.length == 1 ? 0 : (int) Math.max(xs.length - 1, ms / 32);
             for (int i = 1; i <= steps; i++) {
                 float at = i * (xs.length - 1) / (float) steps; // where along the points
                 int k = Math.min((int) at, xs.length - 2);
