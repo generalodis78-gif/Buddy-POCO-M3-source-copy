@@ -19,5 +19,39 @@ assert "Accessibility interrupted by Android" in source, "Interrupt lifecycle mu
 assert "Accessibility unbound by Android" in source, "User/service unbind must be logged"
 assert "Accessibility service onDestroy" in source, "Service destruction must be logged"
 assert "Accessibility recovery not performed:" in source, "Recovery refusal reason must be logged"
+assert "String startError = Background.start(c, false);" in source, (
+    "Recovery must start the already-authorized Shizuku helper when it is absent"
+)
+assert "r = Background.execIfRunning(c, cmd, 10);" in source, (
+    "Recovery must retry the settings write after the Shizuku helper starts"
+)
+assert "helperRetryAfter = now + RESTORE_EVERY_MS;" in source, (
+    "Helper startup retries must remain rate-limited"
+)
+
+enabled_but_unbound = source.split(
+    "if (n != null && n.flattenToString().equals(me))", 1
+)[1].split("Prefs.setAccessRestoredAt(c, now)", 1)[0]
+assert "restoreThroughHelper(c.getApplicationContext())" in enabled_but_unbound, (
+    "An enabled-but-unbound service must use the authorized helper recovery path"
+)
+helper = source.split("private static void restoreThroughHelper(Context c)", 1)[1].split(
+    "static boolean accessRestoring()", 1
+)[0]
+assert "oldifs=$IFS; IFS=:; set -- $l; IFS=$oldifs" in helper, (
+    "Recovery must parse the existing service list without discarding other entries"
+)
+assert "sleep 1" in helper and "enabled_accessibility_services" in helper, (
+    "Recovery must remove and re-add Buddy to request a fresh Android Accessibility binding"
+)
+assert "Prefs.setAccessWanted(c, true)" in helper, (
+    "Successful recovery must restore the durable user-enabled marker after onUnbind"
+)
+assert "ACCESS_WATCHDOG_MS = 60_000L" in Path("app/src/main/java/app/buddy/assistant/BuddyApp.java").read_text(encoding="utf-8"), (
+    "Application watchdog must recheck the Accessibility binding periodically"
+)
+assert "BuddyService.get() == null" in Path("app/src/main/java/app/buddy/assistant/BuddyApp.java").read_text(encoding="utf-8"), (
+    "Watchdog must only recover when no live Accessibility instance exists"
+)
 
 print("PASS: Android 10 recovery is opt-in, bounded, preserves other services, and records Accessibility lifecycle")

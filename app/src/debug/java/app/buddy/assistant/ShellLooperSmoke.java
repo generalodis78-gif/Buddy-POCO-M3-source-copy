@@ -18,8 +18,9 @@ public final class ShellLooperSmoke {
     }
 
     public static void main(String[] args) {
-        if (args.length != 3) {
-            System.err.println("FAIL: expected port, helper token and MCP token");
+        boolean stay = args.length == 4 && "stay".equals(args[3]);
+        if (args.length != 3 && !stay) {
+            System.err.println("FAIL: expected port, helper token, MCP token and optional stay");
             System.exit(2);
             return;
         }
@@ -36,7 +37,7 @@ public final class ShellLooperSmoke {
 
         Thread helper = new Thread(() -> {
             try {
-                Shell.main(args);
+                Shell.main(new String[]{args[0], args[1], args[2]});
             } catch (Throwable error) {
                 System.err.println("FAIL: Shell.main did not start under an existing process main Looper");
                 error.printStackTrace(System.err);
@@ -52,7 +53,14 @@ public final class ShellLooperSmoke {
                 System.out.println("PASS: Shell opened port " + port
                         + " while the process main Looper was already prepared");
                 System.out.flush();
-                System.exit(0);
+                if (stay) {
+                    // Recovery smoke keeps the shell-UID helper alive across Buddy's force-stop.
+                    // The test kills this process explicitly; this deadline prevents an orphan.
+                    SystemClock.sleep(90_000);
+                    System.exit(0);
+                } else {
+                    System.exit(0);
+                }
                 return;
             } catch (IOException retry) {
                 try {
