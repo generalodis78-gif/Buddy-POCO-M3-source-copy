@@ -47,7 +47,7 @@ assert "Background.size(svc, screenKey())" in scroll, (
 assert 'case "size":' in shell and 'return s.w + " " + s.h;' in shell, (
     "The authenticated shell helper must report the actual hidden display dimensions"
 )
-assert 'call(c, "size\\\\t" + chat)' in background and "static int[] size(Context c, String chat)" in background, (
+assert 'call(c, "size\\t" + chat)' in background and "static int[] size(Context c, String chat)" in background, (
     "Background must parse the helper's dimensions for the current chat"
 )
 print("PASS: Android 10 hidden-display typing and scrolling use the authenticated helper, correct display metrics, Termux-only diagnostics, and no automated Enter")
