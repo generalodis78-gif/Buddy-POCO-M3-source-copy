@@ -29,8 +29,23 @@ assert "helperRetryAfter = now + RESTORE_EVERY_MS;" in source, (
     "Helper startup retries must remain rate-limited"
 )
 
-assert 'Buddy is enabled, but Android has not rebound its Accessibility service' in source, (
-    "Recovery must not claim to force a framework rebind when Android exposes no public third-party API"
+enabled_but_unbound = source.split(
+    "if (n != null && n.flattenToString().equals(me))", 1
+)[1].split("Prefs.setAccessRestoredAt(c, now)", 1)[0]
+assert "restoreThroughHelper(c.getApplicationContext())" in enabled_but_unbound, (
+    "An enabled-but-unbound service must use the authorized helper recovery path"
+)
+helper = source.split("private static void restoreThroughHelper(Context c)", 1)[1].split(
+    "static boolean accessRestoring()", 1
+)[0]
+assert "oldifs=$IFS; IFS=:; set -- $l; IFS=$oldifs" in helper, (
+    "Recovery must parse the existing service list without discarding other entries"
+)
+assert "sleep 1" in helper and "enabled_accessibility_services" in helper, (
+    "Recovery must remove and re-add Buddy to request a fresh Android Accessibility binding"
+)
+assert "Prefs.setAccessWanted(c, true)" in helper, (
+    "Successful recovery must restore the durable user-enabled marker after onUnbind"
 )
 assert "ACCESS_WATCHDOG_MS = 60_000L" in Path("app/src/main/java/app/buddy/assistant/BuddyApp.java").read_text(encoding="utf-8"), (
     "Application watchdog must recheck the Accessibility binding periodically"
