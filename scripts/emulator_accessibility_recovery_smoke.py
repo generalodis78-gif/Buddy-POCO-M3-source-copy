@@ -150,4 +150,46 @@ if SERVICE not in enabled or "BuddyService" not in service_dump or "hasBound=tru
     print(adb("shell", "cat", HELPER_LOG, check=False))
     raise SystemExit("FAIL: Buddy Accessibility did not return to a live bound state after force-stop")
 
+# Exercise the distinct failure seen on the phone: Buddy is still listed as enabled,
+# but its service process/binding is gone. Keep a second (uninstalled) component
+# in the setting as a sentinel so the test proves the helper preserves other entries.
+adb("shell", "am", "force-stop", PACKAGE)
+time.sleep(2)
+sentinel = "com.example.keep/.KeepAccessibility"
+seed_list = SERVICE + ":" + sentinel
+adb("shell", "settings", "put", "secure", "enabled_accessibility_services", seed_list)
+reset_cooldown = (
+    "sed 's#<long name=\\\"a11y_restored_at\\\" value=\\\"[^\\\"]*\\\" />#"
+    "<long name=\\\"a11y_restored_at\\\" value=\\\"0\\\" />#' "
+    "shared_prefs/buddy.xml > shared_prefs/buddy.xml.tmp && "
+    "cat shared_prefs/buddy.xml.tmp > shared_prefs/buddy.xml && "
+    "rm shared_prefs/buddy.xml.tmp && echo BUDDY_COOLDOWN_RESET"
+)
+reset = adb("shell", "run-as", PACKAGE, "sh", "-c", reset_cooldown, check=False)
+if "BUDDY_COOLDOWN_RESET" not in reset:
+    raise SystemExit("FAIL: could not reset the recovery cooldown for the listed-but-unbound case: " + reset)
+
+adb("shell", "monkey", "-p", PACKAGE, "1")
+deadline = time.time() + 40
+enabled = ""
+service_dump = ""
+while time.time() < deadline:
+    enabled = adb("shell", "settings", "get", "secure", "enabled_accessibility_services")
+    service_dump = adb("shell", "dumpsys", "activity", "services", PACKAGE)
+    if SERVICE in enabled and sentinel in enabled and "hasBound=true" in service_dump:
+        break
+    time.sleep(1)
+
+if SERVICE not in enabled or sentinel not in enabled or "hasBound=true" not in service_dump:
+    print("Listed-but-unbound recovery diagnostics:")
+    print("enabled services=" + enabled)
+    print("Activity service dump:")
+    print(service_dump[-8000:])
+    print("Buddy logs:")
+    print(adb("logcat", "-d", "-s", "BuddyService:I", "BuddyService:W", "BuddyService:E", "BuddyApp:I", "BuddyApp:W", "BuddyApp:E"))
+    print("Shell helper log:")
+    print(adb("shell", "cat", HELPER_LOG, check=False))
+    raise SystemExit("FAIL: recovery did not rebind an already-listed Buddy service while preserving another entry")
+
+print("PASS: shell-UID helper rebound an already-listed Android 10 Accessibility service and preserved the other entry")
 print("PASS: shell-UID helper restored Android 10 Accessibility; BuddyService hasBound=true")
