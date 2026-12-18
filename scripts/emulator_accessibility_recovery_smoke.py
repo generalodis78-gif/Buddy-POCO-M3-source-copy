@@ -20,14 +20,23 @@ def adb(*args, check=True):
 # The emulator is disposable. Grant the same secure-settings capability the
 # already-configured Background helper provides on a real device.
 adb("shell", "pm", "grant", PACKAGE, "android.permission.WRITE_SECURE_SETTINGS")
-adb("shell", "am", "force-stop", PACKAGE)
 
-# Simulate a previously enabled Accessibility + configured Background mode.
-# The process is stopped, so this does not call BuddyService.onUnbind().
+# Disable the service before seeding preferences. The preceding smoke test
+# leaves Accessibility connected; otherwise Android can immediately rebind
+# Buddy and write its live SharedPreferences back over the seeded XML.
+adb("shell", "settings", "put", "secure", "enabled_accessibility_services", "")
+adb("shell", "settings", "put", "secure", "accessibility_enabled", "0")
+adb("shell", "am", "force-stop", PACKAGE)
+time.sleep(2)
+process = adb("shell", "pidof", PACKAGE, check=False)
+if process:
+    raise SystemExit("FAIL: Buddy process is still running before preference seeding: " + process)
+
+# Simulate a previous user-enabled Accessibility service and paired Background
+# mode. The app is stopped, so this does not call BuddyService.onUnbind().
 prefs = '<map><boolean name="a11y_wanted" value="true"/><boolean name="bg_paired" value="true"/></map>'
-# A fresh install may not have created shared_prefs yet.
-# Create the private directory first, then seed only the two recovery flags.
 adb("shell", "run-as", PACKAGE, "mkdir", "-p", "shared_prefs")
+adb("shell", "run-as", PACKAGE, "rm", "-f", "shared_prefs/buddy.xml.bak")
 seed = adb("shell", "run-as", PACKAGE, "sh", "-c",
            "printf '%s' '" + prefs + "' > shared_prefs/buddy.xml", check=False)
 if seed and "error" in seed.lower():
@@ -36,7 +45,7 @@ seeded = adb("shell", "run-as", PACKAGE, "cat", "shared_prefs/buddy.xml")
 if 'name="a11y_wanted" value="true"' not in seeded or 'name="bg_paired" value="true"' not in seeded:
     raise SystemExit("FAIL: recovery preferences were not seeded as expected: " + seeded)
 
-# Keep a non-empty existing service list so the recovery must preserve it.
+# Keep a non-empty existing service list so recovery must preserve it.
 adb("shell", "settings", "put", "secure", "enabled_accessibility_services", PROBE)
 adb("shell", "settings", "put", "secure", "accessibility_enabled", "1")
 adb("shell", "monkey", "-p", PACKAGE, "1")
