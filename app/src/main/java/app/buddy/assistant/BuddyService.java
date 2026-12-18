@@ -452,9 +452,6 @@ public class BuddyService extends AccessibilityService implements McpServer.Hand
             if (!stoppedFromOutside(c)) return not("Buddy last ended with reason " + lastEnd(c) + ", not a stop from outside");
             long now = System.currentTimeMillis(), last = Prefs.accessRestoredAt(c);
             if (last <= now && now - last < RESTORE_EVERY_MS) return not("it was put back less than 3 minutes ago");
-            // If Android still reports Buddy as enabled, no secure-settings write is needed: request a
-            // framework rebind directly. This also works when WRITE_SECURE_SETTINGS is unavailable.
-            if (requestRebindIfEnabled(c, now)) return false;
             if (c.checkSelfPermission(SECURE) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
                 restoreThroughHelper(c.getApplicationContext());
                 return false; // (it answers a moment later: see accessRestoring)
@@ -475,17 +472,10 @@ public class BuddyService extends AccessibilityService implements McpServer.Hand
             }
             if (list != null) for (String s : list.split(":")) {
                 android.content.ComponentName n = android.content.ComponentName.unflattenFromString(s);
-                // Still enabled but no live service instance: ask Android to rebind the enabled component.
-                // This does not rewrite the enabled-services list, disturb other services, or override a user disable.
+                // Buddy remains enabled in Android's list, but its service is not bound.
+                // There is no public third-party API to force this binding; never rewrite the user's service list.
                 if (n != null && n.flattenToString().equals(me)) {
-                    Prefs.setAccessRestoredAt(c, now);
-                    // AccessibilityManager did not expose a rebindable service record; avoid toggling settings.
-                    return not("Buddy remains listed, but Android did not expose a rebindable service record");
-                    restoredAt = android.os.SystemClock.uptimeMillis();
-                    notRestored = "requested Android to rebind the enabled Buddy Accessibility service";
-                    Log.w("BuddyService", "Accessibility rebind requested by watchdog; sdk="
-                            + android.os.Build.VERSION.SDK_INT);
-                    return false;
+                    return not("Buddy is enabled, but Android has not rebound its Accessibility service");
                 }
             }
             Prefs.setAccessRestoredAt(c, now); // (before writing: a write that fails isn't tried over and over either)
@@ -497,37 +487,6 @@ public class BuddyService extends AccessibilityService implements McpServer.Hand
         } catch (Exception e) {
             return not("recovery failed: " + e.getClass().getSimpleName() + ": " + String.valueOf(e.getMessage()));
         }
-    }
-
-    /**
-     * Ask Android to rebind Buddy when it remains in the enabled-service list but its Accessibility instance is gone.
-     * This is safer than toggling the secure setting: it cannot remove other services or undo an explicit disable.
-     */
-    private static boolean requestRebindIfEnabled(Context c, long now) {
-        try {
-            android.view.accessibility.AccessibilityManager manager =
-                    c.getSystemService(android.view.accessibility.AccessibilityManager.class);
-            if (manager == null) return false;
-            android.content.ComponentName expected = new android.content.ComponentName(c, BuddyService.class);
-            for (android.accessibilityservice.AccessibilityServiceInfo info :
-                    manager.getEnabledAccessibilityServiceList(
-                            android.accessibilityservice.AccessibilityServiceInfo.FEEDBACK_ALL_MASK)) {
-                android.content.pm.ResolveInfo resolved = info.getResolveInfo();
-                if (resolved == null || resolved.serviceInfo == null) continue;
-                android.content.ComponentName actual = new android.content.ComponentName(
-                        resolved.serviceInfo.packageName, resolved.serviceInfo.name);
-                if (!expected.equals(actual)) continue;
-                Prefs.setAccessRestoredAt(c, now);
-                android.accessibilityservice.AccessibilityService.requestRebind(info);
-                restoredAt = android.os.SystemClock.uptimeMillis();
-                notRestored = "requested Android to rebind the enabled Buddy Accessibility service";
-                Log.w("BuddyService", "Accessibility rebind requested; sdk=" + android.os.Build.VERSION.SDK_INT);
-                return true;
-            }
-        } catch (Exception e) {
-            Log.w("BuddyService", "Could not request Accessibility rebind", e);
-        }
-        return false;
     }
 
     /**
