@@ -186,10 +186,16 @@ window_ready = False
 window_snapshot = ""
 for _ in range(60):
     window_snapshot = adb("shell", "dumpsys", "window", "displays", check=False)
+    component_at = window_snapshot.find("component=com.android.settings/")
+    activity_start = window_snapshot.rfind("Activity #", 0, component_at) if component_at >= 0 else -1
+    next_activity = window_snapshot.find("\\n          Activity #", component_at) if component_at >= 0 else -1
+    activity_block = (
+        window_snapshot[activity_start:next_activity if next_activity >= 0 else len(window_snapshot)]
+        if activity_start >= 0 else ""
+    )
     activity_drawn = (
-        "component=com.android.settings/" in window_snapshot
-        and "reportedDrawn=true" in window_snapshot
-        and "firstWindowDrawn=true" in window_snapshot
+        "reportedDrawn=true" in activity_block
+        and "firstWindowDrawn=true" in activity_block
     )
     splash_gone = "Splash Screen com.android.settings" not in window_snapshot
     if activity_drawn and splash_gone:
