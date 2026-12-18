@@ -346,6 +346,21 @@ final class Background {
         }
     }
 
+    /** The chat's hidden display size in pixels; never substitute the phone's real-screen metrics. */
+    static int[] size(Context c, String chat) throws IOException {
+        String answer = call(c, "size\t" + chat).trim();
+        String[] dimensions = answer.split("\\s+");
+        if (dimensions.length != 2) throw new IOException("invalid hidden display size: " + answer);
+        try {
+            int width = Integer.parseInt(dimensions[0]);
+            int height = Integer.parseInt(dimensions[1]);
+            if (width < 1 || height < 1) throw new NumberFormatException("non-positive size");
+            return new int[]{width, height};
+        } catch (NumberFormatException e) {
+            throw new IOException("invalid hidden display size: " + answer, e);
+        }
+    }
+
     /** One finger along the points on the chat's display, in that time (a tap or a long press: one point). */
     static boolean gesture(Context c, String chat, List<float[]> points, long ms) {
         if (points.isEmpty()) return false;
