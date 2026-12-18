@@ -21,10 +21,11 @@ def adb(*args, check=True):
 # already-configured Background helper provides on a real device.
 adb("shell", "pm", "grant", PACKAGE, "android.permission.WRITE_SECURE_SETTINGS")
 
-# Disable the service before seeding preferences. The preceding smoke test
-# leaves Accessibility connected; otherwise Android can immediately rebind
-# Buddy and write its live SharedPreferences back over the seeded XML.
-adb("shell", "settings", "put", "secure", "enabled_accessibility_services", "")
+# Disable the service before seeding preferences. `settings put` with an empty
+# value is rejected by some API 29 adb shells, so delete the key instead.
+# The preceding smoke test leaves Accessibility connected; otherwise Android
+# can immediately rebind Buddy and overwrite the seeded SharedPreferences.
+adb("shell", "settings", "delete", "secure", "enabled_accessibility_services")
 adb("shell", "settings", "put", "secure", "accessibility_enabled", "0")
 adb("shell", "am", "force-stop", PACKAGE)
 time.sleep(2)
@@ -45,7 +46,9 @@ seeded = adb("shell", "run-as", PACKAGE, "cat", "shared_prefs/buddy.xml")
 if 'name="a11y_wanted" value="true"' not in seeded or 'name="bg_paired" value="true"' not in seeded:
     raise SystemExit("FAIL: recovery preferences were not seeded as expected: " + seeded)
 
-# Keep a non-empty existing service list so recovery must preserve it.
+# Add a sentinel entry to the secure setting. This verifies that Buddy's
+# recovery appends its component without replacing an existing list entry;
+# PROBE is deliberately a sentinel, not a claim that a second service is bound.
 adb("shell", "settings", "put", "secure", "enabled_accessibility_services", PROBE)
 adb("shell", "settings", "put", "secure", "accessibility_enabled", "1")
 adb("shell", "monkey", "-p", PACKAGE, "1")
