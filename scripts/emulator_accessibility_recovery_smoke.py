@@ -21,13 +21,13 @@ def adb(*args, check=True):
 # already-configured Background helper provides on a real device.
 adb("shell", "pm", "grant", PACKAGE, "android.permission.WRITE_SECURE_SETTINGS")
 
-# Disable the service before seeding preferences. `settings put` with an empty
-# value is rejected by some API 29 adb shells, so delete the key instead.
-# The preceding smoke test leaves Accessibility connected; otherwise Android
-# can immediately rebind Buddy and overwrite the seeded SharedPreferences.
+# Stop Buddy while its Accessibility service is still listed. Doing this
+# first prevents Android's orderly onUnbind callback from clearing a11y_wanted.
+# Then disable the system service list while the process is stopped.
+adb("shell", "am", "force-stop", PACKAGE)
+time.sleep(2)
 adb("shell", "settings", "delete", "secure", "enabled_accessibility_services")
 adb("shell", "settings", "put", "secure", "accessibility_enabled", "0")
-adb("shell", "am", "force-stop", PACKAGE)
 time.sleep(2)
 process = adb("shell", "pidof", PACKAGE, check=False)
 if process:
