@@ -541,30 +541,49 @@ public class BuddyService extends AccessibilityService implements McpServer.Hand
     }
 
     private static final java.util.concurrent.atomic.AtomicBoolean helperRestoring = new java.util.concurrent.atomic.AtomicBoolean();
+    private static volatile long helperRetryAfter;
 
     /**
-     * The same on phones that don't give Buddy that right (OxygenOS refuses the grant): background mode's helper runs
-     * as the shell user, which may write the setting, and it outlives the force stop or update that dropped the
-     * service. Only a helper that already runs is asked (starting one would open Settings on the user's screen), so
-     * not after a restart of the phone. The helper reads Android's real list, also where an app can't (issue #41).
+     * Restore through the shell-UID helper. If it is not already alive, start it through the
+     * user's existing Shizuku authorization (no Settings activity, wireless pairing flow or
+     * permission prompt is launched). The call runs off the main thread.
      */
     private static void restoreThroughHelper(Context c) {
-        if (!helperRestoring.compareAndSet(false, true)) return;
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (now < helperRetryAfter || !helperRestoring.compareAndSet(false, true)) return;
+        helperRetryAfter = now + RESTORE_EVERY_MS;
         new Thread(() -> {
             try {
                 android.content.ComponentName n = new android.content.ComponentName(c, BuddyService.class);
-                String me = n.flattenToString(), brief = n.flattenToShortString(); // (Android lists either form)
+                String me = n.flattenToString(), brief = n.flattenToShortString();
                 String cmd = "l=$(settings get secure enabled_accessibility_services); "
-                        + "case \":$l:\" in *\":" + me + ":\"*|*\":" + brief + ":\"*) exit 3;; esac; "
+                        + "case \":$l:\" in *\":" + me + ":\\"*|*\":" + brief + ":\\"*) exit 3;; esac; "
                         + "if [ -z \"$l\" ] || [ \"$l\" = null ]; then n='" + me + "'; else n=\"$l:" + me + "\"; fi; "
                         + "settings put secure enabled_accessibility_services \"$n\" && settings put secure accessibility_enabled 1";
                 String[] r = Background.execIfRunning(c, cmd, 10);
-                // no helper, back meanwhile, or listed after all (exit 3): nothing was written, the limit isn't spent
-                not(r == null ? "background mode's helper isn't running" : "the helper answered " + r[0].trim() + " " + r[1].trim());
-                if (r == null || instance != null || "3".equals(r[0].trim())) return;
+                if (r == null) {
+                    // ShizukuBridge starts the existing authorized UserService directly. It does not open Settings.
+                    String startError = Background.start(c, false);
+                    if (startError != null) {
+                        not("background helper could not be started: " + startError);
+                        return;
+                    }
+                    r = Background.execIfRunning(c, cmd, 10);
+                }
+                if (r == null) {
+                    not("background helper did not answer after start");
+                    return;
+                }
+                not("the helper answered " + r[0].trim() + " " + r[1].trim());
+                if (instance != null || "3".equals(r[0].trim())) return;
                 Prefs.setAccessRestoredAt(c, System.currentTimeMillis());
-                if ("0".equals(r[0].trim())) restoredAt = android.os.SystemClock.uptimeMillis();
-            } catch (Exception ignored) { // as before: the user switches it on
+                if ("0".equals(r[0].trim())) {
+                    restoredAt = android.os.SystemClock.uptimeMillis();
+                    helperRetryAfter = 0;
+                }
+            } catch (Exception error) {
+                not("background helper recovery failed: " + error.getClass().getSimpleName()
+                        + ": " + String.valueOf(error.getMessage()));
             } finally {
                 helperRestoring.set(false);
             }
