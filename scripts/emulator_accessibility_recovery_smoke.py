@@ -130,47 +130,27 @@ if not helper_ready:
     print(adb("shell", "cat", HELPER_LOG, check=False))
     raise SystemExit("FAIL: persistent shell-UID helper did not open port 8771")
 
-# A genuine force-stop removes the app process, while the independent shell-UID
-# helper remains available to restore the empty Accessibility service list.
+# An explicit force-stop is different from an unexpected lost binding: Android 10
+# removes the service from its enabled list and onUnbind clears Buddy's intent marker.
+# Do not expect Buddy to silently override that explicit stop.
 adb("shell", "am", "force-stop", PACKAGE)
 time.sleep(3)
 process = adb("shell", "pidof", PACKAGE, check=False)
 if process:
     raise SystemExit("FAIL: Buddy process survived force-stop: " + process)
 after_stop = adb("shell", "settings", "get", "secure", "enabled_accessibility_services")
-
+if SERVICE in after_stop:
+    raise SystemExit("FAIL: Android 10 emulator did not clear the force-stopped service entry: " + after_stop)
 adb("shell", "monkey", "-p", PACKAGE, "1")
-deadline = time.time() + 40
-enabled = ""
-service_dump = ""
-accessibility = ""
-while time.time() < deadline:
-    enabled = adb("shell", "settings", "get", "secure", "enabled_accessibility_services")
-    accessibility = adb("shell", "dumpsys", "accessibility")
-    service_dump = adb("shell", "dumpsys", "activity", "services", PACKAGE)
-    if SERVICE in enabled and "BuddyService" in service_dump and "hasBound=true" in service_dump:
-        break
-    time.sleep(1)
-
-if SERVICE not in enabled or "BuddyService" not in service_dump or "hasBound=true" not in service_dump:
-    print("Recovery diagnostics:")
-    print("enabled before force-stop=" + before)
-    print("enabled after force-stop=" + after_stop)
-    print("enabled after relaunch=" + enabled)
-    print("accessibility_enabled=" + adb("shell", "settings", "get", "secure", "accessibility_enabled"))
-    print("Accessibility service dump:")
-    print(accessibility[-8000:])
-    print("Activity service dump:")
-    print(service_dump[-8000:])
-    print("Buddy logs:")
-    print(adb("logcat", "-d", "-s", "BuddyService:I", "BuddyService:W", "BuddyService:E", "BuddyApp:I", "BuddyApp:W", "BuddyApp:E"))
-    print("Shell helper log:")
-    print(adb("shell", "cat", HELPER_LOG, check=False))
-    raise SystemExit("FAIL: Buddy Accessibility did not return to a live bound state after force-stop")
+time.sleep(5)
+after_relaunch = adb("shell", "settings", "get", "secure", "enabled_accessibility_services")
+if SERVICE in after_relaunch:
+    raise SystemExit("FAIL: Buddy re-enabled Accessibility after an explicit force-stop")
+print("PASS: explicit force-stop is not mistaken for an unexpected Accessibility unbind")
 
 # Exercise the distinct failure seen on the phone: Buddy is still listed as enabled,
-# but its service process/binding is gone. Keep a second (uninstalled) component
-# in the setting as a sentinel so the test proves the helper preserves other entries.
+# but its service process/binding is gone. Seed the durable user-intent marker as it
+# would exist after an unexpected crash, and keep another service as a preservation sentinel.
 adb("shell", "am", "force-stop", PACKAGE)
 time.sleep(2)
 sentinel = "com.example.keep/.KeepAccessibility"
@@ -179,11 +159,12 @@ adb("shell", "settings", "put", "secure", "enabled_accessibility_services", seed
 reset_cooldown = (
     "cd /data/user/0/" + PACKAGE + " 2>/dev/null || cd /data/data/" + PACKAGE + " 2>/dev/null || exit 20; "
     "test -d shared_prefs || exit 21; "
-    "sed 's#<long name=\\\"a11y_restored_at\\\" value=\\\"[^\\\"]*\\\" />#"
-    "<long name=\\\"a11y_restored_at\\\" value=\\\"0\\\" />#' "
+    "sed '/name=\\\"a11y_wanted\\\"/d; "
+    's#</map>#<boolean name=\\\"a11y_wanted\\\" value=\\\"true\\\" />'
+    '<long name=\\\"a11y_restored_at\\\" value=\\\"0\\\" /></map>#' '
     "shared_prefs/buddy.xml > shared_prefs/buddy.xml.tmp && "
     "cat shared_prefs/buddy.xml.tmp > shared_prefs/buddy.xml && "
-    "rm shared_prefs/buddy.xml.tmp && echo BUDDY_COOLDOWN_RESET"
+    "rm shared_prefs/buddy.xml.tmp && echo BUDDY_RECOVERY_STATE_RESET"
 )
 reset = run_as(reset_cooldown)
 if "BUDDY_COOLDOWN_RESET" not in reset:
