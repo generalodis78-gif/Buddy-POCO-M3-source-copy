@@ -39,4 +39,15 @@ assert "safeTermuxDiagnostic(text)" in type_text and "private static boolean saf
 assert "Termux" not in background and "Termux" not in shell, (
     "Do not add a runtime dependency on Termux to Buddy's helper"
 )
-print("PASS: Android 10 hidden-display typing uses the authenticated helper, is restricted to Termux read-only diagnostics, and does not automate Enter")
+
+scroll = tools.split("private String scroll(JSONObject a)", 1)[1].split("private String swipe(JSONObject a)", 1)[0]
+assert "Background.size(svc, screenKey())" in scroll, (
+    "Android 10 hidden-display scrolling must use the virtual display's dimensions, not the real phone metrics"
+)
+assert 'case "size":' in shell and 'return s.w + " " + s.h;' in shell, (
+    "The authenticated shell helper must report the actual hidden display dimensions"
+)
+assert 'call(c, "size\\\\t" + chat)' in background and "static int[] size(Context c, String chat)" in background, (
+    "Background must parse the helper's dimensions for the current chat"
+)
+print("PASS: Android 10 hidden-display typing and scrolling use the authenticated helper, correct display metrics, Termux-only diagnostics, and no automated Enter")
