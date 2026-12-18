@@ -11,6 +11,7 @@ HELPER_PORT = 8771
 FORWARD_PORT = 18771
 CHAT = "controlsmoke"
 helper_process = None
+helper_pid = None
 HELPER_TOKEN = "0123456789abcdef0123456789abcdef0123456789abcdef"
 
 
@@ -58,17 +59,23 @@ def helper(command):
 
 
 def cleanup():
-    global helper_process
+    global helper_process, helper_pid
     if helper_process is not None and helper_process.poll() is None:
         try:
             helper("quit")
         except Exception:
-            helper_process.terminate()
+            pass
+        if helper_pid is not None:
+            adb("shell", "kill", str(helper_pid), check=False)
         try:
             helper_process.wait(timeout=5)
         except subprocess.TimeoutExpired:
-            helper_process.kill()
-            helper_process.wait(timeout=5)
+            helper_process.terminate()
+            try:
+                helper_process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                helper_process.kill()
+                helper_process.wait(timeout=5)
     try:
         adb("forward", "--remove", f"tcp:{FORWARD_PORT}", check=False)
     except Exception:
@@ -92,12 +99,12 @@ if not apk_line.startswith("package:"):
     raise SystemExit("FAIL: Buddy APK path was not found")
 apk_path = apk_line.split(":", 1)[1]
 helper_command = (
-    f"CLASSPATH='{apk_path}' exec app_process /system/bin "
+    f"CLASSPATH='{apk_path}' app_process /system/bin "
     f"app.buddy.assistant.ShellLooperSmoke {HELPER_PORT} {HELPER_TOKEN} {mcp_token} stay"
 )
-# Keep the adb shell transport open for the lifetime of app_process. Starting
-# it with '&' lets Android's shell session tear down the child before tests can
-# connect, which looks like a dead 8771 listener.
+# Keep app_process in the foreground of this adb shell transport. Do not detach
+# it with '&' or replace the shell with exec: the host retains the session and
+# can capture startup errors and terminate the exact helper PID after the test.
 helper_process = subprocess.Popen(
     ["adb", "shell", "/system/bin/sh", "-c", helper_command],
     text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -109,15 +116,21 @@ for _ in range(20):
     try:
         answer = helper("ping")
         if answer.startswith("14 "):
+            fields = answer.split()
+            if len(fields) > 1 and fields[1].isdigit():
+                helper_pid = int(fields[1])
             ready = True
             break
     except Exception:
+        if helper_process.poll() is not None:
+            break
         time.sleep(1)
 if not ready:
     runtime = adb("logcat", "-d", "-t", "500", check=False)
     helper_output = ""
     if helper_process is not None:
-        helper_process.terminate()
+        if helper_process.poll() is None:
+            helper_process.terminate()
         try:
             helper_output = helper_process.communicate(timeout=5)[0] or ""
         except subprocess.TimeoutExpired:
