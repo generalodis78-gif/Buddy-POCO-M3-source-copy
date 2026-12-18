@@ -14,8 +14,8 @@ def adb(*args, check=True):
     )
     if check and result.returncode:
         raise SystemExit(
-            f"FAIL: adb {' '.join(args)} returned {result.returncode}\\n"
-            f"{result.stdout}\\n{result.stderr}"
+            f"FAIL: adb {' '.join(args)} returned {result.returncode}\n"
+            f"{result.stdout}\n{result.stderr}"
         )
     return result.stdout + result.stderr
 
@@ -55,7 +55,7 @@ def mcp(token, name, arguments=None, request_id=1):
         for item in result.get("content", [])
         if item.get("type") == "text"
     ]
-    return "\\n".join(texts)
+    return "\n".join(texts)
 
 
 # Wait for onServiceConnected to finish; an enabled setting or a pending bind is not enough.
@@ -67,8 +67,8 @@ for _ in range(30):
     time.sleep(1)
 if "Accessibility service startup sequence finished" not in startup:
     activity = adb("shell", "dumpsys", "activity", "services", "app.buddy.assistant")
-    raise SystemExit("FAIL: Buddy AccessibilityService never completed onServiceConnected\\n"
-                     + startup[-4000:] + "\\n" + activity[-4000:])
+    raise SystemExit("FAIL: Buddy AccessibilityService never completed onServiceConnected\n"
+                     + startup[-4000:] + "\n" + activity[-4000:])
 
 # The debug-only smoke APK is debuggable, so read the generated per-install MCP token
 # without exposing it in CI logs.
@@ -103,16 +103,16 @@ looper_result = subprocess.run(
 )
 looper_probe = (
     looper_result.stdout + looper_result.stderr
-    + f"\\n[adb shell exit code: {looper_result.returncode}]"
+    + f"\n[adb shell exit code: {looper_result.returncode}]"
 )
 if "PASS: Shell opened port 18770" not in looper_probe:
-    raise SystemExit("FAIL: Shizuku-style helper Looper smoke test failed:\\n" + looper_probe[-5000:])
+    raise SystemExit("FAIL: Shizuku-style helper Looper smoke test failed:\n" + looper_probe[-5000:])
 print("PASS: Shizuku-style existing-main-Looper path starts the isolated helper listener on 18770")
 
 # read_screen exercises Tools.windows(), AccessibilityNodeInfo traversal and the
 # API-29 stateDescription fallback through the real authenticated MCP path.
 screen = mcp(token, "read_screen", request_id=1)
-if not re.search(r"Screen\\s+\\d+x\\d+\\s+px", screen):
+if not re.search(r"Screen\s+\d+x\d+\s+px", screen):
     raise SystemExit(f"FAIL: read_screen returned no screen dimensions: {screen[:1200]}")
 print("PASS: authenticated read_screen traverses Android 10 accessibility windows")
 
@@ -133,5 +133,5 @@ bad = [
 ]
 if bad:
     raise SystemExit("FAIL: Android 10 runtime errors after accessibility MCP calls: "
-                     + ", ".join(bad) + "\\n" + logs[-6000:])
+                     + ", ".join(bad) + "\n" + logs[-6000:])
 print("PASS: no Android 10 fatal/API-linkage errors during Accessibility MCP calls")
