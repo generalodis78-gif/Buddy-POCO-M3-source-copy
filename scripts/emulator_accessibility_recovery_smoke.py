@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise the API 29 recovery path after the app process is killed."""
+"""Exercise API 29 Accessibility after a genuine app-process force-stop."""
 import subprocess
 import time
 
@@ -20,54 +20,44 @@ def adb(*args, check=True):
 # already-configured Background helper provides on a real device.
 adb("shell", "pm", "grant", PACKAGE, "android.permission.WRITE_SECURE_SETTINGS")
 
-# Stop Buddy while its Accessibility service is still listed. Doing this
-# first prevents Android's orderly onUnbind callback from clearing a11y_wanted.
-# Then disable the system service list while the process is stopped.
+# Record the real state produced by the preceding Accessibility smoke test.
+# Do not erase or fabricate enabled_accessibility_services: an empty/unknown
+# list is deliberately treated as ambiguous by production code, because
+# replacing it could silently disable the user's other Accessibility services.
+prefs = adb("shell", "run-as", PACKAGE, "cat", "shared_prefs/buddy.xml")
+if 'name="a11y_wanted" value="true"' not in prefs:
+    raise SystemExit("FAIL: the preceding Accessibility test did not leave a11y_wanted=true")
+before = adb("shell", "settings", "get", "secure", "enabled_accessibility_services")
+if SERVICE not in before:
+    raise SystemExit("FAIL: Buddy was not enabled before force-stop: " + before)
+
+# A real force-stop, followed by an ordinary user launch. Android may keep the
+# component in its enabled list and rebind it, or remove it and let Buddy's
+# bounded recovery/helper path restore it. In either case, verify the live bind.
 adb("shell", "am", "force-stop", PACKAGE)
-time.sleep(2)
-adb("shell", "settings", "delete", "secure", "enabled_accessibility_services")
-adb("shell", "settings", "put", "secure", "accessibility_enabled", "0")
-time.sleep(2)
+time.sleep(3)
 process = adb("shell", "pidof", PACKAGE, check=False)
 if process:
-    raise SystemExit("FAIL: Buddy process is still running before preference seeding: " + process)
+    raise SystemExit("FAIL: Buddy process survived force-stop: " + process)
 
-# Simulate a previous user-enabled Accessibility service. Background pairing
-# is unrelated to Accessibility recovery and may be cleared by startup migration.
-prefs = '<map><boolean name="a11y_wanted" value="true"/></map>'
-adb("shell", "run-as", PACKAGE, "mkdir", "-p", "shared_prefs")
-adb("shell", "run-as", PACKAGE, "rm", "-f", "shared_prefs/buddy.xml.bak")
-seed = adb("shell", "run-as", PACKAGE, "sh", "-c",
-           "printf '%s' '" + prefs + "' > shared_prefs/buddy.xml", check=False)
-if seed and "error" in seed.lower():
-    raise SystemExit("FAIL: could not seed recovery preferences through run-as: " + seed)
-seeded = adb("shell", "run-as", PACKAGE, "cat", "shared_prefs/buddy.xml")
-if 'name="a11y_wanted" value="true"' not in seeded:
-    raise SystemExit("FAIL: Accessibility recovery preference was not seeded: " + seeded)
-
-# Start from an empty enabled-service list. The recovery assertion concerns
-# Buddy's own component; no fictitious third-party service is used as a probe.
-adb("shell", "settings", "put", "secure", "accessibility_enabled", "1")
 adb("shell", "monkey", "-p", PACKAGE, "1")
-
-deadline = time.time() + 25
+deadline = time.time() + 35
 enabled = ""
-bound = ""
+accessibility = ""
 while time.time() < deadline:
     enabled = adb("shell", "settings", "get", "secure", "enabled_accessibility_services")
-    bound = adb("shell", "dumpsys", "accessibility")
-    if SERVICE in enabled and SERVICE in bound and "Bound services" in bound:
+    accessibility = adb("shell", "dumpsys", "accessibility")
+    if SERVICE in enabled and SERVICE in accessibility and "Bound services" in accessibility:
         break
     time.sleep(1)
 
-if SERVICE not in enabled or SERVICE not in bound or "Bound services" not in bound:
+if SERVICE not in enabled or SERVICE not in accessibility or "Bound services" not in accessibility:
     print("Recovery diagnostics:")
     print("enabled_accessibility_services=" + enabled)
     print("accessibility_enabled=" + adb("shell", "settings", "get", "secure", "accessibility_enabled"))
     print("BuddyService log:")
-    print(adb("logcat", "-d", "-s", "BuddyService:I", "BuddyService:W", "BuddyService:E"))
-    print("permission=" + adb("shell", "pm", "check-permission", PACKAGE, "android.permission.WRITE_SECURE_SETTINGS", check=False))
+    print(adb("logcat", "-d", "-s", "BuddyService:I", "BuddyService:W", "BuddyService:E", "BuddyApp:I", "BuddyApp:W", "BuddyApp:E"))
     print("process=" + adb("shell", "pidof", PACKAGE, check=False))
-assert SERVICE in enabled, f"Android 10 recovery did not restore Buddy in the enabled list: {enabled}"
-assert SERVICE in bound, "Buddy was listed but did not bind after recovery"
-print("PASS: Android 10 restores Buddy after process stop and reconnects Accessibility")
+    raise SystemExit("FAIL: Buddy Accessibility did not return to a bound state after force-stop")
+
+print("PASS: Android 10 Accessibility is enabled and bound after a genuine Buddy force-stop")
