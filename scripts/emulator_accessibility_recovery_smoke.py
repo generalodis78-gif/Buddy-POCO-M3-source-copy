@@ -198,8 +198,15 @@ if SERVICE not in enabled or sentinel not in enabled or "hasBound=true" not in s
     print("Buddy logs:")
     print(adb("logcat", "-d", "-s", "BuddyService:I", "BuddyService:W", "BuddyService:E",
               "BuddyApp:I", "BuddyApp:W", "BuddyApp:E"))
-    print("Shell helper log:")
-    print(adb("shell", "cat", HELPER_LOG, check=False))
+    print("Shell helper process output:")
+    if helper_process is not None:
+        if helper_process.poll() is None:
+            helper_process.terminate()
+        try:
+            print(helper_process.communicate(timeout=5)[0] or "")
+        except subprocess.TimeoutExpired:
+            helper_process.kill()
+            print(helper_process.communicate()[0] or "")
     raise SystemExit("FAIL: helper did not restore Buddy Accessibility while preserving another entry")
 
 print("PASS: shell-UID helper toggled only Buddy's Android 10 Accessibility entry")
