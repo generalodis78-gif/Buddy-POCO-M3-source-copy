@@ -18,7 +18,7 @@ public class BuddyApp extends Application {
         @Override
         public void run() {
             // Accessibility is the owner of the MCP runtime. If Android left Buddy enabled but the service
-            // instance disappeared, ask the bounded recovery path to request a rebind. Never revive it after
+            // instance disappeared, run the bounded recovery checks without rewriting an already-enabled service list. Never revive it after
             // BuddyService.onUnbind() recorded an explicit user disable.
             if (Prefs.accessWanted(BuddyApp.this) && BuddyService.get() == null
                     && recoveryRunning.compareAndSet(false, true)) {
@@ -43,8 +43,8 @@ public class BuddyApp extends Application {
         // Buddy starts (opened, or woken by the phone after a restart or an update): its accessibility service, if
         // Android dropped it and Buddy may put it back.
         BuddyService.restoreAccess(this);
-        // Keep checking while the app process remains alive. This covers the case where the Accessibility binding
-        // dies but Android leaves the application process running; a one-time Application.onCreate check cannot.
+        // Keep checking while the app process remains alive. This records a bounded recovery diagnostic if Android
+        // leaves Buddy enabled but does not restore its binding; it never overrides an explicit user disable.
         recoveryHandler.postDelayed(accessibilityWatchdog, ACCESS_WATCHDOG_MS);
     }
 
