@@ -20,8 +20,9 @@ assert "Accessibility unbound by Android" in source, "User/service unbind must b
 assert "Accessibility service onDestroy" in source, "Service destruction must be logged"
 assert "Accessibility recovery not performed:" in source, "Recovery refusal reason must be logged"
 
-assert "requestRebindIfEnabled(c, now)" in source, "A still-enabled but disconnected service must request framework rebind"
-assert "AccessibilityService.requestRebind(info)" in source, "Recovery must use the framework rebind API with the enabled AccessibilityServiceInfo"
+assert 'Buddy is enabled, but Android has not rebound its Accessibility service' in source, (
+    "Recovery must not claim to force a framework rebind when Android exposes no public third-party API"
+)
 assert "ACCESS_WATCHDOG_MS = 60_000L" in Path("app/src/main/java/app/buddy/assistant/BuddyApp.java").read_text(encoding="utf-8"), (
     "Application watchdog must recheck the Accessibility binding periodically"
 )
