@@ -192,9 +192,23 @@ if len(frame) <= 1000 or not frame.startswith(b"\xff\xd8"):
 print(f"PASS: screenshot frame captured from hidden display ({len(frame)} bytes)")
 
 # Coordinate tap, scroll gesture, and Back are all sent to the virtual display id.
-helper(f"gesture\t{CHAT}\t70\t240,190")
-helper(f"gesture\t{CHAT}\t350\t240,700\t240,180")
-helper(f"key\t{CHAT}\t4")
+# If Android rejects injection, preserve the live display/input/window state before cleanup.
+try:
+    helper(f"gesture\t{CHAT}\t70\t240,190")
+    helper(f"gesture\t{CHAT}\t350\t240,700\t240,180")
+    helper(f"key\t{CHAT}\t4")
+except Exception as error:
+    display_state = adb("shell", "dumpsys", "display", check=False)
+    input_state = adb("shell", "dumpsys", "input", check=False)
+    window_state = adb("shell", "dumpsys", "window", "displays", check=False)
+    runtime_state = adb("logcat", "-d", "-t", "500", check=False)
+    raise SystemExit(
+        "FAIL: hidden-display input injection was rejected: " + repr(error)
+        + "\\n--- DISPLAY ---\\n" + display_state[-10000:]
+        + "\\n--- INPUT ---\\n" + input_state[-14000:]
+        + "\\n--- WINDOW DISPLAYS ---\\n" + window_state[-10000:]
+        + "\\n--- LOGCAT ---\\n" + runtime_state[-12000:]
+    )
 time.sleep(1)
 frame_after = helper(f"frame\t{CHAT}\t0\t90")
 if len(frame_after) <= 1000 or not frame_after.startswith(b"\xff\xd8"):
