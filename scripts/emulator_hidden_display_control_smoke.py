@@ -179,7 +179,29 @@ if not component:
 opened = helper(f"start\t{CHAT}\t{component}")
 if "Error" in opened or "Exception" in opened:
     raise SystemExit(f"FAIL: could not launch Settings on hidden display: {opened}")
-time.sleep(3)
+# Wait until the target Activity has drawn its real application window.
+# A valid JPEG can still be only the launch splash screen; injecting into that
+# transient window produces ACTION_CANCEL even though the virtual display is focused.
+window_ready = False
+window_snapshot = ""
+for _ in range(60):
+    window_snapshot = adb("shell", "dumpsys", "window", "displays", check=False)
+    activity_drawn = (
+        "component=com.android.settings/" in window_snapshot
+        and "reportedDrawn=true" in window_snapshot
+        and "firstWindowDrawn=true" in window_snapshot
+    )
+    splash_gone = "Splash Screen com.android.settings" not in window_snapshot
+    if activity_drawn and splash_gone:
+        window_ready = True
+        break
+    time.sleep(0.5)
+if not window_ready:
+    raise SystemExit(
+        "FAIL: Settings did not finish drawing its application window on the hidden display"
+        + "\\n--- WINDOW DISPLAYS ---\\n" + window_snapshot[-12000:]
+    )
+print("PASS: Settings application window is fully drawn on the hidden display")
 
 frame = b""
 for _ in range(12):
