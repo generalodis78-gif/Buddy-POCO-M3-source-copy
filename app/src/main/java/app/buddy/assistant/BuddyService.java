@@ -452,6 +452,9 @@ public class BuddyService extends AccessibilityService implements McpServer.Hand
             if (!stoppedFromOutside(c)) return not("Buddy last ended with reason " + lastEnd(c) + ", not a stop from outside");
             long now = System.currentTimeMillis(), last = Prefs.accessRestoredAt(c);
             if (last <= now && now - last < RESTORE_EVERY_MS) return not("it was put back less than 3 minutes ago");
+            // If Android still reports Buddy as enabled, no secure-settings write is needed: request a
+            // framework rebind directly. This also works when WRITE_SECURE_SETTINGS is unavailable.
+            if (requestRebindIfEnabled(c, now)) return false;
             if (c.checkSelfPermission(SECURE) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
                 restoreThroughHelper(c.getApplicationContext());
                 return false; // (it answers a moment later: see accessRestoring)
@@ -502,6 +505,37 @@ public class BuddyService extends AccessibilityService implements McpServer.Hand
      * then means the user switched it off, in Settings, while Buddy wasn't running to notice (onUnbind never came):
      * that choice stands. Unknown (an older Android, no record) counts as no.
      */
+    /**
+     * Ask Android to rebind Buddy when it remains in the enabled-service list but its Accessibility instance is gone.
+     * This is safer than toggling the secure setting: it cannot remove other services or undo an explicit disable.
+     */
+    private static boolean requestRebindIfEnabled(Context c, long now) {
+        try {
+            android.view.accessibility.AccessibilityManager manager =
+                    c.getSystemService(android.view.accessibility.AccessibilityManager.class);
+            if (manager == null) return false;
+            android.content.ComponentName expected = new android.content.ComponentName(c, BuddyService.class);
+            for (android.accessibilityservice.AccessibilityServiceInfo info :
+                    manager.getEnabledAccessibilityServiceList(
+                            android.accessibilityservice.AccessibilityServiceInfo.FEEDBACK_ALL_MASK)) {
+                android.content.pm.ResolveInfo resolved = info.getResolveInfo();
+                if (resolved == null || resolved.serviceInfo == null) continue;
+                android.content.ComponentName actual = new android.content.ComponentName(
+                        resolved.serviceInfo.packageName, resolved.serviceInfo.name);
+                if (!expected.equals(actual)) continue;
+                Prefs.setAccessRestoredAt(c, now);
+                android.accessibilityservice.AccessibilityService.requestRebind(expected);
+                restoredAt = android.os.SystemClock.uptimeMillis();
+                notRestored = "requested Android to rebind the enabled Buddy Accessibility service";
+                Log.w("BuddyService", "Accessibility rebind requested; sdk=" + android.os.Build.VERSION.SDK_INT);
+                return true;
+            }
+        } catch (Exception e) {
+            Log.w("BuddyService", "Could not request Accessibility rebind", e);
+        }
+        return false;
+    }
+
     private static boolean stoppedFromOutside(Context c) {
         if (android.os.Build.VERSION.SDK_INT < 30) {
             /*
