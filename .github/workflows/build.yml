@@ -482,7 +482,43 @@ jobs:
             python3 scripts/emulator_accessibility_smoke.py
             python3 scripts/emulator_accessibility_recovery_smoke.py
 
-            python3 -c 'import socket; s=socket.create_connection(("127.0.0.1",18765),timeout=8); s.settimeout(8); s.sendall(b"GET /mcp HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"); response=s.recv(4096); s.close(); assert b"401" in response, f"MCP auth check failed: {response!r}"; print("PASS: MCP listener on 8765 responds and rejects unauthenticated access")'
+            python3 - <<'PY'
+          # Accessibility's "Bound services" state can become visible just
+          # before BuddyService finishes onServiceConnected() and binds MCP.
+          # Poll the real listener after recovery instead of racing that startup.
+          import socket
+          import time
+
+          deadline = time.monotonic() + 30
+          last = b""
+          while time.monotonic() < deadline:
+              try:
+                  with socket.create_connection(("127.0.0.1", 18765), timeout=2) as s:
+                      s.settimeout(2)
+                      s.sendall(
+                          b"POST /mcp HTTP/1.1\\r\\n"
+                          b"Host: localhost\\r\\n"
+                          b"Content-Type: application/json\\r\\n"
+                          b"Content-Length: 57\\r\\n"
+                          b"Connection: close\\r\\n\\r\\n"
+                          b'{"jsonrpc":"2.0","id":90,"method":"ping","params":{}}'
+                      )
+                      chunks = []
+                      while True:
+                          part = s.recv(4096)
+                          if not part:
+                              break
+                          chunks.append(part)
+                      last = b"".join(chunks)
+                  if b" 401 " in last:
+                      print("PASS: recovered MCP listener is ready and rejects unauthenticated access")
+                      break
+              except (OSError, TimeoutError):
+                  pass
+              time.sleep(1)
+          else:
+              raise SystemExit(f"FAIL: MCP did not become ready after Accessibility recovery: {last[:300]!r}")
+          PY
 
             python3 scripts/emulator_mcp_protocol_smoke.py
 
