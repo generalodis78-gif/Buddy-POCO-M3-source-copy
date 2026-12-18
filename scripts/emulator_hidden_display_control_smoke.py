@@ -110,7 +110,10 @@ helper_command = (
 # the host-side forward, creating a false-negative startup race.
 adb("forward", f"tcp:{FORWARD_PORT}", f"tcp:{HELPER_PORT}")
 helper_process = subprocess.Popen(
-    ["adb", "shell", "/system/bin/sh", "-c", helper_command],
+    # adb shell already starts the device shell; pass the full command as one
+    # argument so the helper's CLASSPATH assignment and app_process invocation
+    # are not split into positional arguments to a second, empty shell -c.
+    ["adb", "shell", helper_command],
     text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
 )
 
