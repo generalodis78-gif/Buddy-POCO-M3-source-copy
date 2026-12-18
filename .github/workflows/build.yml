@@ -480,6 +480,7 @@ jobs:
             sleep 12
             adb forward tcp:18765 tcp:8765
             python3 scripts/emulator_accessibility_smoke.py
+            python3 scripts/emulator_hidden_display_control_smoke.py
             python3 scripts/emulator_accessibility_recovery_smoke.py
 
             python3 -c 'import socket; s=socket.create_connection(("127.0.0.1",18765),timeout=8); s.settimeout(8); s.sendall(b"GET /mcp HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"); response=s.recv(4096); s.close(); assert b"401" in response, f"MCP auth check failed: {response!r}"; print("PASS: MCP listener on 8765 responds and rejects unauthenticated access")'
