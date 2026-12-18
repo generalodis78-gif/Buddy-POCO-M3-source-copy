@@ -46,6 +46,12 @@ public final class ShellLooperSmoke {
         }, "Buddy-Shell-Looper-Smoke");
         helper.start();
 
+        // app_process must keep its process main thread alive while Shell.main() waits
+        // for the MCP endpoint and starts the helper on its worker thread.
+        // Without this loop, a slow MCP startup can let main() return and terminate
+        // the entire app_process before the helper binds its listener.
+        Looper.loop();
+
         long deadline = SystemClock.elapsedRealtime() + 10_000;
         while (SystemClock.elapsedRealtime() < deadline) {
             try (Socket socket = new Socket()) {
