@@ -50,10 +50,10 @@ seed_script = (
     "cat shared_prefs/buddy.xml.tmp > shared_prefs/buddy.xml && "
     "rm shared_prefs/buddy.xml.tmp && echo BUDDY_PREFS_SEEDED"
 )
-seed = adb("shell", "run-as", PACKAGE, "sh", "-c", seed_script, check=False)
+seed = adb("shell", "run-as", PACKAGE, "/system/bin/sh", "-c", seed_script, check=False)
 if "BUDDY_PREFS_SEEDED" not in seed:
     diagnostics = adb(
-        "shell", "run-as", PACKAGE, "sh", "-c",
+        "shell", "run-as", PACKAGE, "/system/bin/sh", "-c",
         "echo ---identity---; id; echo ---cwd---; pwd; "
         "echo ---data-dirs---; ls -ld /data/user/0/" + PACKAGE + " /data/data/" + PACKAGE + " 2>&1; "
         "echo ---prefs-dir---; ls -ld /data/user/0/" + PACKAGE + "/shared_prefs /data/data/" + PACKAGE + "/shared_prefs 2>&1; "
@@ -106,7 +106,7 @@ helper_command = (
     f"app.buddy.assistant.ShellLooperSmoke 8771 {helper_token} {mcp_token} stay "
     f"> {HELPER_LOG} 2>&1 & echo $! > {HELPER_PID}"
 )
-adb("shell", "sh", "-c", helper_command)
+adb("shell", "/system/bin/sh", "-c", helper_command)
 adb("forward", f"tcp:{FORWARD_PORT}", "tcp:8771")
 
 # Wait for the real authenticated shell helper listener, not a short-lived probe.
@@ -177,7 +177,7 @@ reset_cooldown = (
     "cat shared_prefs/buddy.xml.tmp > shared_prefs/buddy.xml && "
     "rm shared_prefs/buddy.xml.tmp && echo BUDDY_COOLDOWN_RESET"
 )
-reset = adb("shell", "run-as", PACKAGE, "sh", "-c", reset_cooldown, check=False)
+reset = adb("shell", "run-as", PACKAGE, "/system/bin/sh", "-c", reset_cooldown, check=False)
 if "BUDDY_COOLDOWN_RESET" not in reset:
     raise SystemExit("FAIL: could not reset the recovery cooldown for the listed-but-unbound case: " + reset)
 
