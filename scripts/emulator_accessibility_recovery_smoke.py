@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Exercise the API 29 recovery path after the app process is killed."""
 import subprocess
+import tempfile
 import time
+import xml.etree.ElementTree as ET
 
 PACKAGE = "app.buddy.assistant"
 SERVICE = "app.buddy.assistant/app.buddy.assistant.BuddyService"
@@ -20,25 +22,40 @@ def adb(*args, check=True):
 # The emulator is disposable. Grant the same secure-settings capability the
 # already-configured Background helper provides on a real device.
 adb("shell", "pm", "grant", PACKAGE, "android.permission.WRITE_SECURE_SETTINGS")
-adb("shell", "am", "force-stop", PACKAGE)
 
-# Simulate a previously enabled Accessibility + configured Background mode.
-# The process is stopped, so this does not call BuddyService.onUnbind().
-prefs = '<map><boolean name="a11y_wanted" value="true"/><boolean name="bg_paired" value="true"/></map>'
-# A fresh install may not have created shared_prefs yet.
-# Create the private directory first, then seed only the two recovery flags.
-adb("shell", "run-as", PACKAGE, "mkdir", "-p", "shared_prefs")
-seed = adb("shell", "run-as", PACKAGE, "sh", "-c",
-           "printf '%s' '" + prefs + "' > shared_prefs/buddy.xml", check=False)
-if seed and "error" in seed.lower():
-    raise SystemExit("FAIL: could not seed recovery preferences through run-as: " + seed)
-seeded = adb("shell", "run-as", PACKAGE, "cat", "shared_prefs/buddy.xml")
-if 'name="a11y_wanted" value="true"' not in seeded or 'name="bg_paired" value="true"' not in seeded:
-    raise SystemExit("FAIL: recovery preferences were not seeded as expected: " + seeded)
-
-# Keep a non-empty existing service list so the recovery must preserve it.
+# Leave only the independent probe service enabled before stopping Buddy.
+# Otherwise Android may immediately rebind Buddy after force-stop and rewrite
+# SharedPreferences while the test is seeding its recovery state.
 adb("shell", "settings", "put", "secure", "enabled_accessibility_services", PROBE)
 adb("shell", "settings", "put", "secure", "accessibility_enabled", "1")
+adb("shell", "am", "force-stop", PACKAGE)
+
+# Seed a clean recovery fixture. Push an XML file to the emulator and copy it
+# into the app's private directory as the app UID; this avoids depending on
+# Android shell base64 implementations or fragile nested shell quoting.
+prefs = '<?xml version="1.0" encoding="utf-8" standalone="yes" ?><map><boolean name="a11y_wanted" value="true"/><boolean name="bg_paired" value="true"/></map>'
+adb("shell", "run-as", PACKAGE, "mkdir", "-p", "shared_prefs")
+adb("shell", "run-as", PACKAGE, "rm", "-f",
+    "shared_prefs/buddy.xml", "shared_prefs/buddy.xml.bak", "shared_prefs/buddy.xml.tmp")
+with tempfile.NamedTemporaryFile("w", encoding="utf-8") as fixture:
+    fixture.write(prefs)
+    fixture.flush()
+    adb("push", fixture.name, "/data/local/tmp/buddy-recovery-prefs.xml")
+adb("shell", "run-as", PACKAGE, "cp",
+    "/data/local/tmp/buddy-recovery-prefs.xml", "shared_prefs/buddy.xml")
+seeded = adb("shell", "run-as", PACKAGE, "cat", "shared_prefs/buddy.xml")
+try:
+    root = ET.fromstring(seeded)
+    values = {node.attrib.get("name"): node.attrib.get("value") for node in root}
+except ET.ParseError:
+    raise SystemExit("FAIL: recovery preference fixture is not valid XML")
+if values.get("a11y_wanted") != "true" or values.get("bg_paired") != "true":
+    # Do not print the preferences file: it contains the per-install MCP token.
+    raise SystemExit("FAIL: recovery preference fixture did not contain both expected flags")
+if adb("shell", "pidof", PACKAGE, check=False):
+    raise SystemExit("FAIL: Buddy process restarted before recovery test launch; fixture may have raced")
+
+# Keep the independent service enabled so recovery must preserve it.
 adb("shell", "monkey", "-p", PACKAGE, "1")
 
 deadline = time.time() + 25
