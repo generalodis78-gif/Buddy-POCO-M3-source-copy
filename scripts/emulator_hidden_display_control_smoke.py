@@ -188,7 +188,7 @@ for _ in range(60):
     window_snapshot = adb("shell", "dumpsys", "window", "displays", check=False)
     component_at = window_snapshot.find("component=com.android.settings/")
     activity_start = window_snapshot.rfind("Activity #", 0, component_at) if component_at >= 0 else -1
-    next_activity = window_snapshot.find("\\n          Activity #", component_at) if component_at >= 0 else -1
+    next_activity = window_snapshot.find("\n          Activity #", component_at) if component_at >= 0 else -1
     activity_block = (
         window_snapshot[activity_start:next_activity if next_activity >= 0 else len(window_snapshot)]
         if activity_start >= 0 else ""
