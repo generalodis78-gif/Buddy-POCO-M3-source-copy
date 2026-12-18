@@ -20,10 +20,17 @@ def adb(*args, check=True):
 # The emulator is disposable. Grant the same secure-settings capability the
 # already-configured Background helper provides on a real device.
 adb("shell", "pm", "grant", PACKAGE, "android.permission.WRITE_SECURE_SETTINGS")
+
+# Leave only the independent probe service enabled before stopping Buddy.
+# Otherwise Android may immediately rebind Buddy after force-stop and rewrite
+# SharedPreferences while the test is seeding its recovery state.
+adb("shell", "settings", "put", "secure", "enabled_accessibility_services", PROBE)
+adb("shell", "settings", "put", "secure", "accessibility_enabled", "1")
 adb("shell", "am", "force-stop", PACKAGE)
 
 # Simulate a previously enabled Accessibility + configured Background mode.
-# The process is stopped, so this does not call BuddyService.onUnbind().
+# Buddy is stopped and no longer registered as an enabled service while the
+# test seeds preferences, so its process cannot race with this setup.
 prefs = '<map><boolean name="a11y_wanted" value="true"/><boolean name="bg_paired" value="true"/></map>'
 # A fresh install may not have created shared_prefs yet.
 # Create the private directory first, then seed only the two recovery flags.
@@ -36,9 +43,7 @@ seeded = adb("shell", "run-as", PACKAGE, "cat", "shared_prefs/buddy.xml")
 if 'name="a11y_wanted" value="true"' not in seeded or 'name="bg_paired" value="true"' not in seeded:
     raise SystemExit("FAIL: recovery preferences were not seeded as expected: " + seeded)
 
-# Keep a non-empty existing service list so the recovery must preserve it.
-adb("shell", "settings", "put", "secure", "enabled_accessibility_services", PROBE)
-adb("shell", "settings", "put", "secure", "accessibility_enabled", "1")
+# Keep the independent service enabled so recovery must preserve it.
 adb("shell", "monkey", "-p", PACKAGE, "1")
 
 deadline = time.time() + 25
