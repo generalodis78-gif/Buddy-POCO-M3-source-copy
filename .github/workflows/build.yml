@@ -499,7 +499,7 @@ jobs:
                           b"POST /mcp HTTP/1.1\\r\\n"
                           b"Host: localhost\\r\\n"
                           b"Content-Type: application/json\\r\\n"
-                          b"Content-Length: 57\\r\\n"
+                          b"Content-Length: 53\\r\\n"
                           b"Connection: close\\r\\n\\r\\n"
                           b'{"jsonrpc":"2.0","id":90,"method":"ping","params":{}}'
                       )
