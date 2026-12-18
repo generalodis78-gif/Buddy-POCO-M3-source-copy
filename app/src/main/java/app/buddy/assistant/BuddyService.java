@@ -479,8 +479,8 @@ public class BuddyService extends AccessibilityService implements McpServer.Hand
                 // This does not rewrite the enabled-services list, disturb other services, or override a user disable.
                 if (n != null && n.flattenToString().equals(me)) {
                     Prefs.setAccessRestoredAt(c, now);
-                    android.accessibilityservice.AccessibilityService.requestRebind(
-                            new android.content.ComponentName(c, BuddyService.class));
+                    // AccessibilityManager did not expose a rebindable service record; avoid toggling settings.
+                    return not("Buddy remains listed, but Android did not expose a rebindable service record");
                     restoredAt = android.os.SystemClock.uptimeMillis();
                     notRestored = "requested Android to rebind the enabled Buddy Accessibility service";
                     Log.w("BuddyService", "Accessibility rebind requested by watchdog; sdk="
@@ -500,12 +500,6 @@ public class BuddyService extends AccessibilityService implements McpServer.Hand
     }
 
     /**
-     * Did Buddy's process last end by a stop from outside (a force stop, the package stopped or updated)? That is when
-     * Android takes the service out of its list by itself. After a crash or a kill it stays listed, so "not listed"
-     * then means the user switched it off, in Settings, while Buddy wasn't running to notice (onUnbind never came):
-     * that choice stands. Unknown (an older Android, no record) counts as no.
-     */
-    /**
      * Ask Android to rebind Buddy when it remains in the enabled-service list but its Accessibility instance is gone.
      * This is safer than toggling the secure setting: it cannot remove other services or undo an explicit disable.
      */
@@ -524,7 +518,7 @@ public class BuddyService extends AccessibilityService implements McpServer.Hand
                         resolved.serviceInfo.packageName, resolved.serviceInfo.name);
                 if (!expected.equals(actual)) continue;
                 Prefs.setAccessRestoredAt(c, now);
-                android.accessibilityservice.AccessibilityService.requestRebind(expected);
+                android.accessibilityservice.AccessibilityService.requestRebind(info);
                 restoredAt = android.os.SystemClock.uptimeMillis();
                 notRestored = "requested Android to rebind the enabled Buddy Accessibility service";
                 Log.w("BuddyService", "Accessibility rebind requested; sdk=" + android.os.Build.VERSION.SDK_INT);
@@ -536,6 +530,12 @@ public class BuddyService extends AccessibilityService implements McpServer.Hand
         return false;
     }
 
+    /**
+     * Did Buddy's process last end by a stop from outside (a force stop, the package stopped or updated)? That is when
+     * Android takes the service out of its list by itself. After a crash or a kill it stays listed, so "not listed"
+     * then means the user switched it off, in Settings, while Buddy wasn't running to notice (onUnbind never came):
+     * that choice stands. Unknown (an older Android, no record) counts as no.
+     */
     private static boolean stoppedFromOutside(Context c) {
         if (android.os.Build.VERSION.SDK_INT < 30) {
             /*
