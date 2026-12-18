@@ -52,7 +52,15 @@ seed_script = (
 )
 seed = adb("shell", "run-as", PACKAGE, "sh", "-c", seed_script, check=False)
 if "BUDDY_PREFS_SEEDED" not in seed:
-    raise SystemExit("FAIL: could not seed helper prerequisites: " + seed)
+    diagnostics = adb(
+        "shell", "run-as", PACKAGE, "sh", "-c",
+        "echo ---identity---; id; echo ---cwd---; pwd; "
+        "echo ---data-dirs---; ls -ld /data/user/0/" + PACKAGE + " /data/data/" + PACKAGE + " 2>&1; "
+        "echo ---prefs-dir---; ls -ld /data/user/0/" + PACKAGE + "/shared_prefs /data/data/" + PACKAGE + "/shared_prefs 2>&1; "
+        "echo ---prefs-files---; ls -la /data/user/0/" + PACKAGE + "/shared_prefs 2>&1",
+        check=False,
+    )
+    raise SystemExit("FAIL: could not seed helper prerequisites: " + repr(seed) + "\\nDiagnostics:\\n" + diagnostics)
 
 
 prefs_text = adb("shell", "run-as", PACKAGE, "cat", "shared_prefs/buddy.xml")
