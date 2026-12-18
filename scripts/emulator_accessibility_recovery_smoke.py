@@ -40,6 +40,8 @@ atexit.register(cleanup)
 adb("shell", "pm", "grant", PACKAGE, "android.permission.WRITE_SECURE_SETTINGS")
 helper_token = "0123456789abcdef0123456789abcdef0123456789abcdef"
 seed_script = (
+    "cd /data/user/0/" + PACKAGE + " 2>/dev/null || cd /data/data/" + PACKAGE + " 2>/dev/null || exit 20; "
+    "test -d shared_prefs || exit 21; "
     "sed '/name=\\\"bg_paired\\\"/d; /name=\\\"a11y_restored_at\\\"/d; /name=\\\"bg_token\\\"/d; "
     "s#</map>#<boolean name=\\\"bg_paired\\\" value=\\\"true\\\" />"
     "<long name=\\\"a11y_restored_at\\\" value=\\\"0\\\" />"
@@ -159,6 +161,8 @@ sentinel = "com.example.keep/.KeepAccessibility"
 seed_list = SERVICE + ":" + sentinel
 adb("shell", "settings", "put", "secure", "enabled_accessibility_services", seed_list)
 reset_cooldown = (
+    "cd /data/user/0/" + PACKAGE + " 2>/dev/null || cd /data/data/" + PACKAGE + " 2>/dev/null || exit 20; "
+    "test -d shared_prefs || exit 21; "
     "sed 's#<long name=\\\"a11y_restored_at\\\" value=\\\"[^\\\"]*\\\" />#"
     "<long name=\\\"a11y_restored_at\\\" value=\\\"0\\\" />#' "
     "shared_prefs/buddy.xml > shared_prefs/buddy.xml.tmp && "
