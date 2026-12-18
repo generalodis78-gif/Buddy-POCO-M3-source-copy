@@ -472,9 +472,17 @@ public class BuddyService extends AccessibilityService implements McpServer.Hand
             }
             if (list != null) for (String s : list.split(":")) {
                 android.content.ComponentName n = android.content.ComponentName.unflattenFromString(s);
-                // listed: it's on and Android will bind it, or it's on and dead, which only off and on again mends
+                // Still enabled but no live service instance: ask Android to rebind the enabled component.
+                // This does not rewrite the enabled-services list, disturb other services, or override a user disable.
                 if (n != null && n.flattenToString().equals(me)) {
-                    return not("Buddy is still in Android's enabled list; waiting for Android to bind it");
+                    Prefs.setAccessRestoredAt(c, now);
+                    android.accessibilityservice.AccessibilityService.requestRebind(
+                            new android.content.ComponentName(c, BuddyService.class));
+                    restoredAt = android.os.SystemClock.uptimeMillis();
+                    notRestored = "requested Android to rebind the enabled Buddy Accessibility service";
+                    Log.w("BuddyService", "Accessibility rebind requested by watchdog; sdk="
+                            + android.os.Build.VERSION.SDK_INT);
+                    return false;
                 }
             }
             Prefs.setAccessRestoredAt(c, now); // (before writing: a write that fails isn't tried over and over either)
