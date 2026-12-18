@@ -2808,6 +2808,10 @@ final class Tools {
         Rect r = new Rect();
         if (n != null) {
             n.getBoundsInScreen(r);
+        } else if (background()) {
+            // The service's resources describe the real phone screen, not this chat's virtual display.
+            int[] size = Background.size(svc, screenKey());
+            r.set(0, (int) (size[1] * 0.15), size[0], (int) (size[1] * 0.85));
         } else {
             DisplayMetrics dm = svc.getResources().getDisplayMetrics();
             r.set(0, (int) (dm.heightPixels * 0.15), dm.widthPixels, (int) (dm.heightPixels * 0.85));
