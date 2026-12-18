@@ -19,6 +19,9 @@ assert "Accessibility interrupted by Android" in source, "Interrupt lifecycle mu
 assert "Accessibility unbound by Android" in source, "User/service unbind must be logged"
 assert "Accessibility service onDestroy" in source, "Service destruction must be logged"
 assert "Accessibility recovery not performed:" in source, "Recovery refusal reason must be logged"
+assert "String startError = Background.start(c, false);" in source, (\n    "Recovery must start the already-authorized Shizuku helper when it is absent"\n)
+assert "r = Background.execIfRunning(c, cmd, 10);" in source, (\n    "Recovery must retry the settings write after the Shizuku helper starts"\n)
+assert "helperRetryAfter = now + RESTORE_EVERY_MS;" in source, (\n    "Helper startup retries must remain rate-limited"\n)
 
 assert 'Buddy is enabled, but Android has not rebound its Accessibility service' in source, (
     "Recovery must not claim to force a framework rebind when Android exposes no public third-party API"
