@@ -1,0 +1,171 @@
+#!/usr/bin/env python3
+"""Exercise the real Shizuku shell helper's hidden-display control path on API 29."""
+import atexit
+import hashlib
+import socket
+import subprocess
+import time
+import xml.etree.ElementTree as ET
+
+PACKAGE = "app.buddy.assistant"
+HELPER_PORT = 8771
+FORWARD_PORT = 18771
+CHAT = "controlsmoke"
+HELPER_PID = "/data/local/tmp/buddy-control-helper.pid"
+HELPER_LOG = "/data/local/tmp/buddy-control-helper.log"
+HELPER_TOKEN = "0123456789abcdef0123456789abcdef0123456789abcdef"
+
+
+def adb(*args, check=True, timeout=30):
+    result = subprocess.run(
+        ["adb", *args], text=True, capture_output=True, timeout=timeout, check=False
+    )
+    output = (result.stdout or "") + (result.stderr or "")
+    if check and result.returncode:
+        raise SystemExit(
+            f"FAIL: adb {' '.join(args)} returned {result.returncode}\n{output[-4000:]}"
+        )
+    return output.strip()
+
+
+def receive_line(sock):
+    data = bytearray()
+    while not data.endswith(b"\n"):
+        part = sock.recv(1)
+        if not part:
+            raise RuntimeError("helper closed the socket before its response")
+        data.extend(part)
+        if len(data) > 4096:
+            raise RuntimeError("helper response header is too long")
+    return bytes(data[:-1]).decode("utf-8", "replace")
+
+
+def helper(command):
+    with socket.create_connection(("127.0.0.1", FORWARD_PORT), timeout=10) as sock:
+        sock.settimeout(20)
+        sock.sendall((HELPER_TOKEN + "\n" + command + "\n").encode("utf-8"))
+        header = receive_line(sock)
+        if not header.startswith("OK"):
+            raise RuntimeError(f"{command.split(chr(9), 1)[0]} failed: {header}")
+        if command.startswith("frame\t"):
+            size = int(header[3:].strip())
+            body = bytearray()
+            while len(body) < size:
+                part = sock.recv(min(65536, size - len(body)))
+                if not part:
+                    raise RuntimeError("helper returned a truncated frame")
+                body.extend(part)
+            return bytes(body)
+        return header[3:].strip() if len(header) > 3 else ""
+
+
+def cleanup():
+    try:
+        pid = adb("shell", "cat", HELPER_PID, check=False).strip()
+        if pid.isdigit():
+            adb("shell", "kill", pid, check=False)
+        adb("forward", "--remove", f"tcp:{FORWARD_PORT}", check=False)
+        adb("shell", "rm", "-f", HELPER_PID, HELPER_LOG, check=False)
+    except Exception:
+        pass
+
+
+atexit.register(cleanup)
+
+# Read the install-local MCP token. Shell.main checks that the real Buddy MCP
+# endpoint is alive before it opens the Shizuku-compatible helper listener.
+prefs_text = adb("shell", "run-as", PACKAGE, "cat", "shared_prefs/buddy.xml")
+root = ET.fromstring(prefs_text)
+mcp_token = next(
+    (node.text for node in root.findall("string") if node.attrib.get("name") == "token"),
+    None,
+)
+if not mcp_token:
+    raise SystemExit("FAIL: local MCP token is missing")
+
+apk_line = adb("shell", "pm", "path", PACKAGE).splitlines()[0]
+if not apk_line.startswith("package:"):
+    raise SystemExit("FAIL: Buddy APK path was not found")
+apk_path = apk_line.split(":", 1)[1]
+helper_command = (
+    f"CLASSPATH='{apk_path}' app_process /system/bin "
+    f"app.buddy.assistant.ShellLooperSmoke {HELPER_PORT} {HELPER_TOKEN} {mcp_token} stay "
+    f"> {HELPER_LOG} 2>&1 & echo $! > {HELPER_PID}"
+)
+adb("shell", "/system/bin/sh", "-c", helper_command)
+adb("forward", f"tcp:{FORWARD_PORT}", f"tcp:{HELPER_PORT}")
+
+ready = False
+for _ in range(20):
+    try:
+        answer = helper("ping")
+        if answer.startswith("14 "):
+            ready = True
+            break
+    except Exception:
+        time.sleep(1)
+if not ready:
+    raise SystemExit("FAIL: authenticated shell helper did not become ready: "
+                     + adb("shell", "cat", HELPER_LOG, check=False)[-4000:])
+
+before = adb("shell", "dumpsys", "activity", "activities")
+display_id = helper(f"open\t{CHAT}\t480\t800\t240")
+if not display_id.isdigit() or int(display_id) <= 0:
+    raise SystemExit(f"FAIL: helper did not create an isolated virtual display: {display_id!r}")
+print(f"PASS: shell helper created hidden display {display_id} on Android 10")
+
+resolved = adb(
+    "shell", "cmd", "package", "resolve-activity", "--brief", "--user", "0",
+    "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER",
+    "com.android.settings", check=False,
+)
+component = next((line.strip() for line in reversed(resolved.splitlines()) if "/" in line), "")
+if not component:
+    component = "com.android.settings/.Settings"
+opened = helper(f"start\t{CHAT}\t{component}")
+if "Error" in opened or "Exception" in opened:
+    raise SystemExit(f"FAIL: could not launch Settings on hidden display: {opened}")
+time.sleep(3)
+
+frame = b""
+for _ in range(12):
+    frame = helper(f"frame\t{CHAT}\t0\t90")
+    if len(frame) > 1000:
+        break
+    time.sleep(0.5)
+if len(frame) <= 1000 or not frame.startswith(b"\xff\xd8"):
+    raise SystemExit(f"FAIL: hidden display did not produce a valid JPEG frame ({len(frame)} bytes)")
+first_hash = hashlib.sha256(frame).hexdigest()
+print(f"PASS: screenshot frame captured from hidden display ({len(frame)} bytes)")
+
+# Coordinate tap, scroll gesture, and Back are all sent to the virtual display id.
+helper(f"gesture\t{CHAT}\t70\t240,190")
+helper(f"gesture\t{CHAT}\t350\t240,700\t240,180")
+helper(f"key\t{CHAT}\t4")
+time.sleep(1)
+frame_after = helper(f"frame\t{CHAT}\t0\t90")
+if len(frame_after) <= 1000 or not frame_after.startswith(b"\xff\xd8"):
+    raise SystemExit("FAIL: hidden display stopped producing frames after input actions")
+print("PASS: coordinate tap, swipe/scroll and Back were accepted on the hidden display")
+
+listed = helper("list")
+if f"{CHAT}=" not in listed:
+    raise SystemExit(f"FAIL: active hidden display is missing from helper list: {listed!r}")
+helper(f"close\t{CHAT}")
+listed_after = helper("list")
+if f"{CHAT}=" in listed_after:
+    raise SystemExit(f"FAIL: hidden display was not released: {listed_after!r}")
+print("PASS: hidden display is listed while active and released on close")
+
+after = adb("shell", "dumpsys", "activity", "activities")
+# The virtual-display task must not replace the foreground activity on display 0.
+def resumed(text):
+    for line in text.splitlines():
+        if "mResumedActivity" in line or "topResumedActivity" in line:
+            return line.strip()
+    return ""
+before_resumed, after_resumed = resumed(before), resumed(after)
+if before_resumed and after_resumed and before_resumed != after_resumed:
+    raise SystemExit("FAIL: hidden-display operation changed the resumed foreground activity: "
+                     + before_resumed + " -> " + after_resumed)
+print("PASS: hidden-display control left the foreground activity on display 0 unchanged")
