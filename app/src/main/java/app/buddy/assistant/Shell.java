@@ -119,8 +119,8 @@ public final class Shell {
         final int port = Integer.parseInt(a[0]);
         final String token = a[1];
         final String mcpToken = a.length > 2 ? a[2] : "";
-        if (mcpToken.isEmpty() || !buddyMcpAlive(mcpToken))
-            throw new IllegalStateException("Buddy MCP listener unavailable or token rejected");
+        if (mcpToken.isEmpty() || !awaitBuddyMcp(mcpToken))
+            throw new IllegalStateException("Buddy MCP listener unavailable or token rejected after startup retries");
         // A Shizuku UserService process already owns its process main Looper. Shell runs on a
         // dedicated worker there, so it must prepare a thread-local Looper instead of replacing
         // the process main Looper. Standalone app_process still prepares its own main Looper.
@@ -209,6 +209,20 @@ public final class Shell {
         System.out.println("BUDDY_SHELL " + VERSION + " " + android.os.Process.myPid());
         System.out.flush();
         Looper.loop();
+    }
+
+    /**
+     * Buddy starts the MCP listener and Shizuku helper on independent lifecycle paths.
+     * On Android 10 the helper can be launched before the local HTTP listener has bound
+     * port 8765. Retry briefly instead of terminating a valid helper on that startup race.
+     */
+    private static boolean awaitBuddyMcp(String token) {
+        long deadline = SystemClock.elapsedRealtime() + 15_000;
+        do {
+            if (buddyMcpAlive(token)) return true;
+            SystemClock.sleep(500);
+        } while (SystemClock.elapsedRealtime() < deadline);
+        return false;
     }
 
     /** Authenticate a loopback HTTP probe so an unrelated process on port 8765 cannot keep this helper alive. */
