@@ -472,10 +472,11 @@ public class BuddyService extends AccessibilityService implements McpServer.Hand
             }
             if (list != null) for (String s : list.split(":")) {
                 android.content.ComponentName n = android.content.ComponentName.unflattenFromString(s);
-                // Buddy remains enabled in Android's list, but its service is not bound.
-                // There is no public third-party API to force this binding; never rewrite the user's service list.
+                // Android can leave Buddy in the enabled list while its Accessibility binding is gone.
+                // Ask the authorized helper to remove and re-add only Buddy's component; preserve all other services.
                 if (n != null && n.flattenToString().equals(me)) {
-                    return not("Buddy is enabled, but Android has not rebound its Accessibility service");
+                    restoreThroughHelper(c.getApplicationContext());
+                    return false;
                 }
             }
             Prefs.setAccessRestoredAt(c, now); // (before writing: a write that fails isn't tried over and over either)
@@ -557,9 +558,15 @@ public class BuddyService extends AccessibilityService implements McpServer.Hand
                 android.content.ComponentName n = new android.content.ComponentName(c, BuddyService.class);
                 String me = n.flattenToString(), brief = n.flattenToShortString();
                 String cmd = "l=$(settings get secure enabled_accessibility_services); "
-                        + "case \":$l:\" in *\":" + me + ":\"*|*\":" + brief + ":\"*) exit 3;; esac; "
-                        + "if [ -z \"$l\" ] || [ \"$l\" = null ]; then n='" + me + "'; else n=\"$l:" + me + "\"; fi; "
-                        + "settings put secure enabled_accessibility_services \"$n\" && settings put secure accessibility_enabled 1";
+                        + "[ \"$l\" = null ] && l=; "
+                        + "oldifs=$IFS; IFS=:; set -- $l; IFS=$oldifs; n=; "
+                        + "for s do case \"$s\" in '" + me + "'|'" + brief + "') ;; "
+                        + "*) if [ -n \"$n\" ]; then n=\"$n:$s\"; else n=\"$s\"; fi ;; esac; done; "
+                        + "if [ \"$n\" != \"$l\" ]; then "
+                        + "settings put secure enabled_accessibility_services \"$n\" || exit 4; sleep 1; fi; "
+                        + "if [ -n \"$n\" ]; then n=\"$n:" + me + "\"; else n='" + me + "'; fi; "
+                        + "settings put secure enabled_accessibility_services \"$n\" && "
+                        + "settings put secure accessibility_enabled 1";
                 String[] r = Background.execIfRunning(c, cmd, 10);
                 if (r == null) {
                     // ShizukuBridge starts the existing authorized UserService directly. It does not open Settings.
@@ -576,8 +583,10 @@ public class BuddyService extends AccessibilityService implements McpServer.Hand
                 }
                 not("the helper answered " + r[0].trim() + " " + r[1].trim());
                 if (instance != null || "3".equals(r[0].trim())) return;
-                Prefs.setAccessRestoredAt(c, System.currentTimeMillis());
                 if ("0".equals(r[0].trim())) {
+                    // onUnbind may clear this marker during the temporary remove/re-add cycle.
+                    Prefs.setAccessWanted(c, true);
+                    Prefs.setAccessRestoredAt(c, System.currentTimeMillis());
                     restoredAt = android.os.SystemClock.uptimeMillis();
                     helperRetryAfter = 0;
                 }
