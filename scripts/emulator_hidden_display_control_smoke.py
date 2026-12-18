@@ -7,8 +7,8 @@ import time
 import xml.etree.ElementTree as ET
 
 PACKAGE = "app.buddy.assistant"
-HELPER_PORT = 8771
-FORWARD_PORT = 18771
+HELPER_PORT = 18771
+FORWARD_PORT = 18772
 CHAT = "controlsmoke"
 helper_process = None
 helper_pid = None
