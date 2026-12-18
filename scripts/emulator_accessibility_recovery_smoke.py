@@ -2,6 +2,7 @@
 """Exercise API 29 Accessibility recovery through a persistent shell-UID helper."""
 import atexit
 import socket
+import shlex
 import subprocess
 import time
 import xml.etree.ElementTree as ET
@@ -21,6 +22,12 @@ def adb(*args, check=True):
         stderr=subprocess.STDOUT,
         timeout=30,
     ).stdout.strip()
+
+def run_as(script):
+    # Pass one quoted remote-shell command to adb. Splitting the command across
+    # adb shell argv can leave semicolon-separated fragments running as UID 2000.
+    command = "run-as " + PACKAGE + " /system/bin/sh -c " + shlex.quote(script)
+    return adb("shell", command, check=False)
 
 def cleanup():
     try:
@@ -50,20 +57,21 @@ seed_script = (
     "cat shared_prefs/buddy.xml.tmp > shared_prefs/buddy.xml && "
     "rm shared_prefs/buddy.xml.tmp && echo BUDDY_PREFS_SEEDED"
 )
-seed = adb("shell", "run-as", PACKAGE, "/system/bin/sh", "-c", seed_script, check=False)
+identity = adb("shell", "run-as " + PACKAGE + " id", check=False)
+if not identity.startswith("uid=") or "uid=2000" in identity:
+    raise SystemExit("FAIL: run-as did not switch to the Buddy app UID: " + repr(identity))
+seed = run_as(seed_script)
 if "BUDDY_PREFS_SEEDED" not in seed:
-    diagnostics = adb(
-        "shell", "run-as", PACKAGE, "/system/bin/sh", "-c",
+    diagnostics = run_as(
         "echo ---identity---; id; echo ---cwd---; pwd; "
         "echo ---data-dirs---; ls -ld /data/user/0/" + PACKAGE + " /data/data/" + PACKAGE + " 2>&1; "
         "echo ---prefs-dir---; ls -ld /data/user/0/" + PACKAGE + "/shared_prefs /data/data/" + PACKAGE + "/shared_prefs 2>&1; "
-        "echo ---prefs-files---; ls -la /data/user/0/" + PACKAGE + "/shared_prefs 2>&1",
-        check=False,
+        "echo ---prefs-files---; ls -la /data/user/0/" + PACKAGE + "/shared_prefs 2>&1"
     )
     raise SystemExit("FAIL: could not seed helper prerequisites: " + repr(seed) + "\\nDiagnostics:\\n" + diagnostics)
 
 
-prefs_text = adb("shell", "run-as", PACKAGE, "cat", "shared_prefs/buddy.xml")
+prefs_text = adb("shell", "run-as " + PACKAGE + " cat shared_prefs/buddy.xml")
 try:
     prefs = ET.fromstring(prefs_text)
 except ET.ParseError as error:
@@ -177,7 +185,7 @@ reset_cooldown = (
     "cat shared_prefs/buddy.xml.tmp > shared_prefs/buddy.xml && "
     "rm shared_prefs/buddy.xml.tmp && echo BUDDY_COOLDOWN_RESET"
 )
-reset = adb("shell", "run-as", PACKAGE, "/system/bin/sh", "-c", reset_cooldown, check=False)
+reset = run_as(reset_cooldown)
 if "BUDDY_COOLDOWN_RESET" not in reset:
     raise SystemExit("FAIL: could not reset the recovery cooldown for the listed-but-unbound case: " + reset)
 
