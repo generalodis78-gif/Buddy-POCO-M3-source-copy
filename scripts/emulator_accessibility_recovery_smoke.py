@@ -1,10 +1,16 @@
 #!/usr/bin/env python3
-"""Exercise API 29 Accessibility recovery with its documented prerequisites."""
+"""Exercise API 29 Accessibility recovery through a persistent shell-UID helper."""
+import atexit
+import socket
 import subprocess
 import time
+import xml.etree.ElementTree as ET
 
 PACKAGE = "app.buddy.assistant"
 SERVICE = "app.buddy.assistant/app.buddy.assistant.BuddyService"
+HELPER_PID = "/data/local/tmp/buddy-recovery-helper.pid"
+HELPER_LOG = "/data/local/tmp/buddy-recovery-helper.log"
+FORWARD_PORT = 18771
 
 def adb(*args, check=True):
     return subprocess.run(
@@ -16,45 +22,102 @@ def adb(*args, check=True):
         timeout=30,
     ).stdout.strip()
 
-# The test APK is debuggable. Give this disposable emulator the same secure
-# settings grant required by the direct recovery path.
-adb("shell", "pm", "grant", PACKAGE, "android.permission.WRITE_SECURE_SETTINGS")
+def cleanup():
+    try:
+        pid = adb("shell", "cat", HELPER_PID, check=False).strip()
+        if pid.isdigit():
+            adb("shell", "kill", pid, check=False)
+        adb("shell", "rm", "-f", HELPER_PID, HELPER_LOG, check=False)
+        adb("forward", "--remove", f"tcp:{FORWARD_PORT}", check=False)
+    except Exception:
+        pass
 
-# restoreAccess() intentionally requires Background mode to have been paired.
-# The emulator has no physical wireless-ADB pairing, so seed only the persisted
-# prerequisite that represents a previously completed pairing. The direct
-# WRITE_SECURE_SETTINGS grant means this test does not depend on a fake helper.
-# Reset the cooldown so this run is deterministic and independent of prior runs.
+atexit.register(cleanup)
+
+# The disposable emulator has no physical Shizuku pairing. Seed only the
+# persisted "previously paired" state; run the actual shell helper as UID 2000.
+# The helper token is test-only. It is not a release credential.
+adb("shell", "pm", "grant", PACKAGE, "android.permission.WRITE_SECURE_SETTINGS")
+helper_token = "0123456789abcdef0123456789abcdef0123456789abcdef"
 adb("shell", "run-as", PACKAGE, "sh", "-c",
-    "sed -i '/name=\"bg_paired\"/d; /name=\"a11y_restored_at\"/d; "
+    "sed -i '/name=\"bg_paired\"/d; /name=\"a11y_restored_at\"/d; /name=\"bg_token\"/d; "
     "s#</map>#<boolean name=\"bg_paired\" value=\"true\" />"
-    "<long name=\"a11y_restored_at\" value=\"0\" /></map>#' "
+    "<long name=\"a11y_restored_at\" value=\"0\" />"
+    "<string name=\"bg_token\">" + helper_token + "</string></map>#' "
     "shared_prefs/buddy.xml")
 
-prefs = adb("shell", "run-as", PACKAGE, "cat", "shared_prefs/buddy.xml")
-if 'name="a11y_wanted" value="true"' not in prefs:
-    raise SystemExit("FAIL: the preceding Accessibility smoke test did not leave a11y_wanted=true")
-if 'name="bg_paired" value="true"' not in prefs:
+prefs_text = adb("shell", "run-as", PACKAGE, "cat", "shared_prefs/buddy.xml")
+try:
+    prefs = ET.fromstring(prefs_text)
+except ET.ParseError as error:
+    raise SystemExit(f"FAIL: Buddy preferences XML is invalid: {error}") from error
+
+def pref_string(name):
+    node = next((item for item in prefs.findall("string") if item.attrib.get("name") == name), None)
+    return node.text if node is not None else None
+
+def pref_boolean(name):
+    node = next((item for item in prefs.findall("boolean") if item.attrib.get("name") == name), None)
+    return node is not None and node.attrib.get("value") == "true"
+
+def pref_long(name):
+    node = next((item for item in prefs.findall("long") if item.attrib.get("name") == name), None)
+    return node is not None and node.attrib.get("value") == "0"
+
+if not pref_boolean("a11y_wanted"):
+    raise SystemExit("FAIL: preceding Accessibility smoke did not leave a11y_wanted=true")
+if not pref_boolean("bg_paired"):
     raise SystemExit("FAIL: could not seed the required Background-paired prerequisite")
-if 'name="a11y_restored_at" value="0"' not in prefs:
+if not pref_long("a11y_restored_at"):
     raise SystemExit("FAIL: could not reset the Accessibility recovery cooldown")
+if pref_string("bg_token") != helper_token:
+    raise SystemExit("FAIL: could not seed the shell helper authentication token")
+mcp_token = pref_string("token")
+if not mcp_token:
+    raise SystemExit("FAIL: MCP token missing; run the Accessibility smoke first")
 
 before = adb("shell", "settings", "get", "secure", "enabled_accessibility_services")
 if SERVICE not in before:
     raise SystemExit("FAIL: Buddy was not enabled before force-stop: " + before)
 
-# A real force-stop, then ordinary app launch. Do not clear the system service
-# list: recovery must preserve it and add Buddy only if Android removed Buddy.
+apk_line = adb("shell", "pm", "path", PACKAGE).strip()
+if not apk_line.startswith("package:"):
+    raise SystemExit("FAIL: could not locate Buddy APK for shell helper")
+apk_path = apk_line.split(":", 1)[1]
+helper_command = (
+    f"CLASSPATH='{apk_path}' app_process /system/bin "
+    f"app.buddy.assistant.ShellLooperSmoke 8771 {helper_token} {mcp_token} stay "
+    f"> {HELPER_LOG} 2>&1 & echo $! > {HELPER_PID}"
+)
+adb("shell", "sh", "-c", helper_command)
+adb("forward", f"tcp:{FORWARD_PORT}", "tcp:8771")
+
+# Wait for the real authenticated shell helper listener, not a short-lived probe.
+helper_ready = False
+for _ in range(15):
+    try:
+        with socket.create_connection(("127.0.0.1", FORWARD_PORT), timeout=1):
+            helper_ready = True
+            break
+    except OSError:
+        time.sleep(1)
+if not helper_ready:
+    print(adb("shell", "cat", HELPER_LOG, check=False))
+    raise SystemExit("FAIL: persistent shell-UID helper did not open port 8771")
+
+# A genuine force-stop removes the app process, while the independent shell-UID
+# helper remains available to restore the empty Accessibility service list.
 adb("shell", "am", "force-stop", PACKAGE)
 time.sleep(3)
 process = adb("shell", "pidof", PACKAGE, check=False)
 if process:
     raise SystemExit("FAIL: Buddy process survived force-stop: " + process)
-
 after_stop = adb("shell", "settings", "get", "secure", "enabled_accessibility_services")
+
 adb("shell", "monkey", "-p", PACKAGE, "1")
 deadline = time.time() + 40
 enabled = ""
+service_dump = ""
 accessibility = ""
 while time.time() < deadline:
     enabled = adb("shell", "settings", "get", "secure", "enabled_accessibility_services")
@@ -76,7 +139,8 @@ if SERVICE not in enabled or "BuddyService" not in service_dump or "hasBound=tru
     print(service_dump[-8000:])
     print("Buddy logs:")
     print(adb("logcat", "-d", "-s", "BuddyService:I", "BuddyService:W", "BuddyService:E", "BuddyApp:I", "BuddyApp:W", "BuddyApp:E"))
-    print("process=" + adb("shell", "pidof", PACKAGE, check=False))
+    print("Shell helper log:")
+    print(adb("shell", "cat", HELPER_LOG, check=False))
     raise SystemExit("FAIL: Buddy Accessibility did not return to a live bound state after force-stop")
 
-print("PASS: Android 10 Accessibility is enabled and BuddyService hasBound=true after force-stop")
+print("PASS: shell-UID helper restored Android 10 Accessibility; BuddyService hasBound=true")
