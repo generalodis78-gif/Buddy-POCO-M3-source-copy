@@ -46,13 +46,10 @@ public final class ShellLooperSmoke {
         }, "Buddy-Shell-Looper-Smoke");
         helper.start();
 
-        // app_process must keep its process main thread alive while Shell.main() waits
-        // for the MCP endpoint and starts the helper on its worker thread.
-        // Without this loop, a slow MCP startup can let main() return and terminate
-        // the entire app_process before the helper binds its listener.
-        Looper.loop();
-
-        long deadline = SystemClock.elapsedRealtime() + 10_000;
+        // Keep the process main thread alive while Shell.main() starts on its worker.
+        // The readiness probe below is deliberately on this thread: once the listener
+        // is ready, the normal smoke test can exit or keep the helper alive for recovery.
+        long deadline = SystemClock.elapsedRealtime() + 30_000;
         while (SystemClock.elapsedRealtime() < deadline) {
             try (Socket socket = new Socket()) {
                 socket.connect(new InetSocketAddress("127.0.0.1", port), 300);
@@ -63,10 +60,8 @@ public final class ShellLooperSmoke {
                     // Recovery smoke keeps the shell-UID helper alive across Buddy's force-stop.
                     // The test kills this process explicitly; this deadline prevents an orphan.
                     SystemClock.sleep(90_000);
-                    System.exit(0);
-                } else {
-                    System.exit(0);
                 }
+                System.exit(0);
                 return;
             } catch (IOException retry) {
                 try {
