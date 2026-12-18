@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Exercise the API 29 recovery path after the app process is killed."""
-import base64
 import subprocess
+import tempfile
 import time
+import xml.etree.ElementTree as ET
 
 PACKAGE = "app.buddy.assistant"
 SERVICE = "app.buddy.assistant/app.buddy.assistant.BuddyService"
@@ -29,20 +30,28 @@ adb("shell", "settings", "put", "secure", "enabled_accessibility_services", PROB
 adb("shell", "settings", "put", "secure", "accessibility_enabled", "1")
 adb("shell", "am", "force-stop", PACKAGE)
 
-# Seed a clean recovery fixture. Remove SharedPreferences backup files first
-# so Android cannot restore stale values over the fixture on the next launch.
-prefs = '<map><boolean name="a11y_wanted" value="true"/><boolean name="bg_paired" value="true"/></map>'
+# Seed a clean recovery fixture. Push an XML file to the emulator and copy it
+# into the app's private directory as the app UID; this avoids depending on
+# Android shell base64 implementations or fragile nested shell quoting.
+prefs = '<?xml version="1.0" encoding="utf-8" standalone="yes" ?><map><boolean name="a11y_wanted" value="true"/><boolean name="bg_paired" value="true"/></map>'
 adb("shell", "run-as", PACKAGE, "mkdir", "-p", "shared_prefs")
 adb("shell", "run-as", PACKAGE, "rm", "-f",
     "shared_prefs/buddy.xml", "shared_prefs/buddy.xml.bak", "shared_prefs/buddy.xml.tmp")
-payload = base64.b64encode(prefs.encode("utf-8")).decode("ascii")
-seed = adb("shell", "run-as", PACKAGE, "sh", "-c",
-           "printf '%s' '" + payload + "' | base64 -d > shared_prefs/buddy.xml", check=False)
-if seed and "error" in seed.lower():
-    raise SystemExit("FAIL: could not seed recovery preferences through run-as: " + seed)
+with tempfile.NamedTemporaryFile("w", encoding="utf-8") as fixture:
+    fixture.write(prefs)
+    fixture.flush()
+    adb("push", fixture.name, "/data/local/tmp/buddy-recovery-prefs.xml")
+adb("shell", "run-as", PACKAGE, "cp",
+    "/data/local/tmp/buddy-recovery-prefs.xml", "shared_prefs/buddy.xml")
 seeded = adb("shell", "run-as", PACKAGE, "cat", "shared_prefs/buddy.xml")
-if '<boolean name="a11y_wanted" value="true"' not in seeded or '<boolean name="bg_paired" value="true"' not in seeded:
-    raise SystemExit("FAIL: recovery preferences were not seeded as expected: " + seeded)
+try:
+    root = ET.fromstring(seeded)
+    values = {node.attrib.get("name"): node.attrib.get("value") for node in root}
+except ET.ParseError:
+    raise SystemExit("FAIL: recovery preference fixture is not valid XML")
+if values.get("a11y_wanted") != "true" or values.get("bg_paired") != "true":
+    # Do not print the preferences file: it contains the per-install MCP token.
+    raise SystemExit("FAIL: recovery preference fixture did not contain both expected flags")
 if adb("shell", "pidof", PACKAGE, check=False):
     raise SystemExit("FAIL: Buddy process restarted before recovery test launch; fixture may have raced")
 
