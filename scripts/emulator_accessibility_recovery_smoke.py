@@ -160,14 +160,14 @@ reset_cooldown = (
     "cd /data/user/0/" + PACKAGE + " 2>/dev/null || cd /data/data/" + PACKAGE + " 2>/dev/null || exit 20; "
     "test -d shared_prefs || exit 21; "
     "sed '/name=\\\"a11y_wanted\\\"/d; "
-    's#</map>#<boolean name=\\\"a11y_wanted\\\" value=\\\"true\\\" />'
-    '<long name=\\\"a11y_restored_at\\\" value=\\\"0\\\" /></map>#' '
+    "s#</map>#<boolean name=\\\"a11y_wanted\\\" value=\\\"true\\\" />"
+    "<long name=\\\"a11y_restored_at\\\" value=\\\"0\\\" /></map>#' "
     "shared_prefs/buddy.xml > shared_prefs/buddy.xml.tmp && "
     "cat shared_prefs/buddy.xml.tmp > shared_prefs/buddy.xml && "
     "rm shared_prefs/buddy.xml.tmp && echo BUDDY_RECOVERY_STATE_RESET"
 )
 reset = run_as(reset_cooldown)
-if "BUDDY_COOLDOWN_RESET" not in reset:
+if "BUDDY_RECOVERY_STATE_RESET" not in reset:
     raise SystemExit("FAIL: could not reset the recovery cooldown for the listed-but-unbound case: " + reset)
 
 adb("shell", "monkey", "-p", PACKAGE, "1")
