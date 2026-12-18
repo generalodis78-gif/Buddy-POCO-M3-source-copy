@@ -354,6 +354,10 @@ public final class Shell {
                 return VERSION + " " + android.os.Process.myPid() + (noDisplays == null ? "" : " nodisplays " + noDisplays);
             case "open": // open <chat> <w> <h> <dpi>: the chat's display, made now if it has none → its id
                 return String.valueOf(open(a[1], Integer.parseInt(a[2]), Integer.parseInt(a[3]), Integer.parseInt(a[4])).id);
+            case "size": { // size <chat>: width and height of this chat's hidden display in pixels
+                Screen s = awake(a[1]);
+                return s.w + " " + s.h;
+            }
             case "close":
                 close(a[1]);
                 return "";
