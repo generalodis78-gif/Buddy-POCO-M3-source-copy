@@ -3024,6 +3024,38 @@ final class Tools {
         return out;
     }
 
+    /**
+     * Android 10 has no Accessibility window list for a hidden display. Confirm the launch through ActivityManager's
+     * per-display activity dump instead of reporting success merely because the start command was sent.
+     * Returns null only when the requested package is resumed on this exact hidden display.
+     */
+    private String awaitBackgroundApp(String pkg, int displayId, long timeoutMs) throws InterruptedException {
+        long end = android.os.SystemClock.elapsedRealtime() + timeoutMs;
+        String last = "ActivityManager has not reported the target activity yet";
+        while (android.os.SystemClock.elapsedRealtime() < end && stoppedNow() == null) {
+            String[] result = Background.execIfRunning(svc, "dumpsys activity activities", 3);
+            if (result == null) {
+                last = "background helper did not answer";
+            } else if (!"0".equals(result[0].trim())) {
+                last = "dumpsys activity exited " + result[0].trim();
+            } else {
+                String dump = result[1] == null ? "" : result[1];
+                String marker = "Display #" + displayId;
+                int start = dump.indexOf(marker);
+                if (start < 0) {
+                    last = "ActivityManager did not list display " + displayId;
+                } else {
+                    int next = dump.indexOf("Display #", start + marker.length());
+                    String section = dump.substring(start, next < 0 ? dump.length() : next);
+                    if (section.contains(pkg) && section.contains("ResumedActivity:")) return null;
+                    last = "package " + pkg + " is not resumed on display " + displayId;
+                }
+            }
+            Thread.sleep(300);
+        }
+        return last;
+    }
+
     private String openApp(String query) throws InterruptedException {
         PackageManager pm = svc.getPackageManager();
         String q = query.trim().toLowerCase(Locale.ROOT);
@@ -3059,13 +3091,18 @@ final class Tools {
         if (launch == null) return "App " + bestLabel + " cannot be launched.";
         if (background()) {
             if (launch.getComponent() == null) return "App " + bestLabel + " cannot be launched.";
+            int targetDisplay = Background.displayOf(screenKey());
             try {
                 Background.call(svc, "start\t" + screenKey() + "\t" + launch.getComponent().flattenToString());
-                lastBackgroundApp = best;
             } catch (java.io.IOException e) {
                 return "Could not open " + bestLabel + " in the background: " + e.getMessage();
             }
-            Thread.sleep(1500);
+            String launchProblem = awaitBackgroundApp(best, targetDisplay, 12000);
+            if (launchProblem != null) {
+                return "Launch was requested but not verified on background display " + targetDisplay
+                        + ": " + launchProblem + ". The app was not reported as opened.";
+            }
+            lastBackgroundApp = best;
             return "Opened " + bestLabel + " (" + best + ") on " + (Background.outside(screenKey()) ? "your" : "this chat's") + " background screen. Call read_screen to see it.";
         }
         launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
