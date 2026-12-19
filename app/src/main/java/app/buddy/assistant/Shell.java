@@ -602,10 +602,7 @@ public final class Shell {
             s.resting = false;
             recycle(s.still);
             s.still = null;
-            if (wasResting) {
-                s.wakeFrameGeneration = s.frameGeneration;
-                s.requireFreshFrame = true;
-            }
+
         }
         try {
             ensurePower();
@@ -613,6 +610,10 @@ public final class Shell {
             if (sharedPower || !s.ownPower || wakeDisplay == null) return false;
             // Do not attempt to wake a hidden display while the physical phone display is off.
             if (!on(android.view.Display.DEFAULT_DISPLAY)) return false;
+            synchronized (s) {
+                s.wakeFrameGeneration = s.frameGeneration;
+                s.requireFreshFrame = true;
+            }
             wakeDisplay.invoke(power, SystemClock.uptimeMillis(), 2 /* an application asked */, "buddy:background",
                     "com.android.shell", s.id);
             for (int i = 0; i < 20 && !on(s.id); i++) Thread.sleep(50);
