@@ -114,9 +114,9 @@ final class Tools {
         t.put(tool("press",
                 "Press one of Android's system buttons: back (leave the current screen or close a dialog or the "
                         + "keyboard), home (go to the home screen), recents (the recent apps list), notifications (pull "
-                        + "down the notification shade), quick_settings (open Quick Settings). In background mode, "
-                        + "only back and home act on that chat's hidden display; other system panels belong to the "
-                        + "user's real screen. To switch apps, open_app is faster than home and recents. Returns "
+                        + "down the notification shade), quick_settings (open Quick Settings). In background "
+                        + "mode, only back acts on that chat's hidden display; other system panels belong to the "
+                        + "user's real screen. To switch apps, use open_app. Returns "
                         + "\"Pressed\" or \"Could not press\".",
                 props().put("button", enumProp("back", "home", "recents", "notifications", "quick_settings")),
                 "button"));
@@ -2926,21 +2926,17 @@ final class Tools {
 
     private String press(String button) {
         if (background()) {
-            if (!"back".equals(button) && !"home".equals(button))
-                return "In background mode only Back and Home are available on this chat's hidden display; "
-                        + "Recents and notification panels belong to the user's real screen. Use open_app to switch apps.";
-            String before = "back".equals(button) ? beforeAction() : null;
+            if (!"back".equals(button))
+                return "In background mode only Back is available on this chat's hidden display; "
+                        + "Recents, Home and notification panels belong to the user's real screen. Use open_app to switch apps.";
+            String before = beforeAction();
             try {
-                if ("home".equals(button)) {
-                    Background.call(svc, "home\t" + screenKey());
-                } else {
-                    Background.call(svc, "key\t" + screenKey() + "\t" + android.view.KeyEvent.KEYCODE_BACK);
-                }
+                Background.call(svc, "key\t" + screenKey() + "\t" + android.view.KeyEvent.KEYCODE_BACK);
                 Thread.sleep(500);
             } catch (Exception e) {
                 return "Could not press " + button + ": " + e.getMessage();
             }
-            return "Pressed " + button + " on the background display." + ("back".equals(button) ? afterAction(before, 500) : "");
+            return "Pressed Back on the background display." + afterAction(before, 500);
         }
         int action;
         switch (button) {
