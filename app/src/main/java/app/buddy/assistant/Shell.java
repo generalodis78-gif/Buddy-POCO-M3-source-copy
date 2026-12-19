@@ -415,11 +415,6 @@ public final class Shell {
                 key(s.id, Integer.parseInt(a[2]));
                 return "";
             }
-            case "home": { // home <chat>: show the HOME activity on this hidden display, never display 0
-                Screen s = awake(a[1]);
-                return am("start", "--display", String.valueOf(s.id), "-a", "android.intent.action.MAIN",
-                        "-c", "android.intent.category.HOME");
-            }
             case "text": { // text <chat> <text>: typed as keys (what a keyboard can type; Buddy sets other text itself)
                 Screen s = awake(a[1]);
                 KeyEvent[] events = KeyCharacterMap.load(KeyCharacterMap.VIRTUAL_KEYBOARD).getEvents(a[2].toCharArray());
