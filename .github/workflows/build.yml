@@ -159,7 +159,7 @@ jobs:
           setup = (root / "SetupActivity.java").read_text(encoding="utf-8")
           build = Path(".github/workflows/build.yml").read_text(encoding="utf-8")
           mcp = (root / "McpServer.java").read_text(encoding="utf-8")
-          assert 'VERSION = "2.4.11"' in (root / "BuildInfo.java").read_text(encoding="utf-8")
+          assert 'VERSION = "2.4.12"' in (root / "BuildInfo.java").read_text(encoding="utf-8")
           assert 'tunnel_6b1e8f3a94748191bcb64b262e90c0ec' in tunnel
           assert 'McpServer.PORT + "/mcp\\n"' in tunnel and "static final int PORT = 8765" in mcp
           assert "file:/run/buddy-secrets/runtime.key" in tunnel
