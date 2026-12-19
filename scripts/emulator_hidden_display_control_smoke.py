@@ -243,6 +243,20 @@ if len(frame_after) <= 1000 or not frame_after.startswith(b"\xff\xd8"):
     raise SystemExit("FAIL: hidden display stopped producing frames after input actions")
 print("PASS: coordinate tap, swipe/scroll and Back were accepted on the hidden display")
 
+# Home must resolve on the chat's virtual display, not on the user's display 0.
+helper(f"home\t{CHAT}")
+time.sleep(1)
+input_after_home = adb("shell", "dumpsys", "input", check=False)
+if "FocusedDisplayId: 1" not in input_after_home:
+    raise SystemExit(
+        "FAIL: Home did not remain scoped to hidden display 1; input focus changed"
+        + "\\n--- INPUT ---\\n" + input_after_home[-10000:]
+    )
+home_frame = helper(f"frame\t{CHAT}\t0\t90")
+if len(home_frame) <= 1000 or not home_frame.startswith(b"\\xff\\xd8"):
+    raise SystemExit("FAIL: hidden display did not produce a valid frame after Home")
+print("PASS: Home opened on hidden display 1; the real display 0 was not targeted")
+
 listed = helper("list")
 if f"{CHAT}=" not in listed:
     raise SystemExit(f"FAIL: active hidden display is missing from helper list: {listed!r}")
