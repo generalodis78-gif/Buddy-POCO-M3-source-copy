@@ -19,6 +19,8 @@ public final class ShellLooperSmoke {
 
     public static void main(String[] args) {
         boolean stay = args.length == 4 && "stay".equals(args[3]);
+        System.out.println("BUDDY_SHELL_SMOKE args=" + args.length + " stay=" + stay);
+        System.out.flush();
         if (args.length != 3 && !stay) {
             System.err.println("FAIL: expected port, helper token, MCP token and optional stay");
             System.exit(2);
@@ -46,7 +48,10 @@ public final class ShellLooperSmoke {
         }, "Buddy-Shell-Looper-Smoke");
         helper.start();
 
-        long deadline = SystemClock.elapsedRealtime() + 10_000;
+        // Keep the process main thread alive while Shell.main() starts on its worker.
+        // The readiness probe below is deliberately on this thread: once the listener
+        // is ready, the normal smoke test can exit or keep the helper alive for recovery.
+        long deadline = SystemClock.elapsedRealtime() + 30_000;
         while (SystemClock.elapsedRealtime() < deadline) {
             try (Socket socket = new Socket()) {
                 socket.connect(new InetSocketAddress("127.0.0.1", port), 300);
@@ -54,13 +59,13 @@ public final class ShellLooperSmoke {
                         + " while the process main Looper was already prepared");
                 System.out.flush();
                 if (stay) {
+                    System.out.println("BUDDY_SHELL_SMOKE keeping helper alive for 90 seconds");
+                    System.out.flush();
                     // Recovery smoke keeps the shell-UID helper alive across Buddy's force-stop.
                     // The test kills this process explicitly; this deadline prevents an orphan.
                     SystemClock.sleep(90_000);
-                    System.exit(0);
-                } else {
-                    System.exit(0);
                 }
+                System.exit(0);
                 return;
             } catch (IOException retry) {
                 try {

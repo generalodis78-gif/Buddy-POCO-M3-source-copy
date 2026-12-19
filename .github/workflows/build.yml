@@ -159,7 +159,7 @@ jobs:
           setup = (root / "SetupActivity.java").read_text(encoding="utf-8")
           build = Path(".github/workflows/build.yml").read_text(encoding="utf-8")
           mcp = (root / "McpServer.java").read_text(encoding="utf-8")
-          assert 'VERSION = "2.4.8"' in (root / "BuildInfo.java").read_text(encoding="utf-8")
+          assert 'VERSION = "2.4.9"' in (root / "BuildInfo.java").read_text(encoding="utf-8")
           assert 'tunnel_6b1e8f3a94748191bcb64b262e90c0ec' in tunnel
           assert 'McpServer.PORT + "/mcp\\n"' in tunnel and "static final int PORT = 8765" in mcp
           assert "file:/run/buddy-secrets/runtime.key" in tunnel
@@ -394,8 +394,27 @@ jobs:
       # above but for the signature. After publishing, so a mismatch shows up red without holding the release back.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          submodules: true
+          submodules: false
           path: rebuild-check # a second copy at another path, as F-Droid's build machine would have
+
+      # GitHub can transiently drop HTTPS connections while cloning Termux submodules.
+      # Retry the exact pinned submodule commits; do not skip or replace any source.
+      - name: Fetch F-Droid submodules with bounded retries
+        working-directory: rebuild-check
+        run: |
+          for attempt in 1 2 3 4 5; do
+            if git submodule update --init --recursive; then
+              echo "PASS: all pinned F-Droid submodules fetched"
+              exit 0
+            fi
+            if [ "$attempt" -lt 5 ]; then
+              delay=$((attempt * 10))
+              echo "Submodule fetch failed (attempt $attempt/5); retrying in ${delay}s"
+              sleep "$delay"
+            fi
+          done
+          echo "FAIL: unable to fetch pinned F-Droid submodules after 5 attempts"
+          exit 1
 
       # This comparison needs the signed GitHub/F-Droid APK produced with the repository keystore.
       # Without signing secrets both release APKs are unsigned, so apksigcopier cannot compare signatures.
@@ -480,6 +499,7 @@ jobs:
             sleep 12
             adb forward tcp:18765 tcp:8765
             python3 scripts/emulator_accessibility_smoke.py
+            python3 scripts/emulator_hidden_display_control_smoke.py
             python3 scripts/emulator_accessibility_recovery_smoke.py
 
             python3 -c 'import socket; s=socket.create_connection(("127.0.0.1",18765),timeout=8); s.settimeout(8); s.sendall(b"GET /mcp HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"); response=s.recv(4096); s.close(); assert b"401" in response, f"MCP auth check failed: {response!r}"; print("PASS: MCP listener on 8765 responds and rejects unauthenticated access")'

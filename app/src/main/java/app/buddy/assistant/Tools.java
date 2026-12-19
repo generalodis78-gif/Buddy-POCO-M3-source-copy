@@ -114,8 +114,10 @@ final class Tools {
         t.put(tool("press",
                 "Press one of Android's system buttons: back (leave the current screen or close a dialog or the "
                         + "keyboard), home (go to the home screen), recents (the recent apps list), notifications (pull "
-                        + "down the notification shade), quick_settings (open Quick Settings). To switch apps, open_app "
-                        + "is faster than home and recents. Returns \"Pressed\" or \"Could not press\".",
+                        + "down the notification shade), quick_settings (open Quick Settings). In background "
+                        + "mode, only back acts on that chat's hidden display; other system panels belong to the "
+                        + "user's real screen. To switch apps, use open_app. Returns "
+                        + "\"Pressed\" or \"Could not press\".",
                 props().put("button", enumProp("back", "home", "recents", "notifications", "quick_settings")),
                 "button"));
         t.put(tool("open_app",
@@ -2808,6 +2810,10 @@ final class Tools {
         Rect r = new Rect();
         if (n != null) {
             n.getBoundsInScreen(r);
+        } else if (background()) {
+            // The service's resources describe the real phone screen, not this chat's virtual display.
+            int[] size = Background.size(svc, screenKey());
+            r.set(0, (int) (size[1] * 0.15), size[0], (int) (size[1] * 0.85));
         } else {
             DisplayMetrics dm = svc.getResources().getDisplayMetrics();
             r.set(0, (int) (dm.heightPixels * 0.15), dm.widthPixels, (int) (dm.heightPixels * 0.85));
@@ -2920,16 +2926,17 @@ final class Tools {
 
     private String press(String button) {
         if (background()) {
-            if (!"back".equals(button)) return "In background mode there's only Back: Home, Recents and the notification "
-                    + "shade belong to the user's real screen. Use open_app to switch apps.";
+            if (!"back".equals(button))
+                return "In background mode only Back is available on this chat's hidden display; "
+                        + "Recents, Home and notification panels belong to the user's real screen. Use open_app to switch apps.";
             String before = beforeAction();
             try {
                 Background.call(svc, "key\t" + screenKey() + "\t" + android.view.KeyEvent.KEYCODE_BACK);
                 Thread.sleep(500);
             } catch (Exception e) {
-                return "Could not press back: " + e.getMessage();
+                return "Could not press " + button + ": " + e.getMessage();
             }
-            return "Pressed back." + afterAction(before, 500);
+            return "Pressed Back on the background display." + afterAction(before, 500);
         }
         int action;
         switch (button) {

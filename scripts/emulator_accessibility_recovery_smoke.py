@@ -130,16 +130,29 @@ if not helper_ready:
     print(adb("shell", "cat", HELPER_LOG, check=False))
     raise SystemExit("FAIL: persistent shell-UID helper did not open port 8771")
 
-# A genuine force-stop removes the app process, while the independent shell-UID
-# helper remains available to restore the empty Accessibility service list.
-adb("shell", "am", "force-stop", PACKAGE)
-time.sleep(3)
-process = adb("shell", "pidof", PACKAGE, check=False)
-if process:
-    raise SystemExit("FAIL: Buddy process survived force-stop: " + process)
-after_stop = adb("shell", "settings", "get", "secure", "enabled_accessibility_services")
+# Ask ActivityManager to crash Buddy without force-stopping the package.
+# run-as cannot signal another app process on Android 10 because SELinux denies
+# the signal even when the numeric UID matches. am crash uses the system's own
+# process-management path and should preserve the enabled Accessibility setting.
+buddy_pid = adb("shell", "pidof", PACKAGE, check=False).split()
+if not buddy_pid or not buddy_pid[0].isdigit():
+    raise SystemExit("FAIL: Buddy app process was not running before the crash test")
+adb("shell", "am", "crash", PACKAGE, check=False)
+crash_deadline = time.time() + 15
+restarted_pid = buddy_pid[0]
+while time.time() < crash_deadline:
+    current = adb("shell", "pidof", PACKAGE, check=False).split()
+    if not current or current[0] != buddy_pid[0]:
+        restarted_pid = current[0] if current else ""
+        break
+    time.sleep(1)
+if restarted_pid == buddy_pid[0]:
+    raise SystemExit("FAIL: ActivityManager crash request did not terminate/restart Buddy; original PID remains " + buddy_pid[0])
+time.sleep(2)
+after_crash = adb("shell", "settings", "get", "secure", "enabled_accessibility_services")
+if SERVICE not in after_crash:
+    raise SystemExit("FAIL: Android removed Buddy Accessibility after app-process crash; this is not a valid crash-recovery state")
 
-adb("shell", "monkey", "-p", PACKAGE, "1")
 deadline = time.time() + 40
 enabled = ""
 service_dump = ""
@@ -153,10 +166,10 @@ while time.time() < deadline:
     time.sleep(1)
 
 if SERVICE not in enabled or "BuddyService" not in service_dump or "hasBound=true" not in service_dump:
-    print("Recovery diagnostics:")
-    print("enabled before force-stop=" + before)
-    print("enabled after force-stop=" + after_stop)
-    print("enabled after relaunch=" + enabled)
+    print("Crash-recovery diagnostics:")
+    print("enabled before process crash=" + before)
+    print("enabled after process crash=" + after_crash)
+    print("enabled after crash recovery=" + enabled)
     print("accessibility_enabled=" + adb("shell", "settings", "get", "secure", "accessibility_enabled"))
     print("Accessibility service dump:")
     print(accessibility[-8000:])
@@ -166,7 +179,7 @@ if SERVICE not in enabled or "BuddyService" not in service_dump or "hasBound=tru
     print(adb("logcat", "-d", "-s", "BuddyService:I", "BuddyService:W", "BuddyService:E", "BuddyApp:I", "BuddyApp:W", "BuddyApp:E"))
     print("Shell helper log:")
     print(adb("shell", "cat", HELPER_LOG, check=False))
-    raise SystemExit("FAIL: Buddy Accessibility did not return to a live bound state after force-stop")
+    raise SystemExit("FAIL: Buddy Accessibility did not return to a live bound state after app-process crash")
 
 # Exercise the distinct failure seen on the phone: Buddy is still listed as enabled,
 # but its service process/binding is gone. Keep a second (uninstalled) component
