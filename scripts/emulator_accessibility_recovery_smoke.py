@@ -130,13 +130,12 @@ if not helper_ready:
     print(adb("shell", "cat", HELPER_LOG, check=False))
     raise SystemExit("FAIL: persistent shell-UID helper did not open port 8771")
 
-# Kill only Buddy's app process while preserving the user's enabled Accessibility
-# setting. Unlike force-stop, this models a process crash/restart rather than an
-# explicit package stop, which Android is allowed to remove from enabled services.
-process = adb("shell", "pidof", PACKAGE, check=False).split()
-if not process or not process[0].isdigit():
-    raise SystemExit("FAIL: Buddy process PID unavailable before crash-recovery test")
-adb("shell", "kill", "-9", process[0])
+# Ask ActivityManager to crash Buddy's process. A shell-UID SIGKILL is denied
+# by Android's per-UID process isolation; am crash uses the system's package
+# crash path while leaving the user's enabled Accessibility setting intact.
+crash_result = adb("shell", "am", "crash", PACKAGE, check=False)
+if "crash" not in crash_result.lower() and "force crashing" not in crash_result.lower():
+    raise SystemExit("FAIL: ActivityManager did not accept the Buddy process crash request: " + crash_result)
 time.sleep(3)
 after_crash = adb("shell", "settings", "get", "secure", "enabled_accessibility_services")
 if SERVICE not in after_crash:
@@ -156,9 +155,9 @@ while time.time() < deadline:
 
 if SERVICE not in enabled or "BuddyService" not in service_dump or "hasBound=true" not in service_dump:
     print("Crash-recovery diagnostics:")
-    print("enabled before process kill=" + before)
-    print("enabled after process kill=" + after_crash)
-    print("enabled after recovery=" + enabled)
+    print("enabled before process crash=" + before)
+    print("enabled after process crash=" + after_crash)
+    print("enabled after crash recovery=" + enabled)
     print("accessibility_enabled=" + adb("shell", "settings", "get", "secure", "accessibility_enabled"))
     print("Accessibility service dump:")
     print(accessibility[-8000:])
