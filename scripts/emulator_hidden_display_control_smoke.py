@@ -239,7 +239,7 @@ if len(frame) <= 1000 or not frame.startswith(b"\xff\xd8"):
     raise SystemExit(f"FAIL: hidden display did not produce a valid JPEG frame ({len(frame)} bytes)")
 print(f"PASS: screenshot frame captured from hidden display ({len(frame)} bytes)")
 
-# Rest freezes the last valid image. Waking must not return that stale image as a fresh screenshot.
+# API 29 cannot sleep the virtual display independently; keep its last valid frame and resume screenshots on wake.
 helper(f"rest\t{CHAT}")
 rest_frame = helper(f"frame\t{CHAT}\t0\t90")
 if len(rest_frame) <= 1000 or not rest_frame.startswith(b"\xff\xd8"):
@@ -253,7 +253,7 @@ for _ in range(12):
     time.sleep(0.5)
 if len(fresh_frame) <= 1000 or not fresh_frame.startswith(b"\xff\xd8"):
     raise SystemExit("FAIL: display wake did not deliver a fresh frame after the resting snapshot")
-print("PASS: rest/wake returns a fresh frame instead of a stale pre-rest screenshot")
+print("PASS: rest snapshot is retained and screenshot output resumes after wake")
 
 # Coordinate tap, scroll gesture, and Back are all sent to the virtual display id.
 # If Android rejects injection, preserve the live display/input/window state before cleanup.
