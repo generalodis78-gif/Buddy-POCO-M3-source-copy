@@ -782,9 +782,12 @@ public final class Shell {
         StringBuilder b = new StringBuilder();
         BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8));
         for (String l; (l = r.readLine()) != null; ) b.append(b.length() == 0 ? "" : " | ").append(l.trim());
-        p.waitFor();
+        int exit = p.waitFor();
         String out = b.toString();
-        if (out.contains("Error") || out.contains("Exception")) throw new IllegalStateException(out);
+        if (exit != 0) throw new IllegalStateException("cmd activity exited " + exit
+                + (out.isEmpty() ? "" : ": " + out));
+        String lower = out.toLowerCase(java.util.Locale.ROOT);
+        if (lower.contains("error") || lower.contains("exception")) throw new IllegalStateException(out);
         return out;
     }
 
