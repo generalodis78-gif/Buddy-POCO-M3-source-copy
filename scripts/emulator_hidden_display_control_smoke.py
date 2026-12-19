@@ -184,30 +184,45 @@ if "Error" in opened or "Exception" in opened:
 # transient window produces ACTION_CANCEL even though the virtual display is focused.
 window_ready = False
 window_snapshot = ""
+activity_snapshot = ""
 for _ in range(60):
+    activity_snapshot = adb("shell", "dumpsys", "activity", "activities", check=False)
+    display_marker = f"Display #{display_id}"
+    display_start = activity_snapshot.find(display_marker)
+    display_end = activity_snapshot.find("Display #", display_start + len(display_marker)) if display_start >= 0 else -1
+    display_block = (
+        activity_snapshot[display_start:display_end if display_end >= 0 else len(activity_snapshot)]
+        if display_start >= 0 else ""
+    )
+    activity_on_target_display = (
+        "com.android.settings" in display_block
+        and "ResumedActivity:" in display_block
+    )
+
     window_snapshot = adb("shell", "dumpsys", "window", "displays", check=False)
     component_at = window_snapshot.find("component=com.android.settings/")
     activity_start = window_snapshot.rfind("Activity #", 0, component_at) if component_at >= 0 else -1
     next_activity = window_snapshot.find("\n          Activity #", component_at) if component_at >= 0 else -1
-    activity_block = (
+    activity_window = (
         window_snapshot[activity_start:next_activity if next_activity >= 0 else len(window_snapshot)]
         if activity_start >= 0 else ""
     )
     activity_drawn = (
-        "reportedDrawn=true" in activity_block
-        and "firstWindowDrawn=true" in activity_block
+        "reportedDrawn=true" in activity_window
+        and "firstWindowDrawn=true" in activity_window
     )
     splash_gone = "Splash Screen com.android.settings" not in window_snapshot
-    if activity_drawn and splash_gone:
+    if activity_on_target_display and activity_drawn and splash_gone:
         window_ready = True
         break
     time.sleep(0.5)
 if not window_ready:
     raise SystemExit(
-        "FAIL: Settings did not finish drawing its application window on the hidden display"
+        "FAIL: Settings was not resumed on the requested hidden display and fully drawn"
+        + "\\n--- ACTIVITY DISPLAY DUMP ---\\n" + activity_snapshot[-12000:]
         + "\\n--- WINDOW DISPLAYS ---\\n" + window_snapshot[-12000:]
     )
-print("PASS: Settings application window is fully drawn on the hidden display")
+print(f"PASS: Settings is resumed on hidden display {display_id} and its application window is fully drawn")
 
 frame = b""
 for _ in range(12):
