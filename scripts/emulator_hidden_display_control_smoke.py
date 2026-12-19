@@ -283,7 +283,7 @@ print("PASS: coordinate tap, swipe/scroll and Back were accepted on the hidden d
 adb("shell", "input", "keyevent", "26")
 time.sleep(2)
 try:
-    helper(f"size\\t{CHAT}")
+    helper(f"size\t{CHAT}")
 except RuntimeError as error:
     if "phone's screen is off" not in str(error):
         raise SystemExit(f"FAIL: screen-off refusal returned an unexpected error: {error}")
@@ -293,7 +293,7 @@ adb("shell", "input", "keyevent", "26")
 recovered = False
 for _ in range(20):
     try:
-        if helper(f"size\\t{CHAT}") == "480 800":
+        if helper(f"size\t{CHAT}") == "480 800":
             recovered = True
             break
     except Exception:
