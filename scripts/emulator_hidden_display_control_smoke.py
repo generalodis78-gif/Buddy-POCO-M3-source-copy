@@ -163,6 +163,11 @@ if not display_id.isdigit() or int(display_id) <= 0:
     raise SystemExit(f"FAIL: helper did not create an isolated virtual display: {display_id!r}")
 print(f"PASS: shell helper created hidden display {display_id} on Android 10")
 
+power_state = helper("power")
+if "sdk=29" not in power_state or "mode=device" not in power_state:
+    raise SystemExit(f"FAIL: API 29 must use device-wide PowerManager.isInteractive(): {power_state!r}")
+print(f"PASS: Android 10 uses the legacy device-wide interactivity API: {power_state}")
+
 dimensions = helper(f"size\t{CHAT}")
 if dimensions != "480 800":
     raise SystemExit(f"FAIL: hidden display dimensions are incorrect: {dimensions!r}")
@@ -233,6 +238,22 @@ for _ in range(12):
 if len(frame) <= 1000 or not frame.startswith(b"\xff\xd8"):
     raise SystemExit(f"FAIL: hidden display did not produce a valid JPEG frame ({len(frame)} bytes)")
 print(f"PASS: screenshot frame captured from hidden display ({len(frame)} bytes)")
+
+# Rest freezes the last valid image. Waking must not return that stale image as a fresh screenshot.
+helper(f"rest\t{CHAT}")
+rest_frame = helper(f"frame\t{CHAT}\t0\t90")
+if len(rest_frame) <= 1000 or not rest_frame.startswith(b"\\xff\\xd8"):
+    raise SystemExit("FAIL: resting display did not preserve its last valid frame")
+helper(f"size\t{CHAT}")
+fresh_frame = b""
+for _ in range(12):
+    fresh_frame = helper(f"frame\t{CHAT}\t0\t90")
+    if len(fresh_frame) > 1000 and fresh_frame.startswith(b"\\xff\\xd8"):
+        break
+    time.sleep(0.5)
+if len(fresh_frame) <= 1000 or not fresh_frame.startswith(b"\\xff\\xd8"):
+    raise SystemExit("FAIL: display wake did not deliver a fresh frame after the resting snapshot")
+print("PASS: rest/wake returns a fresh frame instead of a stale pre-rest screenshot")
 
 # Coordinate tap, scroll gesture, and Back are all sent to the virtual display id.
 # If Android rejects injection, preserve the live display/input/window state before cleanup.
