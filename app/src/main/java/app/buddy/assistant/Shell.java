@@ -596,9 +596,7 @@ public final class Shell {
      * Any unsupported API or Binder failure is a real failure, never a successful wake.
      */
     private static boolean wake(Screen s) {
-        boolean wasResting;
         synchronized (s) {
-            wasResting = s.resting;
             s.resting = false;
             recycle(s.still);
             s.still = null;
@@ -607,9 +605,15 @@ public final class Shell {
         try {
             ensurePower();
             if (on(s.id)) return true;
-            if (sharedPower || !s.ownPower || wakeDisplay == null) return false;
+            if (sharedPower || !s.ownPower || wakeDisplay == null) {
+                markFramePending(s);
+                return false;
+            }
             // Do not attempt to wake a hidden display while the physical phone display is off.
-            if (!on(android.view.Display.DEFAULT_DISPLAY)) return false;
+            if (!on(android.view.Display.DEFAULT_DISPLAY)) {
+                markFramePending(s);
+                return false;
+            }
             synchronized (s) {
                 s.wakeFrameGeneration = s.frameGeneration;
                 s.requireFreshFrame = true;
@@ -617,8 +621,12 @@ public final class Shell {
             wakeDisplay.invoke(power, SystemClock.uptimeMillis(), 2 /* an application asked */, "buddy:background",
                     "com.android.shell", s.id);
             for (int i = 0; i < 20 && !on(s.id); i++) Thread.sleep(50);
-            if (!on(s.id)) return false;
+            if (!on(s.id)) {
+                markFramePending(s);
+                return false;
+            }
             if (!on(android.view.Display.DEFAULT_DISPLAY)) {
+                markFramePending(s);
                 sharedPower = true;
                 System.err.println("BUDDY_SHELL refusing further power actions: hidden display affected physical display state");
                 return false;
@@ -629,7 +637,15 @@ public final class Shell {
             Throwable cause = error instanceof java.lang.reflect.InvocationTargetException && error.getCause() != null
                     ? error.getCause() : error;
             System.err.println("BUDDY_SHELL wake failed: " + cause);
+            markFramePending(s);
             return false;
+        }
+    }
+
+    private static void markFramePending(Screen s) {
+        synchronized (s) {
+            s.wakeFrameGeneration = s.frameGeneration;
+            s.requireFreshFrame = true;
         }
     }
 
