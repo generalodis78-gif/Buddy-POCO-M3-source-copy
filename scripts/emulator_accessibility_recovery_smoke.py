@@ -130,17 +130,25 @@ if not helper_ready:
     print(adb("shell", "cat", HELPER_LOG, check=False))
     raise SystemExit("FAIL: persistent shell-UID helper did not open port 8771")
 
-# Kill only Buddy's own app process from its run-as UID. A shell-UID kill is
-# denied by Android's per-UID isolation, while run-as is explicitly verified
-# above to switch to Buddy's UID. Unlike force-stop, this leaves the user's
-# enabled Accessibility setting intact and models an unexpected process death.
+# Ask ActivityManager to crash Buddy without force-stopping the package.
+# run-as cannot signal another app process on Android 10 because SELinux denies
+# the signal even when the numeric UID matches. am crash uses the system's own
+# process-management path and should preserve the enabled Accessibility setting.
 buddy_pid = adb("shell", "pidof", PACKAGE, check=False).split()
 if not buddy_pid or not buddy_pid[0].isdigit():
     raise SystemExit("FAIL: Buddy app process was not running before the crash test")
-kill_result = run_as("kill -9 " + buddy_pid[0] + " && echo BUDDY_PROCESS_KILLED")
-if "BUDDY_PROCESS_KILLED" not in kill_result:
-    raise SystemExit("FAIL: could not kill Buddy from its own app UID: " + kill_result)
-time.sleep(3)
+adb("shell", "am", "crash", PACKAGE, check=False)
+crash_deadline = time.time() + 15
+restarted_pid = buddy_pid[0]
+while time.time() < crash_deadline:
+    current = adb("shell", "pidof", PACKAGE, check=False).split()
+    if not current or current[0] != buddy_pid[0]:
+        restarted_pid = current[0] if current else ""
+        break
+    time.sleep(1)
+if restarted_pid == buddy_pid[0]:
+    raise SystemExit("FAIL: ActivityManager crash request did not terminate/restart Buddy; original PID remains " + buddy_pid[0])
+time.sleep(2)
 after_crash = adb("shell", "settings", "get", "secure", "enabled_accessibility_services")
 if SERVICE not in after_crash:
     raise SystemExit("FAIL: Android removed Buddy Accessibility after app-process crash; this is not a valid crash-recovery state")
