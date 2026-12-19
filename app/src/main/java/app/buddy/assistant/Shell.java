@@ -634,6 +634,7 @@ public final class Shell {
     private static Screen open(String chat, int w, int h, int dpi) throws Exception {
         if (!chat.matches("[A-Za-z0-9_-]{1,64}")) throw new IllegalArgumentException("bad chat");
         if (dm == null) throw new IllegalStateException("this phone doesn't let the helper make a screen of its own (" + noDisplays + ")");
+        ensurePower();
         synchronized (screens) {
             Screen old = screens.get(chat);
             if (old != null) {
@@ -697,7 +698,8 @@ public final class Shell {
             s.display = dm.createVirtualDisplay("buddy-" + chat, w, h, dpi, s.reader.getSurface(), flags);
             if (s.display == null) throw new IllegalStateException("the system made no display");
             s.id = s.display.getDisplay().getDisplayId();
-            s.ownPower = Build.VERSION.SDK_INT >= 33 && powerGroup(s.display.getDisplay()) != 0;
+            s.ownPower = Build.VERSION.SDK_INT >= 33 && interactive != null && wakeDisplay != null
+                    && sleepDisplayMethod != null && powerGroup(s.display.getDisplay()) != 0;
             hideKeyboard(s.id);
             screens.put(chat, s);
             return s;
