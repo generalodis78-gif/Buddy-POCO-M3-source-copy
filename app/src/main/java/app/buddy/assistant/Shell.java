@@ -581,7 +581,7 @@ public final class Shell {
         }
         for (Screen s : all) {
             try {
-                if (s.resting && power != null && Boolean.TRUE.equals(interactive.invoke(power, s.id))) sleepIfAllRest(s);
+                if (s.resting && on(s.id)) sleepIfAllRest(s);
                 // nobody said the run ended (Buddy was restarted or updated mid-run): no app stays awake for good
                 else if (!s.resting && SystemClock.uptimeMillis() - s.active > UNATTENDED_MS) rest(s);
             } catch (Throwable ignored) {
