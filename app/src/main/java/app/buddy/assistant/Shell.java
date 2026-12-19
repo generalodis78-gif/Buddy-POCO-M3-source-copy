@@ -559,11 +559,6 @@ public final class Shell {
      * False: it sleeps and stays so, because waking it would light the phone's own screen (they share their power).
      */
     private static boolean wake(Screen s) {
-        synchronized (s) {
-            s.resting = false;
-            recycle(s.still);
-            s.still = null;
-        }
         try {
             if (wakeDisplay == null) {
                 Class<?> sm = Class.forName("android.os.ServiceManager");
@@ -574,23 +569,39 @@ public final class Shell {
                 wakeDisplay = power.getClass().getMethod("wakeUpWithDisplayId", long.class, int.class, String.class,
                         String.class, int.class);
             }
-            if (on(s.id)) return true;
+            if (on(s.id)) {
+                markAwake(s);
+                return true;
+            }
+            // Never wake the physical phone display to make a hidden display usable.
             if (sharedPower || !s.ownPower) return false;
             boolean phoneOff = !on(android.view.Display.DEFAULT_DISPLAY);
             wakeDisplay.invoke(power, SystemClock.uptimeMillis(), 2 /* an application asked */, "buddy:background",
                     "com.android.shell", s.id);
-            // the phone's screen was off: it must still be (one look right away, as in sleep). Lit with this display,
-            // they share their power after all: it goes dark again, and no display is woken on this phone any more
+            // The phone's screen was off: it must still be (one look right away, as in sleep).
+            // If both displays wake together, mark them as sharing power and refuse background input.
             if (phoneOff && on(android.view.Display.DEFAULT_DISPLAY)) {
                 sharedPower = true;
                 sleepDisplay(android.view.Display.DEFAULT_DISPLAY);
                 return false;
             }
             for (int i = 0; i < 20 && !on(s.id); i++) Thread.sleep(50);
-            Thread.sleep(800); // its apps come back to life
-        } catch (Throwable ignored) { // an Android without these calls: as it is
+            if (!on(s.id)) return false;
+            Thread.sleep(800); // let apps resume drawing on the hidden display
+            markAwake(s);
+            return true;
+        } catch (Throwable error) {
+            System.err.println("BUDDY_SHELL hidden display wake failed for display " + s.id + ": " + error);
+            return false;
         }
-        return true;
+    }
+
+    private static void markAwake(Screen s) {
+        synchronized (s) {
+            s.resting = false;
+            recycle(s.still);
+            s.still = null;
+        }
     }
 
     private static Screen open(String chat, int w, int h, int dpi) throws Exception {
