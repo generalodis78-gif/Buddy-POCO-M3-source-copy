@@ -253,7 +253,7 @@ if "FocusedDisplayId: 1" not in input_after_home:
         + "\\n--- INPUT ---\\n" + input_after_home[-10000:]
     )
 home_frame = helper(f"frame\t{CHAT}\t0\t90")
-if len(home_frame) <= 1000 or not home_frame.startswith(b"\\xff\\xd8"):
+if len(home_frame) <= 1000 or not home_frame.startswith(b"\xff\xd8"):
     raise SystemExit("FAIL: hidden display did not produce a valid frame after Home")
 print("PASS: Home opened on hidden display 1; the real display 0 was not targeted")
 
