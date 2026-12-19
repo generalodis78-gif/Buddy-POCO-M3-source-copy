@@ -516,13 +516,7 @@ jobs:
             adb shell wm dismiss-keyguard
             sleep 2
             adb shell dumpsys power > /tmp/buddy-power-before-hidden-test.txt
-            python3 - <<'PY'
-            from pathlib import Path
-            state = Path("/tmp/buddy-power-before-hidden-test.txt").read_text(encoding="utf-8", errors="replace")
-            if "mWakefulness=Awake" not in state and "mWakefulness=Awake" not in state.replace(" ", ""):
-                raise SystemExit("FAIL: emulator physical display is not awake before hidden-display test\\n" + state[-12000:])
-            print("PASS: emulator physical display is awake before hidden-display test")
-            PY
+            python3 -c 'from pathlib import Path; state=Path("/tmp/buddy-power-before-hidden-test.txt").read_text(encoding="utf-8", errors="replace"); awake="mWakefulness=Awake" in state.replace(" ", ""); print("PASS: emulator physical display is awake before hidden-display test") if awake else None; raise SystemExit(0 if awake else "FAIL: emulator physical display is not awake before hidden-display test\\n" + state[-12000:])'
             python3 scripts/emulator_hidden_display_control_smoke.py
             python3 scripts/emulator_accessibility_recovery_smoke.py
 
