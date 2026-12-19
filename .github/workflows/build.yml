@@ -484,6 +484,13 @@ jobs:
             keytool -genkeypair -keystore /tmp/buddy-smoke.keystore -storepass android -keypass android -alias buddytest -dname "CN=Buddy Emulator Test" -keyalg RSA -keysize 2048 -validity 10000 -noprompt
             /usr/local/lib/android/sdk/build-tools/35.0.0/apksigner sign --ks /tmp/buddy-smoke.keystore --ks-key-alias buddytest --ks-pass pass:android --key-pass pass:android --out /tmp/buddy-smoke.apk /tmp/buddy-smoke-aligned.apk
             adb install -r /tmp/buddy-smoke.apk
+            # Keep the emulator's physical display awake during navigation and hidden-display tests.
+            # The later explicit screen-off test is performed only after hidden-display control passes.
+            adb shell settings put global stay_on_while_plugged_in 7
+            adb shell settings put system screen_off_timeout 1800000
+            adb shell input keyevent 224
+            adb shell wm dismiss-keyguard
+            sleep 2
             # First exercise the UI without binding the heavy Accessibility runtime.
             # BuddyService starts networking, providers and UI overlays on connection; keeping it
             # out of the navigation phase avoids an emulator System UI ANR during cold startup.
