@@ -560,21 +560,29 @@ public final class Shell {
      */
     private static boolean wake(Screen s) {
         try {
-            if (wakeDisplay == null) {
+            if (interactive == null) {
                 Class<?> sm = Class.forName("android.os.ServiceManager");
                 Object binder = sm.getMethod("getService", String.class).invoke(null, "power");
                 power = Class.forName("android.os.IPowerManager$Stub").getMethod("asInterface", android.os.IBinder.class)
                         .invoke(null, binder);
                 interactive = power.getClass().getMethod("isDisplayInteractive", int.class);
-                wakeDisplay = power.getClass().getMethod("wakeUpWithDisplayId", long.class, int.class, String.class,
-                        String.class, int.class);
             }
             if (on(s.id)) {
                 markAwake(s);
                 return true;
             }
+            // Android 10 has no independent virtual-display power group. Its hidden display can still
+            // receive input while the physical display is interactive; never wake the physical display.
+            if (sharedPower || !s.ownPower) {
+                if (!on(android.view.Display.DEFAULT_DISPLAY)) return false;
+                markAwake(s);
+                return true;
+            }
+            if (wakeDisplay == null) {
+                wakeDisplay = power.getClass().getMethod("wakeUpWithDisplayId", long.class, int.class, String.class,
+                        String.class, int.class);
+            }
             // Never wake the physical phone display to make a hidden display usable.
-            if (sharedPower || !s.ownPower) return false;
             boolean phoneOff = !on(android.view.Display.DEFAULT_DISPLAY);
             wakeDisplay.invoke(power, SystemClock.uptimeMillis(), 2 /* an application asked */, "buddy:background",
                     "com.android.shell", s.id);
