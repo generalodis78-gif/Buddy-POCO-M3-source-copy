@@ -279,6 +279,29 @@ if len(frame_after) <= 1000 or not frame_after.startswith(b"\xff\xd8"):
     raise SystemExit("FAIL: hidden display stopped producing frames after input actions")
 print("PASS: coordinate tap, swipe/scroll and Back were accepted on the hidden display")
 
+# API 29 must fail closed while the physical display is off; it must not wake it implicitly.
+adb("shell", "input", "keyevent", "26")
+time.sleep(2)
+try:
+    helper(f"size\\t{CHAT}")
+except RuntimeError as error:
+    if "phone's screen is off" not in str(error):
+        raise SystemExit(f"FAIL: screen-off refusal returned an unexpected error: {error}")
+else:
+    raise SystemExit("FAIL: hidden-display operation succeeded while the physical screen was off")
+adb("shell", "input", "keyevent", "26")
+recovered = False
+for _ in range(20):
+    try:
+        if helper(f"size\\t{CHAT}") == "480 800":
+            recovered = True
+            break
+    except Exception:
+        time.sleep(0.5)
+if not recovered:
+    raise SystemExit("FAIL: hidden display did not resume after the physical screen was turned back on")
+print("PASS: screen-off is rejected without implicit wake; operations resume after the physical display is on")
+
 listed = helper("list")
 if f"{CHAT}=" not in listed:
     raise SystemExit(f"FAIL: active hidden display is missing from helper list: {listed!r}")
