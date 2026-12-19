@@ -163,7 +163,34 @@ if not display_id.isdigit() or int(display_id) <= 0:
     raise SystemExit(f"FAIL: helper did not create an isolated virtual display: {display_id!r}")
 print(f"PASS: shell helper created hidden display {display_id} on Android 10")
 
-dimensions = helper(f"size\t{CHAT}")
+try:
+    dimensions = helper(f"size\t{CHAT}")
+except Exception as error:
+    # Preserve both framework state and the helper's direct Binder probe output.
+    # mWakefulness=Awake alone does not prove that the display-specific API agrees.
+    display_state = adb("shell", "dumpsys", "display", check=False)
+    power_state = adb("shell", "dumpsys", "power", check=False)
+    try:
+        helper("quit")
+    except Exception:
+        pass
+    helper_output = ""
+    if helper_process is not None:
+        try:
+            helper_output = helper_process.communicate(timeout=5)[0] or ""
+        except subprocess.TimeoutExpired:
+            helper_process.terminate()
+            try:
+                helper_output = helper_process.communicate(timeout=5)[0] or ""
+            except subprocess.TimeoutExpired:
+                helper_process.kill()
+                helper_output = helper_process.communicate()[0] or ""
+    raise SystemExit(
+        "FAIL: hidden display could not be made interactive: " + repr(error)
+        + "\\n--- POWER BINDER PROBE ---\\n" + helper_output[-10000:]
+        + "\\n--- DISPLAY STATE ---\\n" + display_state[-14000:]
+        + "\\n--- POWER STATE ---\\n" + power_state[-14000:]
+    )
 if dimensions != "480 800":
     raise SystemExit(f"FAIL: hidden display dimensions are incorrect: {dimensions!r}")
 print(f"PASS: helper reports the active hidden display size as {dimensions}")

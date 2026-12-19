@@ -2,6 +2,8 @@ package app.buddy.assistant;
 
 import android.os.Looper;
 import android.os.SystemClock;
+import android.os.IBinder;
+import java.lang.reflect.Method;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -59,6 +61,9 @@ public final class ShellLooperSmoke {
                         + " while the process main Looper was already prepared");
                 System.out.flush();
                 if (stay) {
+                    Thread probe = new Thread(() -> powerProbe(), "Buddy-Power-Probe");
+                    probe.setDaemon(true);
+                    probe.start();
                     System.out.println("BUDDY_SHELL_SMOKE keeping helper alive for 90 seconds");
                     System.out.flush();
                     // Recovery smoke keeps the shell-UID helper alive across Buddy's force-stop.
@@ -82,5 +87,29 @@ public final class ShellLooperSmoke {
         System.err.println("FAIL: Shell did not open port " + port
                 + " under an existing process main Looper");
         System.exit(1);
+    }
+
+    /** Compare the legacy device-wide and display-specific power Binder queries. */
+    private static void powerProbe() {
+        SystemClock.sleep(2500); // let the host create the hidden display first
+        try {
+            Class<?> manager = Class.forName("android.os.ServiceManager");
+            IBinder binder = (IBinder) manager.getMethod("getService", String.class).invoke(null, "power");
+            Class<?> stub = Class.forName("android.os.IPowerManager$Stub");
+            Object service = stub.getMethod("asInterface", IBinder.class).invoke(null, binder);
+            Method device = service.getClass().getMethod("isInteractive");
+            Method display = service.getClass().getMethod("isDisplayInteractive", int.class);
+            for (int i = 0; i < 6; i++) {
+                Object deviceValue = device.invoke(service);
+                Object displayValue = display.invoke(service, 0);
+                System.out.println("BUDDY_POWER_PROBE sample=" + i + " isInteractive=" + deviceValue
+                        + " isDisplayInteractive(0)=" + displayValue);
+                System.out.flush();
+                SystemClock.sleep(500);
+            }
+        } catch (Throwable error) {
+            System.err.println("BUDDY_POWER_PROBE failed: " + error);
+            error.printStackTrace(System.err);
+        }
     }
 }
