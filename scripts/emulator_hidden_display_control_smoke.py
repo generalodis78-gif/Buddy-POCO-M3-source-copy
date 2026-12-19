@@ -242,16 +242,16 @@ print(f"PASS: screenshot frame captured from hidden display ({len(frame)} bytes)
 # Rest freezes the last valid image. Waking must not return that stale image as a fresh screenshot.
 helper(f"rest\t{CHAT}")
 rest_frame = helper(f"frame\t{CHAT}\t0\t90")
-if len(rest_frame) <= 1000 or not rest_frame.startswith(b"\\xff\\xd8"):
+if len(rest_frame) <= 1000 or not rest_frame.startswith(b"\xff\xd8"):
     raise SystemExit("FAIL: resting display did not preserve its last valid frame")
 helper(f"size\t{CHAT}")
 fresh_frame = b""
 for _ in range(12):
     fresh_frame = helper(f"frame\t{CHAT}\t0\t90")
-    if len(fresh_frame) > 1000 and fresh_frame.startswith(b"\\xff\\xd8"):
+    if len(fresh_frame) > 1000 and fresh_frame.startswith(b"\xff\xd8"):
         break
     time.sleep(0.5)
-if len(fresh_frame) <= 1000 or not fresh_frame.startswith(b"\\xff\\xd8"):
+if len(fresh_frame) <= 1000 or not fresh_frame.startswith(b"\xff\xd8"):
     raise SystemExit("FAIL: display wake did not deliver a fresh frame after the resting snapshot")
 print("PASS: rest/wake returns a fresh frame instead of a stale pre-rest screenshot")
 
