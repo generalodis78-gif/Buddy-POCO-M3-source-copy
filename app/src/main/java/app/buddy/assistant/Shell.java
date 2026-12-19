@@ -539,10 +539,11 @@ public final class Shell {
         if (binder == null) throw new IllegalStateException("Android power service is unavailable");
         Object service = Class.forName("android.os.IPowerManager$Stub")
                 .getMethod("asInterface", android.os.IBinder.class).invoke(null, binder);
-        Method device = service.getClass().getMethod("isInteractive");
-        Method display = optionalMethod(service, "isDisplayInteractive", int.class);
-        Method wake = optionalMethod(service, "wakeUpWithDisplayId", long.class, int.class, String.class, String.class, int.class);
-        Method sleep = optionalMethod(service, "goToSleepWithDisplayId", int.class, long.class, int.class, int.class);
+        Class<?> api = Class.forName("android.os.IPowerManager");
+        Method device = api.getMethod("isInteractive");
+        Method display = optionalMethod(api, "isDisplayInteractive", int.class);
+        Method wake = optionalMethod(api, "wakeUpWithDisplayId", long.class, int.class, String.class, String.class, int.class);
+        Method sleep = optionalMethod(api, "goToSleepWithDisplayId", int.class, long.class, int.class, int.class);
         power = service;
         legacyInteractive = device;
         interactive = display;
@@ -550,9 +551,9 @@ public final class Shell {
         sleepDisplayMethod = sleep;
     }
 
-    private static Method optionalMethod(Object target, String name, Class<?>... types) {
+    private static Method optionalMethod(Class<?> api, String name, Class<?>... types) {
         try {
-            return target.getClass().getMethod(name, types);
+            return api.getMethod(name, types);
         } catch (Throwable unavailable) {
             return null;
         }
