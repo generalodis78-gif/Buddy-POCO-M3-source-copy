@@ -508,6 +508,21 @@ jobs:
             sleep 12
             adb forward tcp:18765 tcp:8765
             python3 scripts/emulator_accessibility_smoke.py
+
+            # Reassert the emulator's interactive state immediately before hidden-display tests.
+            # Do not let a sleeping physical display masquerade as an app/helper regression.
+            adb shell svc power stayon true
+            adb shell input keyevent 224
+            adb shell wm dismiss-keyguard
+            sleep 2
+            adb shell dumpsys power > /tmp/buddy-power-before-hidden-test.txt
+            python3 - <<'PY'
+            from pathlib import Path
+            state = Path("/tmp/buddy-power-before-hidden-test.txt").read_text(encoding="utf-8", errors="replace")
+            if "mWakefulness=Awake" not in state and "mWakefulness=Awake" not in state.replace(" ", ""):
+                raise SystemExit("FAIL: emulator physical display is not awake before hidden-display test\\n" + state[-12000:])
+            print("PASS: emulator physical display is awake before hidden-display test")
+            PY
             python3 scripts/emulator_hidden_display_control_smoke.py
             python3 scripts/emulator_accessibility_recovery_smoke.py
 
