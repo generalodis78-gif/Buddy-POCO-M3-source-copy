@@ -173,6 +173,46 @@ if dimensions != "480 800":
     raise SystemExit(f"FAIL: hidden display dimensions are incorrect: {dimensions!r}")
 print(f"PASS: helper reports the active hidden display size as {dimensions}")
 
+# Isolate input routing from Android Settings: this Activity exists only in the debug
+# source set, so it is absent from both release APK flavors.
+adb("shell", "am", "start", "--display", display_id, "-n", f"{PACKAGE}/.InputProbeActivity")
+probe_ready = False
+for _ in range(20):
+    probe_log = adb("logcat", "-d", "-s", "BuddyInputProbe:I", check=False)
+    if f"READY display={display_id}" in probe_log:
+        probe_ready = True
+        break
+    time.sleep(0.25)
+if not probe_ready:
+    raise SystemExit(
+        "FAIL: lightweight input probe did not start on the hidden display"
+        + "\\n" + probe_log[-5000:]
+        + "\\n" + adb("shell", "dumpsys", "activity", "activities", check=False)[-8000:]
+    )
+print(f"PASS: lightweight input probe started on hidden display {display_id}")
+
+def wait_probe(expected, label):
+    deadline = time.monotonic() + 8
+    latest = ""
+    while time.monotonic() < deadline:
+        latest = adb("logcat", "-d", "-s", "BuddyInputProbe:I", check=False)
+        if expected in latest:
+            print(f"PASS: lightweight Activity acknowledged {label}: {expected}")
+            return
+        time.sleep(0.25)
+    raise SystemExit(
+        f"FAIL: lightweight Activity did not acknowledge {label}: {expected}"
+        + "\\n--- PROBE LOG ---\\n" + latest[-6000:]
+        + "\\n--- INPUT DISPATCHER ---\\n" + adb("shell", "dumpsys", "input", check=False)[-12000:]
+    )
+
+helper(f"gesture\\t{CHAT}\\t70\\t240,190")
+wait_probe("EVENT tap=1 swipe=0 back=0", "tap")
+helper(f"gesture\\t{CHAT}\\t350\\t240,700\\t240,180")
+wait_probe("EVENT tap=1 swipe=1 back=0", "swipe")
+helper(f"key\\t{CHAT}\\t4")
+wait_probe("EVENT tap=1 swipe=1 back=1", "Back")
+
 resolved = adb(
     "shell", "cmd", "package", "resolve-activity", "--brief", "--user", "0",
     "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER",
