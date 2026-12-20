@@ -206,11 +206,11 @@ def wait_probe(expected, label):
         + "\\n--- INPUT DISPATCHER ---\\n" + adb("shell", "dumpsys", "input", check=False)[-12000:]
     )
 
-helper(f"gesture\\t{CHAT}\\t70\\t240,190")
+helper(f"gesture\t{CHAT}\t70\t240,190")
 wait_probe("EVENT tap=1 swipe=0 back=0", "tap")
-helper(f"gesture\\t{CHAT}\\t350\\t240,700\\t240,180")
+helper(f"gesture\t{CHAT}\t350\t240,700\t240,180")
 wait_probe("EVENT tap=1 swipe=1 back=0", "swipe")
-helper(f"key\\t{CHAT}\\t4")
+helper(f"key\t{CHAT}\t4")
 wait_probe("EVENT tap=1 swipe=1 back=1", "Back")
 
 resolved = adb(
