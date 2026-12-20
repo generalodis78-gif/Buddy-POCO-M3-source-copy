@@ -163,10 +163,55 @@ if not display_id.isdigit() or int(display_id) <= 0:
     raise SystemExit(f"FAIL: helper did not create an isolated virtual display: {display_id!r}")
 print(f"PASS: shell helper created hidden display {display_id} on Android 10")
 
+power_state = helper("power")
+if "sdk=29" not in power_state or "mode=device" not in power_state:
+    raise SystemExit(f"FAIL: API 29 must use device-wide PowerManager.isInteractive(): {power_state!r}")
+print(f"PASS: Android 10 uses the legacy device-wide interactivity API: {power_state}")
+
 dimensions = helper(f"size\t{CHAT}")
 if dimensions != "480 800":
     raise SystemExit(f"FAIL: hidden display dimensions are incorrect: {dimensions!r}")
 print(f"PASS: helper reports the active hidden display size as {dimensions}")
+
+# Isolate input routing from Android Settings: this Activity exists only in the debug
+# source set, so it is absent from both release APK flavors.
+adb("shell", "am", "start", "--display", display_id, "-n", f"{PACKAGE}/.InputProbeActivity")
+probe_ready = False
+for _ in range(20):
+    probe_log = adb("logcat", "-d", "-s", "BuddyInputProbe:I", check=False)
+    if f"READY display={display_id}" in probe_log:
+        probe_ready = True
+        break
+    time.sleep(0.25)
+if not probe_ready:
+    raise SystemExit(
+        "FAIL: lightweight input probe did not start on the hidden display"
+        + "\\n" + probe_log[-5000:]
+        + "\\n" + adb("shell", "dumpsys", "activity", "activities", check=False)[-8000:]
+    )
+print(f"PASS: lightweight input probe started on hidden display {display_id}")
+
+def wait_probe(expected, label):
+    deadline = time.monotonic() + 8
+    latest = ""
+    while time.monotonic() < deadline:
+        latest = adb("logcat", "-d", "-s", "BuddyInputProbe:I", check=False)
+        if expected in latest:
+            print(f"PASS: lightweight Activity acknowledged {label}: {expected}")
+            return
+        time.sleep(0.25)
+    raise SystemExit(
+        f"FAIL: lightweight Activity did not acknowledge {label}: {expected}"
+        + "\\n--- PROBE LOG ---\\n" + latest[-6000:]
+        + "\\n--- INPUT DISPATCHER ---\\n" + adb("shell", "dumpsys", "input", check=False)[-12000:]
+    )
+
+helper(f"gesture\t{CHAT}\t70\t240,190")
+wait_probe("EVENT tap=1 swipe=0 back=0", "tap")
+helper(f"gesture\t{CHAT}\t350\t240,700\t240,180")
+wait_probe("EVENT tap=1 swipe=1 back=0", "swipe")
+helper(f"key\t{CHAT}\t4")
+wait_probe("EVENT tap=1 swipe=1 back=1", "Back")
 
 resolved = adb(
     "shell", "cmd", "package", "resolve-activity", "--brief", "--user", "0",
@@ -234,6 +279,22 @@ if len(frame) <= 1000 or not frame.startswith(b"\xff\xd8"):
     raise SystemExit(f"FAIL: hidden display did not produce a valid JPEG frame ({len(frame)} bytes)")
 print(f"PASS: screenshot frame captured from hidden display ({len(frame)} bytes)")
 
+# API 29 cannot sleep the virtual display independently; keep its last valid frame and resume screenshots on wake.
+helper(f"rest\t{CHAT}")
+rest_frame = helper(f"frame\t{CHAT}\t0\t90")
+if len(rest_frame) <= 1000 or not rest_frame.startswith(b"\xff\xd8"):
+    raise SystemExit("FAIL: resting display did not preserve its last valid frame")
+helper(f"size\t{CHAT}")
+fresh_frame = b""
+for _ in range(12):
+    fresh_frame = helper(f"frame\t{CHAT}\t0\t90")
+    if len(fresh_frame) > 1000 and fresh_frame.startswith(b"\xff\xd8"):
+        break
+    time.sleep(0.5)
+if len(fresh_frame) <= 1000 or not fresh_frame.startswith(b"\xff\xd8"):
+    raise SystemExit("FAIL: display wake did not deliver a fresh frame after the resting snapshot")
+print("PASS: rest snapshot is retained and screenshot output resumes after wake")
+
 # Coordinate tap, scroll gesture, and Back are all sent to the virtual display id.
 # If Android rejects injection, preserve the live display/input/window state before cleanup.
 try:
@@ -257,6 +318,29 @@ frame_after = helper(f"frame\t{CHAT}\t0\t90")
 if len(frame_after) <= 1000 or not frame_after.startswith(b"\xff\xd8"):
     raise SystemExit("FAIL: hidden display stopped producing frames after input actions")
 print("PASS: coordinate tap, swipe/scroll and Back were accepted on the hidden display")
+
+# API 29 must fail closed while the physical display is off; it must not wake it implicitly.
+adb("shell", "input", "keyevent", "26")
+time.sleep(2)
+try:
+    helper(f"size\t{CHAT}")
+except RuntimeError as error:
+    if "phone's screen is off" not in str(error):
+        raise SystemExit(f"FAIL: screen-off refusal returned an unexpected error: {error}")
+else:
+    raise SystemExit("FAIL: hidden-display operation succeeded while the physical screen was off")
+adb("shell", "input", "keyevent", "26")
+recovered = False
+for _ in range(20):
+    try:
+        if helper(f"size\t{CHAT}") == "480 800":
+            recovered = True
+            break
+    except Exception:
+        time.sleep(0.5)
+if not recovered:
+    raise SystemExit("FAIL: hidden display did not resume after the physical screen was turned back on")
+print("PASS: screen-off is rejected without implicit wake; operations resume after the physical display is on")
 
 listed = helper("list")
 if f"{CHAT}=" not in listed:
