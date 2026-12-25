@@ -354,7 +354,7 @@ final class Background {
         if (!alive(c)) {
             throw new IOException("Shizuku helper is not running. Start Shizuku from USB ADB, then start Buddy's background module.");
         }
-        byte[] image = request(c, "physical-frame", 15_000);
+        byte[] image = request(c, "physical-frame", 25_000);
         if (image.length == 0) throw new IOException("The shell helper returned an empty physical screenshot.");
         return image;
     }
