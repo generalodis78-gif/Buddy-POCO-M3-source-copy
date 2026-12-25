@@ -28,6 +28,8 @@ jobs:
         run: python3 scripts/accessibility_recovery_android10_audit.py
       - name: Audit Android 10 hidden-display text input
         run: python3 scripts/android10_hidden_display_text_audit.py
+      - name: Audit full diagnostics and safe Download export
+        run: python3 scripts/full_diagnostics_audit.py
       - name: Audit Buddy bridge references and declared network ports
         run: |
           python3 - <<'PY'
@@ -189,8 +191,8 @@ jobs:
           build = Path(".github/workflows/build.yml").read_text(encoding="utf-8")
           mcp = (root / "McpServer.java").read_text(encoding="utf-8")
           build_info = (root / "BuildInfo.java").read_text(encoding="utf-8")
-          assert 'VERSION = "2.4.13"' in build_info
-          assert "VERSION_CODE = 278" in build_info
+          assert 'VERSION = "2.4.14"' in build_info
+          assert "VERSION_CODE = 279" in build_info
           assert 'tunnel_6b1e8f3a94748191bcb64b262e90c0ec' in tunnel
           assert 'McpServer.PORT + "/mcp\\n"' in tunnel and "static final int PORT = 8765" in mcp
           assert "file:/run/buddy-secrets/runtime.key" in tunnel
