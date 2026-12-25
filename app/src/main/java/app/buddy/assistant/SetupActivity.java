@@ -803,7 +803,7 @@ public class SetupActivity extends Screen implements Account.Listener, RemoteSes
                 addDiagnostic(checks, "Чтение активного экрана", "WARN",
                         "Автоматический запуск сторонних приложений и чтение их экранов не выполнялись: требуется интерактивный тест на устройстве.",
                         "Accessibility window/frame retrieval", "Tools.java; BuddyService.java; Shell.java",
-                        "Для проверки внешний терминал и системных настроек нужно отдельно проверить получение окна, кадра и результат операции; этот отчёт не имитирует успешный тест.");
+                        "Для проверки стороннего терминала и системных настроек нужно отдельно проверить получение окна, кадра и результат операции; этот отчёт не имитирует успешный тест.");
                 addDiagnostic(checks, "Запуск приложения и возврат через Recents", "WARN",
                         "Не запускалось автоматически, чтобы диагностика не переключала пользователя между приложениями.",
                         "ActivityTaskManager / DisplayManager / hidden display lifecycle",
@@ -813,7 +813,7 @@ public class SetupActivity extends Screen implements Account.Listener, RemoteSes
                         "Не выполнялся автоматически; требуется отдельный тест с подтверждением пользователя.",
                         "Accessibility input dispatch / Shell input route",
                         "Tools.java; BuddyService.java; Shell.java",
-                        "Известный симптом: внешний внешнее приложение запускается, но ввод команды и возврат результата через Buddy не подтверждены.");
+                        "Известный симптом: внешнее приложение запускается, но ввод команды и возврат результата через Buddy не подтверждены.");
 
                 android.app.ActivityManager am =
                         (android.app.ActivityManager) app.getSystemService(Context.ACTIVITY_SERVICE);
