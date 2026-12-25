@@ -3276,6 +3276,19 @@ final class Tools {
             if (full == null) return text("The background screen shows nothing yet. Open an app with open_app first.");
             return picture(full);
         }
+        if (Build.VERSION.SDK_INT < 30) {
+            // Android 10 has no AccessibilityService.takeScreenshot(). Use the already-authorized
+            // shell-UID helper for a read-only physical-screen capture; never claim hidden-screen
+            // pixels are the phone's real display.
+            try {
+                byte[] png = Background.physicalFrame(svc);
+                Bitmap full = android.graphics.BitmapFactory.decodeByteArray(png, 0, png.length);
+                if (full == null) return text("Android 10 physical screenshot returned invalid image data.");
+                return picture(full);
+            } catch (java.io.IOException e) {
+                return text("Android 10 physical screenshot is unavailable: " + e.getMessage());
+            }
+        }
         try {
             return screenshotOnce();
         } catch (IllegalStateException e) { // too soon after "View steps" took its own: once more, a second later
