@@ -282,7 +282,7 @@ for _ in range(12):
     if len(fresh_frame) > 1000 and fresh_frame.startswith(b"\xff\xd8"):
         break
     time.sleep(0.5)
-    if len(fresh_frame) > 1000 and fresh_frame.startswith(b"\xff\xd8"):
+if len(fresh_frame) <= 1000 or not fresh_frame.startswith(b"\xff\xd8"):
     raise SystemExit("FAIL: display did not resume frame output after rest")
 print("PASS: rest snapshot is retained and frame output resumes after wake")
 
