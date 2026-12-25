@@ -7,8 +7,8 @@ setup = (root / "SetupActivity.java").read_text(encoding="utf-8")
 network = (root / "BuddyNetworkDiagnostics.java").read_text(encoding="utf-8")
 build = (root / "BuildInfo.java").read_text(encoding="utf-8")
 
-assert 'VERSION = "2.4.15"' in build
-assert "VERSION_CODE = 280" in build
+assert 'VERSION = "2.4.16"' in build
+assert "VERSION_CODE = 281" in build
 assert "private void showControlDiagnostics()" in setup
 assert 'addControlButton(actions, R.string.control_diagnostics, false, this::showControlDiagnostics)' in setup
 for required in (
@@ -52,4 +52,4 @@ assert "Prefs.token(app)" in setup and 'append("  \\"token' not in setup, (
 assert "portOpen" in network and "CONFLICT" in network, (
     "Port diagnostics must detect occupied ports without terminating their owner"
 )
-print("PASS: Buddy 2.4.15 full diagnostics probes, evidence/source attribution, read-only contract and Download TXT/JSON export")
+print("PASS: Buddy 2.4.16 full diagnostics probes, evidence/source attribution, read-only contract and Download TXT/JSON export")
