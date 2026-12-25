@@ -619,7 +619,11 @@ public class BuddyService extends AccessibilityService implements McpServer.Hand
         } catch (Exception ignored) {
         }
         if (runtime != null) {
-            runtime.stop();
+            // onUnbind clears accessWanted only for an orderly user disable. If the marker
+            // remains set, preserve the independent Shizuku helper for its bounded MCP grace
+            // period so Android can rebind Accessibility without tearing down Background too.
+            if (Prefs.accessWanted(this)) runtime.stopForAccessibilityRestart();
+            else runtime.stop();
             runtime = null;
         }
         main.removeCallbacks(updateCheck);
