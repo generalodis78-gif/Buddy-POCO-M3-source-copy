@@ -346,6 +346,19 @@ final class Background {
         }
     }
 
+    /**
+     * Physical-screen capture for Android 10. API 29 has no Accessibility screenshot API;
+     * the authorized shell-UID helper uses screencap. This never starts Shizuku or opens a UI.
+     */
+    static byte[] physicalFrame(Context c) throws IOException {
+        if (!alive(c)) {
+            throw new IOException("Shizuku helper is not running. Start Shizuku from USB ADB, then start Buddy's background module.");
+        }
+        byte[] image = request(c, "physical-frame", 10_000);
+        if (image.length == 0) throw new IOException("The shell helper returned an empty physical screenshot.");
+        return image;
+    }
+
     /** The chat's hidden display size in pixels; never substitute the phone's real-screen metrics. */
     static int[] size(Context c, String chat) throws IOException {
         String answer = call(c, "size\t" + chat).trim();
@@ -472,7 +485,8 @@ final class Background {
             String line = new String(head.toByteArray(), StandardCharsets.UTF_8);
             if (!line.startsWith("OK")) throw new IOException(line.startsWith("ERR ") ? line.substring(4) : "no answer");
             String rest = line.length() > 3 ? line.substring(3) : "";
-            if (!command.startsWith("frame\t") && !command.startsWith("exec\t")) return rest.getBytes(StandardCharsets.UTF_8);
+            if (!command.startsWith("frame\t") && !command.startsWith("exec\t")
+                    && !command.startsWith("physical-frame")) return rest.getBytes(StandardCharsets.UTF_8);
             int n = Integer.parseInt(rest.trim());
             byte[] body = new byte[n];
             for (int at = 0, r; at < n; at += r) {
