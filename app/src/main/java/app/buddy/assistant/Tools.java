@@ -1227,7 +1227,7 @@ final class Tools {
                     .put("text", "Android 10 cannot expose the Accessibility window tree on this hidden display. "
                             + "This read_screen result contains a live screenshot instead; element IDs are unavailable. "
                             + "Use image coordinates for tap and swipe. To inspect the phone's visible screen, call "
-                            + "read_screen with screen=\\"user\\" (read-only)."));
+                            + "read_screen with screen=\"user\" (read-only)."));
             JSONArray imageContent = captured.optJSONArray("content");
             if (imageContent != null) {
                 for (int i = 0; i < imageContent.length(); i++) content.put(imageContent.get(i));
