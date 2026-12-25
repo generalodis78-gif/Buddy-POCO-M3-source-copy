@@ -50,4 +50,22 @@ assert 'case "size":' in shell and 'return s.w + " " + s.h;' in shell, (
 assert 'call(c, "size\\t" + chat)' in background and "static int[] size(Context c, String chat)" in background, (
     "Background must parse the helper's dimensions for the current chat"
 )
+screenshot = tools.split("private JSONObject screenshot()", 1)[1].split(
+    "private JSONObject screenshotOnce()", 1
+)[0]
+assert "Build.VERSION.SDK_INT < 30" in screenshot, (
+    "API 29 must not call the Android 11 Accessibility screenshot API"
+)
+assert "Background.physicalFrame(svc)" in screenshot, (
+    "API 29 physical-screen reading must use the authorized shell helper"
+)
+assert "static byte[] physicalFrame(Context c)" in background and '"physical-frame"' in background, (
+    "Background must carry physical screenshot bytes over the authenticated helper protocol"
+)
+assert '"physical-frame".equals(a[0])' in shell and 'new ProcessBuilder("screencap", "-p")' in shell, (
+    "Shell must capture the physical Android 10 display as shell UID"
+)
+assert "lastMcpSuccess" in shell and "60_000L" in shell, (
+    "A transient MCP outage must not terminate the helper after two short probes"
+)
 print("PASS: Android 10 hidden-display typing and scrolling use the authenticated helper, correct display metrics, Termux-only diagnostics, and no automated Enter")
