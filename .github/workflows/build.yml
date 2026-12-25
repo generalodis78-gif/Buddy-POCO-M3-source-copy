@@ -86,6 +86,9 @@ jobs:
           assert "ShizukuBridge.start" in background and "ShizukuBridge.stop" in background, (
               "Background lifecycle must use the Shizuku bridge"
           )
+          assert "done.await(45, java.util.concurrent.TimeUnit.SECONDS)" in background, (
+              "Accessibility recovery must wait longer than the Shizuku helper health deadline"
+          )
           assert "i < 80" in shizuku and "Thread.sleep(500)" in shizuku, (
               "Shizuku health polling must outlast the helper's bounded MCP startup wait"
           )
