@@ -65,8 +65,11 @@ assert "static byte[] physicalFrame(Context c)" in background and '"physical-fra
 assert '"physical-frame".equals(a[0])' in shell and 'new ProcessBuilder("/system/bin/screencap", "-p", image.getAbsolutePath())' in shell, (
     "Shell must capture the physical Android 10 display to a bounded temporary file as shell UID"
 )
-assert 'waitFor(12, java.util.concurrent.TimeUnit.SECONDS)' in shell and 'image.delete()' in shell, (
+assert 'waitFor(20, java.util.concurrent.TimeUnit.SECONDS)' in shell and 'image.delete()' in shell, (
     "Physical screenshot capture must be time-bounded and clean up its temporary file"
+)
+assert 'request(c, "physical-frame", 25_000)' in background, (
+    "The authenticated request timeout must exceed the shell screencap deadline"
 )
 assert 'case "power":' in shell, "The helper must expose the actual power API selected for diagnostics"
 assert "Method device = api.getMethod(\"isInteractive\")" in shell, (
