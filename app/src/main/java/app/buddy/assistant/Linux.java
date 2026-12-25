@@ -79,6 +79,8 @@ final class Linux {
                 "--kill-on-exit", "--link2symlink", "-0",
                 "-r", root(c).getAbsolutePath(),
                 "-b", "/dev", "-b", "/proc", "-b", "/sys",
+                // OpenAI Tunnel credentials/config live in app-private storage, outside the replaceable Alpine rootfs.
+                // The bind mount makes them readable to tunnel-client without putting secrets in argv or YAML literals.
                 // one sound card, "Buddy microphone" (Android hides its own): programs then try to record, and
                 // recording goes through Buddy's stand-in arecord/rec (MicServer)
                 "-b", root(c).getAbsolutePath() + "/etc/buddy/asound-cards:/proc/asound/cards",
@@ -93,10 +95,27 @@ final class Linux {
     }
 
     static ProcessBuilder builder(Context c, String... cmd) {
+        return builder(c, command(c, cmd));
+    }
+
+    /** Run a single trusted child with an extra bind mount; do not expose tunnel credentials to general Linux tools. */
+    static ProcessBuilder builderWithBind(Context c, File source, String target, String... cmd) {
+        if (source == null || !source.isDirectory() || target == null || target.isEmpty()) {
+            throw new IllegalArgumentException("A valid private bind mount is required.");
+        }
+        List<String> args = command(c, cmd);
+        int env = args.indexOf("/usr/bin/env");
+        if (env < 0) throw new IllegalStateException("Buddy Linux command has no environment boundary.");
+        args.add(env, "-b");
+        args.add(env + 1, source.getAbsolutePath() + ":" + target);
+        return builder(c, args);
+    }
+
+    private static ProcessBuilder builder(Context c, List<String> args) {
         String lib = c.getApplicationInfo().nativeLibraryDir;
         File tmp = new File(c.getCacheDir(), "proot");
         tmp.mkdirs();
-        ProcessBuilder pb = new ProcessBuilder(command(c, cmd));
+        ProcessBuilder pb = new ProcessBuilder(args);
         pb.environment().put("PROOT_LOADER", lib + "/libproot-loader.so");
         pb.environment().put("PROOT_TMP_DIR", tmp.getAbsolutePath());
         pb.environment().put("LD_LIBRARY_PATH", lib);

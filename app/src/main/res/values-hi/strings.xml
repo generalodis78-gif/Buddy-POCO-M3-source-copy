@@ -65,7 +65,6 @@
     <string name="onboarding_agents_done_title">तैयार है</string>
     <string name="onboarding_agents_done">%1$s इंस्टॉल है और उसमें साइन इन हो चुका है.</string>
     <string name="onboarding_agents_done_both">Claude Code और Codex इंस्टॉल हैं और दोनों में साइन इन हो चुका है.</string>
-    <string name="onboarding_agents_text">Buddy, ऐप के अंदर ही %1$s इंस्टॉल करता है. इसके बाद आपको सिर्फ़ एक बार साइन इन करना होगा. Termux की ज़रूरत नहीं.</string>
     <string name="onboarding_agent_names_both">Claude Code और Codex</string>
     <string name="onboarding_agent_ready">तैयार · %1$s</string>
     <string name="onboarding_agent_free_models">मुफ़्त मॉडल</string>
@@ -847,8 +846,6 @@
     <string name="codex_pair_failed">पेयरिंग कोड नहीं मिल सका: %1$s</string>
     <string name="codex_keeps_stopping">Codex सेशन बार-बार रुक रहा है: %1$s</string>
     <string name="ssh_keeps_stopping">SSH सर्वर बार-बार रुक रहा है: %1$s</string>
-    <string name="ssh_key_added">हो गया. Termux से Buddy का Linux खोलने के लिए ssh buddy टाइप करें.</string>
-    <string name="ssh_code_expired">यह कमांड पहले ही इस्तेमाल हो चुका है या 10 मिनट से पुराना है. इसे Buddy की सेटिंग में फिर से कॉपी करें.</string>
 
     <!-- ===== Settings, the built-in Linux, terminal and sessions (SetupActivity, Linux, Terminal*, MonitorActivity) ===== -->
 
@@ -955,9 +952,6 @@
 
     <!-- Settings screen: Phone tools in your own sessions (MCP server). -->
     <string name="setup_phone_tools">आपके अपने सेशन में फ़ोन टूल</string>
-    <string name="setup_phone_tools_info">Buddy के फ़ोन टूल इस फ़ोन पर एक सामान्य MCP सर्वर हैं. फ़ोन के किसी टर्मिनल (जैसे Termux) में इसे एक बार चलाएं. इसके बाद उस एजेंट को हर सेशन में फ़ोन टूल मिलेंगे, बबल के बिना भी.</string>
-    <string name="setup_copy_command">कमांड कॉपी करें</string>
-    <string name="setup_command_copied">कॉपी किया गया. इसे अपने टर्मिनल में चिपकाएं.</string>
     <string name="setup_outside_background">बैकग्राउंड में काम करें</string>
     <string name="setup_outside_background_info">आपके अपने सेशन के एजेंट एक छिपी स्क्रीन पर काम करते हैं, जैसे बैकग्राउंड मोड वाली चैट: आप फ़ोन इस्तेमाल करते रहते हैं, और फ़ोन लॉक होने पर भी वे चलते रहते हैं। कार्ड और सवाल फिर भी आपके पास आते हैं। जिस कदम में आपकी ज़रूरत हो, जैसे साइन-इन, उसका ऐप आपकी स्क्रीन पर आ जाता है। बैकग्राउंड मोड सेट होना चाहिए।</string>
     <string name="setup_tailnet">Tailscale पर फ़ोन टूल</string>
@@ -1009,13 +1003,7 @@
     <string name="setup_codex_session_info">फ़ोन टूल के साथ Buddy के अंदर चलने वाला Codex. इसे इस फ़ोन या किसी कंप्यूटर पर ChatGPT ऐप (Codex) से इस्तेमाल करें. Codex का सैंडबॉक्स यहां नहीं चल सकता, इसलिए डिफ़ॉल्ट अनुमतियों में यह हर कमांड से पहले पूछता है.</string>
     <string name="setup_codex_active">चल रहा है · ChatGPT में “localhost”</string>
     <string name="setup_codex_pair">डिवाइस पेयर करें</string>
-    <string name="setup_ssh">Termux से SSH</string>
-    <string name="setup_ssh_info">SSH के ज़रिए Termux से Buddy का Linux इस्तेमाल करें. सिर्फ़ इस फ़ोन के ऐप ही कनेक्ट कर सकते हैं, और वह भी सिर्फ़ कुंजी से.</string>
-    <string name="setup_ssh_active">चल रहा है · पोर्ट %1$d</string>
-    <string name="setup_ssh_how">यह कमांड कॉपी करें और 10 मिनट के अंदर Termux में एक बार चलाएं. उसके बाद, Buddy का Linux खोलने के लिए Termux में ssh buddy टाइप करें.</string>
 
-    <!-- Settings screen: chats left over from when Buddy ran its agents in Termux. -->
-    <string name="setup_old_chats_title">Termux की पुरानी चैट हटाएं</string>
     <plurals name="setup_old_chats_body">
         <item quantity="one">Buddy का अपना Linux आने से पहले की %1$d चैट. एजेंट इसे जारी नहीं रख सकते.</item>
         <item quantity="other">Buddy का अपना Linux आने से पहले की %1$d चैट. एजेंट इन्हें जारी नहीं रख सकते.</item>
@@ -1066,7 +1054,6 @@
     <string name="setup_dev_mode">नई चैट में Linux टूल</string>
     <string name="setup_dev_mode_info">Linux टूल से एजेंट कमांड चला सकता है, पैकेज इंस्टॉल कर सकता है और ~/.buddy/work में फ़ाइलों में बदलाव कर सकता है, ताकि वह ऐप बना सके. नई चैट इसी सेटिंग के साथ शुरू होती हैं; हर चैट में इसे उसके टाइटल के नीचे बदला जा सकता है.</string>
     <string name="setup_agents_tap">एजेंट को Buddy की स्क्रीन पर टैप करने दें</string>
-    <string name="setup_agents_tap_info">किसी एजेंट के साथ Buddy को परखने के लिए (उदाहरण के लिए Termux में फ़ोन टूल के साथ Claude Code)। तब एजेंट चैट सूची, कोई चैट और यह सेटिंग स्क्रीन इस्तेमाल कर सकते हैं। जो कुछ भी तय करता है कि वे क्या कर सकते हैं, वह आपका ही रहता है: बबल, स्वीकृति कार्ड, Linux टूल, चैट विकल्प और शेड्यूल, और ऐप अनुमतियों, कुंजियों, नियमों, स्किल, बैकग्राउंड मोड और बैकअप की स्क्रीन।</string>
     <string name="setup_ask_new_apps">हर नए ऐप के बारे में पूछें</string>
     <string name="setup_ask_new_apps_info">जब कोई एजेंट पहली बार किसी ऐसे ऐप में काम करता है जिसे आपने %1$s में सेट नहीं किया है, तो Buddy पूछता है कि वह वहाँ अपने आप काम करे या पहले आपसे पूछे, और उस ऐप के लिए आपका जवाब रखता है. केवल पूछें वाली चैट में, और बैंकिंग व भुगतान ऐप, सेटिंग्स और ऐप स्टोर के लिए कभी नहीं, जो हमेशा पूछते हैं.</string>
     <string name="first_app_question">कोई एजेंट पहली बार %1$s में काम कर रहा है. क्या वह वहाँ अपने आप काम करे, या पहले आपसे पूछे? इसे बाद में %2$s में बदल सकते हैं.</string>

@@ -90,7 +90,6 @@
     <!-- Same as onboarding_agents_done, when both Claude Code and Codex are set up. -->
     <string name="onboarding_agents_done_both">Claude Code và Codex đã được cài và đăng nhập.</string>
     <!-- %1$s = the agent's name (Claude Code, Codex, OpenCode, Antigravity, Grok) or onboarding_agent_names_both. -->
-    <string name="onboarding_agents_text">Buddy cài %1$s ngay trong ứng dụng, rồi bạn đăng nhập một lần. Không cần Termux.</string>
     <!-- Both agents together, inserted as %1$s into onboarding_agents_text. -->
     <string name="onboarding_agent_names_both">Claude Code và Codex</string>
     <!-- Agent card status lines: small lowercase mono text, one line. -->
@@ -1184,10 +1183,6 @@
     <string name="codex_keeps_stopping">Phiên Codex cứ bị dừng: %1$s</string>
     <!-- %1$s = the server's last message, in English. -->
     <string name="ssh_keeps_stopping">Máy chủ SSH cứ bị dừng: %1$s</string>
-    <!-- Shown in Termux after the copied command ran, and as a toast. "ssh buddy" is a command: keep it as is. -->
-    <string name="ssh_key_added">Xong. Để mở Linux của Buddy từ Termux, hãy gõ ssh buddy.</string>
-    <!-- Shown in Termux when the copied command was already used or is too old. -->
-    <string name="ssh_code_expired">Lệnh này đã được dùng hoặc đã quá 10 phút. Hãy sao chép lại trong Cài đặt của Buddy.</string>
 
     <!-- ===== Settings, the built-in Linux, terminal and sessions (SetupActivity, Linux, Terminal*, MonitorActivity) ===== -->
 
@@ -1328,10 +1323,7 @@
 
     <!-- Settings screen: Phone tools in your own sessions (MCP server). -->
     <string name="setup_phone_tools">Công cụ điện thoại trong phiên của riêng bạn</string>
-    <string name="setup_phone_tools_info">Công cụ điện thoại của Buddy là một máy chủ MCP bình thường trên điện thoại này. Chạy lệnh này một lần trong terminal trên điện thoại (ví dụ Termux) và agent đó sẽ có công cụ điện thoại trong mọi phiên, kể cả khi không có bong bóng.</string>
     <!-- Button. -->
-    <string name="setup_copy_command">Sao chép lệnh</string>
-    <string name="setup_command_copied">Đã sao chép. Hãy dán vào terminal của bạn.</string>
     <string name="setup_outside_background">Làm việc ở chế độ nền</string>
     <string name="setup_outside_background_info">Tác nhân trong phiên của riêng bạn làm việc trên một màn hình ẩn, như cuộc trò chuyện ở chế độ nền: bạn vẫn dùng điện thoại, và chúng tiếp tục cả khi máy khóa. Thẻ và câu hỏi vẫn đến với bạn. Bước cần chính mắt bạn, như đăng nhập, sẽ đưa ứng dụng lên màn hình của bạn. Cần thiết lập chế độ nền.</string>
     <string name="setup_tailnet">Công cụ điện thoại qua Tailscale</string>
@@ -1396,16 +1388,9 @@
     <!-- Status, lowercase. "localhost" is the name ChatGPT shows for Buddy: keep it as is. -->
     <string name="setup_codex_active">đang chạy · “localhost” trong ChatGPT</string>
     <string name="setup_codex_pair">Ghép nối thiết bị</string>
-    <!-- SSH: the standard way to sign in to a computer's terminal from another program. Termux is an Android terminal app. -->
-    <string name="setup_ssh">SSH từ Termux</string>
-    <string name="setup_ssh_info">Dùng Linux của Buddy từ Termux, qua SSH. Chỉ ứng dụng trên điện thoại này mới kết nối được, và chỉ khi có khóa.</string>
     <!-- Status, lowercase. %1$d = a port number. -->
-    <string name="setup_ssh_active">đang chạy · cổng %1$d</string>
     <!-- "ssh buddy" is a command: keep it as is. -->
-    <string name="setup_ssh_how">Sao chép lệnh này và chạy một lần trong Termux, trong vòng 10 phút. Sau đó, gõ ssh buddy trong Termux để mở Linux của Buddy.</string>
 
-    <!-- Settings screen: chats left over from when Buddy ran its agents in Termux. -->
-    <string name="setup_old_chats_title">Gỡ các cuộc trò chuyện Termux cũ</string>
     <plurals name="setup_old_chats_body">
         <item quantity="other">%1$d cuộc trò chuyện từ trước khi Buddy có Linux riêng. Agent không thể tiếp tục chúng.</item>
     </plurals>
@@ -1475,7 +1460,6 @@
     <string name="setup_dev_mode_info">Công cụ Linux cho agent chạy lệnh, cài gói và sửa tệp trong ~/.buddy/work, nên nó có thể dựng ứng dụng. Các cuộc trò chuyện mới bắt đầu với cài đặt này; mỗi cuộc trò chuyện có thể đổi nó dưới tiêu đề.</string>
     <string name="setup_agents_tap">Cho agent nhấn vào màn hình của Buddy</string>
     <!-- "App permissions" is the name of a screen in Buddy. -->
-    <string name="setup_agents_tap_info">Để thử Buddy với một tác nhân (ví dụ Claude Code trong Termux với các công cụ điện thoại). Khi đó các tác nhân có thể dùng danh sách trò chuyện, một cuộc trò chuyện và màn hình Cài đặt này. Mọi thứ quyết định chúng được làm gì vẫn là của bạn: bong bóng, thẻ phê duyệt, công cụ Linux, tùy chọn trò chuyện và lịch, cùng các màn hình quyền ứng dụng, khóa, quy tắc, kỹ năng, chế độ nền và sao lưu.</string>
     <string name="setup_ask_new_apps">Hỏi về từng ứng dụng mới</string>
     <string name="setup_ask_new_apps_info">Lần đầu một tác nhân làm việc trong ứng dụng bạn chưa đặt trong %1$s, Buddy hỏi nó được tự làm ở đó hay phải hỏi bạn trước, và giữ câu trả lời cho ứng dụng đó. Chỉ trong các cuộc trò chuyện ở chế độ Hỏi, và không bao giờ cho ứng dụng ngân hàng và thanh toán, Cài đặt và cửa hàng ứng dụng, vốn luôn hỏi.</string>
     <string name="first_app_question">Đây là lần đầu một tác nhân làm việc trong %1$s. Nó được tự làm ở đó, hay phải hỏi bạn trước? Bạn có thể đổi sau trong %2$s.</string>
