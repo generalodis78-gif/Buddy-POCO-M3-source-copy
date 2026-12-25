@@ -3,13 +3,16 @@ package app.buddy.assistant;
 import android.app.Dialog;
 import android.content.ClipData;
 import android.content.Context;
+import android.content.ContentValues;
 import android.content.ClipboardManager;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.PowerManager;
+import android.os.Environment;
 import android.provider.Settings;
+import android.provider.MediaStore;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.view.Gravity;
@@ -22,6 +25,11 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -664,33 +672,268 @@ public class SetupActivity extends Screen implements Account.Listener, RemoteSes
         }, 1200);
     }
 
+    /**
+     * Full, read-only diagnostic snapshot. It never starts/stops services, changes permissions, or
+     * exposes tokens, keys, chat contents, screen contents, or notification contents.
+     */
     private void showControlDiagnostics() {
-        Toast.makeText(this, "Проверка портов выполняется…", Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, "Полная диагностика выполняется…", Toast.LENGTH_SHORT).show();
         final Context app = getApplicationContext();
         new Thread(() -> {
-            List<BuddyNetworkDiagnostics.PortStatus> results = BuddyNetworkDiagnostics.inspect(app);
-            runOnUiThread(() -> {
-                if (isFinishing() || isDestroyed()) return;
-                StringBuilder report = new StringBuilder();
+            final List<String[]> checks = new ArrayList<>();
+            final String stamp = new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(new Date());
+            final String created = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z", Locale.US).format(new Date());
+            try {
                 BuddyService service = BuddyService.get();
-                report.append(getString(R.string.control_service)).append(": ")
-                        .append(service == null ? getString(R.string.control_state_stopped) : getString(R.string.control_state_active))
-                        .append("\n");
-                report.append(getString(R.string.control_linux)).append(": ")
-                        .append(Linux.installed(this) ? getString(R.string.control_state_active) : getString(R.string.control_state_stopped))
-                        .append("\n");
-                for (BuddyNetworkDiagnostics.PortStatus p : results) {
-                    report.append("\n").append(getString(p.label)).append(" : ").append(p.port)
-                            .append(" — ").append(controlStateText(p.state));
-                    if (!p.detail.isEmpty()) report.append("\n").append(p.detail);
+                String enabled = Settings.Secure.getString(app.getContentResolver(),
+                        Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+                String component = new android.content.ComponentName(app, BuddyService.class).flattenToString();
+                boolean a11yEnabled = enabled != null && enabled.toLowerCase(Locale.ROOT)
+                        .contains(component.toLowerCase(Locale.ROOT));
+                addDiagnostic(checks, "Accessibility: включение в Android", a11yEnabled ? "PASS" : "FAIL",
+                        a11yEnabled ? "Компонент Buddy присутствует в enabled_accessibility_services."
+                                : "Компонент Buddy отсутствует в enabled_accessibility_services.",
+                        "Android Settings.Secure / BuddyService", "BuddyService.java; SetupState.java",
+                        "Без включённой службы Buddy не получает события специальных возможностей.");
+                addDiagnostic(checks, "Accessibility: подключённый экземпляр", service != null ? "PASS" : "FAIL",
+                        service != null ? "BuddyService.get() вернул активный экземпляр."
+                                : "BuddyService.get() вернул null; включённое разрешение не доказывает привязку службы.",
+                        "Жизненный цикл AccessibilityService", "BuddyService.java; BuddyRuntime.java",
+                        "Без активного экземпляра недоступны операции, зависящие от Accessibility.");
+
+                boolean linuxInstalled = Linux.installed(app);
+                addDiagnostic(checks, "Встроенная Linux-среда", linuxInstalled ? "PASS" : "FAIL",
+                        linuxInstalled ? "Linux.installed() подтверждает наличие среды." : "Linux.installed() вернул false.",
+                        "Проверка установки Linux", "Linux.java; Helper.java",
+                        "Без среды Linux не запускаются встроенный терминал и Linux-инструменты.");
+                if (linuxInstalled) {
+                    long t0 = System.currentTimeMillis();
+                    String output;
+                    try {
+                        output = Linux.exec(app, "uname -a; id", 12);
+                        boolean commandOk = output != null && output.trim().endsWith("[exit 0]");
+                        String safeOutput = output == null ? "Нет вывода." : output.trim();
+                        if (safeOutput.length() > 900) safeOutput = safeOutput.substring(0, 900);
+                        addDiagnostic(checks, "Linux: выполнение тестовой команды", commandOk ? "PASS" : "FAIL",
+                                "Время: " + (System.currentTimeMillis() - t0) + " мс. Вывод: " + safeOutput,
+                                "Linux.exec() / встроенная оболочка", "Linux.java; Shell.java; Helper.java",
+                                "При отказе исследовать запуск процесса, оболочку и состояние Linux helper.");
+                    } catch (Throwable e) {
+                        addDiagnostic(checks, "Linux: выполнение тестовой команды", "FAIL",
+                                diagnosticException(e), "Linux.exec() / встроенная оболочка",
+                                "Linux.java; Shell.java; Helper.java",
+                                "Сбой выполнения команды внутри встроенной Linux-среды.");
+                    }
+                } else {
+                    addDiagnostic(checks, "Linux: выполнение тестовой команды", "SKIP",
+                            "Тест пропущен: Linux-среда не установлена.", "Предварительное условие",
+                            "Linux.java", "Сначала требуется восстановить установку Linux.");
                 }
-                new android.app.AlertDialog.Builder(this)
-                        .setTitle(R.string.control_report_title)
-                        .setMessage(report.toString())
-                        .setPositiveButton(android.R.string.ok, null)
-                        .show();
-            });
-        }, "buddy-control-report").start();
+
+                boolean paired = Prefs.backgroundPaired(app);
+                boolean helperAlive = paired && Background.alive(app);
+                addDiagnostic(checks, "Background helper", helperAlive ? "PASS" : paired ? "FAIL" : "WARN",
+                        "Pairing=" + paired + "; Background.alive()=" + helperAlive,
+                        "Background helper lifecycle", "Background.java; ShizukuBridge.java; Shell.java",
+                        "При paired=true и alive=false исследовать запуск helper, Shizuku binding и watchdog.");
+
+                boolean tokenPresent = Prefs.token(app) != null && !Prefs.token(app).trim().isEmpty();
+                addDiagnostic(checks, "MCP token", tokenPresent ? "PASS" : "FAIL",
+                        tokenPresent ? "Токен задан; значение намеренно не включено в отчёт."
+                                : "Токен отсутствует или пуст.",
+                        "Локальная конфигурация MCP", "Prefs.java; McpServer.java",
+                        "Без токена авторизованные MCP-вызовы не смогут пройти проверку.");
+                boolean mcpListening = service != null && service.mcpLocalListening();
+                String mcpError = service == null ? "BuddyService недоступен." : service.mcpLocalError();
+                addDiagnostic(checks, "MCP localhost:8765", mcpListening ? "PASS" : "FAIL",
+                        "mcpLocalListening=" + mcpListening + (mcpError == null || mcpError.trim().isEmpty()
+                                ? "" : "; detail=" + mcpError),
+                        "MCP local listener", "BuddyService.java; McpServer.java",
+                        "При отказе исследовать запуск MCP listener, сокет и обработчик /mcp.");
+
+                boolean tunnelConfigured = OpenAiTunnel.configured(app);
+                boolean tunnelRunning = OpenAiTunnel.running();
+                String tunnelState = OpenAiTunnel.state(app);
+                addDiagnostic(checks, "OpenAI Secure MCP Tunnel", tunnelRunning ? "PASS"
+                                : tunnelConfigured ? "FAIL" : "WARN",
+                        "configured=" + tunnelConfigured + "; running=" + tunnelRunning + "; state=" + tunnelState,
+                        "OpenAiTunnel runtime", "OpenAiTunnel.java; BuddyRuntime.java",
+                        "Если туннель настроен, но не запущен, исследовать старт клиента, авторизацию и сетевой маршрут. Секреты не выводятся.");
+
+                for (BuddyNetworkDiagnostics.PortStatus p : BuddyNetworkDiagnostics.inspect(app)) {
+                    String status;
+                    switch (p.state) {
+                        case ACTIVE: status = "PASS"; break;
+                        case OFF: status = "WARN"; break;
+                        case STOPPED: status = "WARN"; break;
+                        default: status = "FAIL"; break;
+                    }
+                    String detail = p.detail == null || p.detail.isEmpty() ? "Состояние=" + p.state : p.detail;
+                    addDiagnostic(checks, "Порт " + p.port + " (" + app.getString(p.label) + ")", status,
+                            detail, "TCP listener / BuddyNetworkDiagnostics",
+                            "BuddyNetworkDiagnostics.java; соответствующий сервис",
+                            "При CONFLICT порт занят чужим процессом; Buddy не должен завершать его. При ERROR проверить владельца listener и журнал запуска.");
+                }
+
+                PowerManager pm = (PowerManager) app.getSystemService(Context.POWER_SERVICE);
+                boolean batteryOk = pm != null && pm.isIgnoringBatteryOptimizations(app.getPackageName());
+                addDiagnostic(checks, "Исключение из оптимизации батареи", batteryOk ? "PASS" : "WARN",
+                        "isIgnoringBatteryOptimizations=" + batteryOk,
+                        "Android PowerManager", "SetupState.java; Background.java",
+                        "Без исключения MIUI/Android могут ограничивать длительную фоновую работу.");
+
+                android.app.ActivityManager am =
+                        (android.app.ActivityManager) app.getSystemService(Context.ACTIVITY_SERVICE);
+                android.app.ActivityManager.MemoryInfo mi = new android.app.ActivityManager.MemoryInfo();
+                if (am != null) am.getMemoryInfo(mi);
+                android.os.StatFs fs = new android.os.StatFs(app.getFilesDir().getPath());
+                addDiagnostic(checks, "Ресурсы устройства", "INFO",
+                        "RAM available=" + android.text.format.Formatter.formatShortFileSize(app, mi.availMem)
+                                + "; lowMemory=" + mi.lowMemory
+                                + "; app storage available=" + android.text.format.Formatter.formatShortFileSize(
+                                app, fs.getAvailableBytes()),
+                        "Android ActivityManager / StatFs", "Android system",
+                        "Низкая память или нехватка места могут приводить к остановке фоновых процессов и сбоям установки.");
+
+                final String report = buildDiagnosticText(app, created, checks);
+                final String json = buildDiagnosticJson(app, created, checks);
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    new android.app.AlertDialog.Builder(this)
+                            .setTitle("Полная диагностика Buddy")
+                            .setMessage(report)
+                            .setPositiveButton("Сохранить TXT + JSON", (dialog, which) -> {
+                                new Thread(() -> {
+                                    try {
+                                        saveDiagnosticFile(app, "Buddy-diagnostics-" + stamp + ".txt",
+                                                "text/plain", report);
+                                        saveDiagnosticFile(app, "Buddy-diagnostics-" + stamp + ".json",
+                                                "application/json", json);
+                                        runOnUiThread(() -> Toast.makeText(this,
+                                                "Отчёты сохранены в Download/Buddy/", Toast.LENGTH_LONG).show());
+                                    } catch (Exception e) {
+                                        runOnUiThread(() -> new android.app.AlertDialog.Builder(this)
+                                                .setTitle("Не удалось сохранить отчёт")
+                                                .setMessage(diagnosticException(e))
+                                                .setPositiveButton(android.R.string.ok, null).show());
+                                    }
+                                }, "buddy-diagnostics-save").start();
+                            })
+                            .setNegativeButton(android.R.string.ok, null)
+                            .show();
+                });
+            } catch (Throwable e) {
+                final String failure = diagnosticException(e);
+                runOnUiThread(() -> new android.app.AlertDialog.Builder(this)
+                        .setTitle("Ошибка полной диагностики")
+                        .setMessage(failure)
+                        .setPositiveButton(android.R.string.ok, null).show());
+            }
+        }, "buddy-full-diagnostics").start();
+    }
+
+    private static void addDiagnostic(List<String[]> rows, String name, String status, String evidence,
+                                      String component, String files, String impact) {
+        rows.add(new String[]{name, status, evidence, component, files, impact});
+    }
+
+    private static String diagnosticException(Throwable error) {
+        StringBuilder b = new StringBuilder(error.getClass().getName());
+        if (error.getMessage() != null) b.append(": ").append(error.getMessage());
+        java.io.StringWriter sw = new java.io.StringWriter();
+        error.printStackTrace(new java.io.PrintWriter(sw));
+        String trace = sw.toString();
+        if (trace.length() > 2200) trace = trace.substring(0, 2200);
+        return b.append("\n").append(trace).toString();
+    }
+
+    private static String buildDiagnosticText(Context c, String created, List<String[]> rows) {
+        StringBuilder b = new StringBuilder();
+        b.append("BUDDY FULL DIAGNOSTIC REPORT\nCreated: ").append(created)
+                .append("\nVersion: ").append(BuildInfo.VERSION).append(" (code ").append(BuildInfo.VERSION_CODE).append(")")
+                .append("\nPackage: ").append(c.getPackageName())
+                .append("\nDevice: ").append(Build.MANUFACTURER).append(" ").append(Build.MODEL)
+                .append("\nAndroid: ").append(Build.VERSION.RELEASE).append(" / API ").append(Build.VERSION.SDK_INT)
+                .append("\nABI: ").append(Build.SUPPORTED_ABIS.length == 0 ? "unknown" : Build.SUPPORTED_ABIS[0])
+                .append("\n\nSTATUS: PASS=confirmed, FAIL=check failed, WARN=off/not configured, INFO=information.\n");
+        int failures = 0;
+        for (String[] r : rows) if ("FAIL".equals(r[1])) failures++;
+        b.append("Confirmed failures: ").append(failures).append("\n");
+        for (String[] r : rows) {
+            b.append("\n[").append(r[1]).append("] ").append(r[0])
+                    .append("\nEvidence: ").append(r[2])
+                    .append("\nComponent: ").append(r[3])
+                    .append("\nSource areas to inspect: ").append(r[4])
+                    .append("\nImpact / next investigation: ").append(r[5]).append("\n");
+        }
+        b.append("\nPrivacy: MCP tokens, runtime API keys, chat messages, screen contents and notification contents are excluded.\n")
+                .append("Diagnostic findings identify evidence and investigation areas; they do not claim an unproven root cause.\n");
+        return b.toString();
+    }
+
+    private static String buildDiagnosticJson(Context c, String created, List<String[]> rows) {
+        StringBuilder b = new StringBuilder("{\n  \"schema\": \"buddy-diagnostics-v1\",\n");
+        b.append("  \"created\": \"").append(jsonEscape(created)).append("\",\n")
+                .append("  \"version\": \"").append(jsonEscape(BuildInfo.VERSION)).append("\",\n")
+                .append("  \"versionCode\": ").append(BuildInfo.VERSION_CODE).append(",\n")
+                .append("  \"package\": \"").append(jsonEscape(c.getPackageName())).append("\",\n")
+                .append("  \"device\": \"").append(jsonEscape(Build.MANUFACTURER + " " + Build.MODEL)).append("\",\n")
+                .append("  \"android\": \"").append(jsonEscape(Build.VERSION.RELEASE)).append("\",\n")
+                .append("  \"api\": ").append(Build.VERSION.SDK_INT).append(",\n  \"checks\": [\n");
+        for (int i = 0; i < rows.size(); i++) {
+            String[] r = rows.get(i);
+            if (i > 0) b.append(",\n");
+            b.append("    {\"name\":\"").append(jsonEscape(r[0])).append("\",")
+                    .append("\"status\":\"").append(jsonEscape(r[1])).append("\",")
+                    .append("\"evidence\":\"").append(jsonEscape(r[2])).append("\",")
+                    .append("\"component\":\"").append(jsonEscape(r[3])).append("\",")
+                    .append("\"sourceAreas\":\"").append(jsonEscape(r[4])).append("\",")
+                    .append("\"impact\":\"").append(jsonEscape(r[5])).append("\"}");
+        }
+        return b.append("\n  ]\n}\n").toString();
+    }
+
+    private static String jsonEscape(String value) {
+        if (value == null) return "";
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < value.length(); i++) {
+            char ch = value.charAt(i);
+            switch (ch) {
+                case '\\': b.append("\\\\"); break;
+                case '"': b.append("\\\""); break;
+                case '\n': b.append("\\n"); break;
+                case '\r': b.append("\\r"); break;
+                case '\t': b.append("\\t"); break;
+                default: if (ch >= 0x20) b.append(ch);
+            }
+        }
+        return b.toString();
+    }
+
+    /** Android 10+ scoped-storage export; files are created only in Download/Buddy. */
+    private static void saveDiagnosticFile(Context c, String name, String mime, String content) throws Exception {
+        ContentValues values = new ContentValues();
+        values.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+        values.put(MediaStore.MediaColumns.MIME_TYPE, mime);
+        values.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Buddy");
+        values.put(MediaStore.MediaColumns.IS_PENDING, 1);
+        Uri uri = c.getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+        if (uri == null) throw new java.io.IOException("MediaStore did not create a Download item.");
+        boolean complete = false;
+        try (OutputStream out = c.getContentResolver().openOutputStream(uri)) {
+            if (out == null) throw new java.io.IOException("Could not open report output stream.");
+            out.write(content.getBytes(StandardCharsets.UTF_8));
+            out.flush();
+            complete = true;
+        } finally {
+            if (complete) {
+                ContentValues ready = new ContentValues();
+                ready.put(MediaStore.MediaColumns.IS_PENDING, 0);
+                c.getContentResolver().update(uri, ready, null, null);
+            } else {
+                c.getContentResolver().delete(uri, null, null);
+            }
+        }
     }
 
     private void appearanceSection() {
