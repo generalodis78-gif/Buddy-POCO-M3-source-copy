@@ -161,7 +161,7 @@ if not ready:
 # Android 10 has no Accessibility screenshot API. Verify the shell-UID helper can
 # capture the physical display separately from the hidden virtual display.
 physical_png = helper("physical-frame")
-if len(physical_png) <= 1000 or not physical_png.startswith(b"\\x89PNG\\r\\n\\x1a\\n"):
+if len(physical_png) <= 1000 or not physical_png.startswith(b"\x89PNG\r\n\x1a\n"):
     raise SystemExit(f"FAIL: physical display screencap did not return a valid PNG ({len(physical_png)} bytes)")
 print(f"PASS: physical display screenshot captured through shell helper ({len(physical_png)} bytes)")
 
