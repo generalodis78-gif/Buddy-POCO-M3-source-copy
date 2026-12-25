@@ -65,7 +65,6 @@
     <string name="onboarding_agents_done_title">Klaar</string>
     <string name="onboarding_agents_done">%1$s is geïnstalleerd en ingelogd.</string>
     <string name="onboarding_agents_done_both">Claude Code en Codex zijn geïnstalleerd en ingelogd.</string>
-    <string name="onboarding_agents_text">Buddy installeert %1$s in de app, daarna log je één keer in. Termux is niet nodig.</string>
     <string name="onboarding_agent_names_both">Claude Code en Codex</string>
     <!-- Agent card status lines: small lowercase mono text, one line. -->
     <string name="onboarding_agent_ready">klaar · %1$s</string>
@@ -851,8 +850,6 @@
     <string name="codex_pair_failed">Kan geen koppelcode ophalen: %1$s</string>
     <string name="codex_keeps_stopping">De Codex-sessie stopt steeds: %1$s</string>
     <string name="ssh_keeps_stopping">De SSH-server stopt steeds: %1$s</string>
-    <string name="ssh_key_added">Klaar. Typ ssh buddy om Buddy\'s Linux vanuit Termux te openen.</string>
-    <string name="ssh_code_expired">Deze opdracht is al gebruikt of is ouder dan 10 minuten. Kopieer hem opnieuw in de Instellingen van Buddy.</string>
 
     <!-- ===== Settings, the built-in Linux, terminal and sessions (SetupActivity, Linux, Terminal*, MonitorActivity) ===== -->
 
@@ -961,9 +958,6 @@
 
     <!-- Settings screen: Phone tools in your own sessions (MCP server). -->
     <string name="setup_phone_tools">Telefoontools in je eigen sessies</string>
-    <string name="setup_phone_tools_info">De telefoontools van Buddy zijn een gewone MCP-server op deze telefoon. Voer deze opdracht één keer uit in een terminal op de telefoon (bijvoorbeeld in Termux), dan krijgt de agent daar de telefoontools in elke sessie, ook zonder de bubbel.</string>
-    <string name="setup_copy_command">Opdracht kopiëren</string>
-    <string name="setup_command_copied">Gekopieerd. Plak het in je terminal.</string>
     <string name="setup_outside_background">Op de achtergrond werken</string>
     <string name="setup_outside_background_info">Agents in je eigen sessies werken op een verborgen scherm, zoals een chat in achtergrondmodus: je blijft je telefoon gebruiken, en zij gaan door als hij vergrendeld is. Kaarten en vragen komen nog steeds bij jou. Een stap voor je eigen ogen, zoals inloggen, brengt de app naar je scherm. Achtergrondmodus moet ingesteld zijn.</string>
     <string name="setup_tailnet">Telefoontools via Tailscale</string>
@@ -1015,13 +1009,7 @@
     <string name="setup_codex_session_info">Codex met de telefoontools, binnen Buddy. Gebruik het vanuit de ChatGPT-app (Codex) op deze telefoon of op een computer. De sandbox van Codex werkt hier niet, dus met standaardrechten vraagt het voor elke opdracht toestemming.</string>
     <string name="setup_codex_active">actief · “localhost” in ChatGPT</string>
     <string name="setup_codex_pair">Apparaat koppelen</string>
-    <string name="setup_ssh">SSH vanuit Termux</string>
-    <string name="setup_ssh_info">Gebruik Buddy\'s Linux vanuit Termux, via SSH. Alleen apps op deze telefoon kunnen verbinden, en alleen met een sleutel.</string>
-    <string name="setup_ssh_active">actief · poort %1$d</string>
-    <string name="setup_ssh_how">Kopieer deze opdracht en voer hem binnen 10 minuten één keer uit in Termux. Typ daarna ssh buddy in Termux om Buddy\'s Linux te openen.</string>
 
-    <!-- Settings screen: chats left over from when Buddy ran its agents in Termux. -->
-    <string name="setup_old_chats_title">Oude Termux-chats verwijderen</string>
     <plurals name="setup_old_chats_body">
         <item quantity="one">%1$d chat van voordat Buddy een eigen Linux had. Agents kunnen die niet voortzetten.</item>
         <item quantity="other">%1$d chats van voordat Buddy een eigen Linux had. Agents kunnen ze niet voortzetten.</item>
@@ -1072,7 +1060,6 @@
     <string name="setup_dev_mode">Linux-tools in nieuwe chats</string>
     <string name="setup_dev_mode_info">Met Linux-tools mag de agent opdrachten uitvoeren, pakketten installeren en bestanden bewerken in ~/.buddy/work, zodat hij apps kan bouwen. Nieuwe chats beginnen met deze instelling; elke chat kan die onder zijn titel wijzigen.</string>
     <string name="setup_agents_tap">Agents laten tikken op Buddy\'s schermen</string>
-    <string name="setup_agents_tap_info">Om Buddy met een agent te testen (bijvoorbeeld Claude Code in Termux met de telefoontools). Agents kunnen dan de chatlijst, een chat en dit instellingenscherm gebruiken. Alles wat bepaalt wat ze mogen, blijft van jou: de bubbel, goedkeuringskaarten, Linux-tools, chatopties en planningen, en de schermen voor app-machtigingen, sleutels, regels, skills, achtergrondmodus en back-up.</string>
     <string name="setup_ask_new_apps">Vragen bij elke nieuwe app</string>
     <string name="setup_ask_new_apps_info">De eerste keer dat een agent werkt in een app die je niet hebt ingesteld bij %1$s, vraagt Buddy of hij daar zelfstandig mag werken of het eerst moet vragen, en onthoudt je antwoord voor die app. Alleen in chats op Vragen, en nooit voor bank- en betaalapps, Instellingen en appwinkels, die altijd vragen.</string>
     <string name="first_app_question">Voor het eerst werkt een agent in %1$s. Mag hij daar zelfstandig werken, of moet hij het eerst vragen? Je kunt dit later wijzigen bij %2$s.</string>

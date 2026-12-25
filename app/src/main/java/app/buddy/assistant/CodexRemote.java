@@ -39,6 +39,8 @@ final class CodexRemote {
     private static long lastStart;
     private static int quickFails;
     private static boolean starting;
+    private static volatile long generation;
+    private static Runnable restart;
     /** Who waits for the pairing code asked for last, and its time limit. */
     private static BiConsumer<JSONObject, String> pairDone;
     private static final Runnable pairTimeout = () -> paired(null, "no answer");
@@ -65,22 +67,31 @@ final class CodexRemote {
     /** Start if switched on and not running (called on service start and from Settings). */
     static void ensure(Context c) {
         final Context app = c.getApplicationContext();
+        final long ticket;
         synchronized (CodexRemote.class) {
             if (!Prefs.codexRemote(app) || proc != null || starting) return;
             if (!SetupState.planSignedIn(app, "codex")) {
                 set(State.ERROR, app.getString(R.string.setup_set_up_first, "Codex"));
                 return;
             }
+            main.removeCallbacks(restart);
+            restart = null;
+            ticket = ++generation;
             starting = true;
         }
         set(State.STARTING, "");
-        new Thread(() -> run(app)).start();
+        new Thread(() -> run(app, ticket), "buddy-codex-remote").start();
     }
 
     static void stop() {
         Process p;
         OutputStream o;
         synchronized (CodexRemote.class) {
+            generation++;
+            main.removeCallbacks(restart);
+            restart = null;
+            main.removeCallbacks(pairTimeout);
+            starting = false;
             p = proc;
             o = commands;
             proc = null;
@@ -93,22 +104,24 @@ final class CodexRemote {
             }
         }
         if (p != null) p.destroy();
-        quickFails = 0; // turning it off and on again starts with fresh retries
+        quickFails = 0;
         paired(null, "stopped");
         set(State.OFF, "");
     }
 
-    private static void run(Context app) {
+    private static void run(Context app, long ticket) {
         String prev = "", last = ""; // its last two lines, for the error
         try {
             Helper.sync(app);
+            if (ticket != generation || !Prefs.codexRemote(app)) return;
             Process p = Linux.builder(app, "/bin/sh", "/root/bin/codex-remote", Prefs.token(app)).start();
             synchronized (CodexRemote.class) {
-                starting = false;
-                if (!Prefs.codexRemote(app)) {
+                if (ticket != generation || !Prefs.codexRemote(app)) {
                     p.destroy();
+                    if (ticket == generation) starting = false;
                     return;
                 }
+                starting = false;
                 proc = p;
                 commands = p.getOutputStream();
             }
@@ -124,6 +137,7 @@ final class CodexRemote {
                     } else if (line.startsWith("BUDDY_PAIR_ERROR ")) {
                         paired(null, line.substring(17));
                     } else if (line.startsWith("BUDDY_READY") || line.contains("next_status=Connected")) {
+                        if (ticket != generation) continue;
                         quickFails = 0;
                         if (state != State.ACTIVE) set(State.ACTIVE, "");
                     } else {
@@ -134,11 +148,14 @@ final class CodexRemote {
             }
             p.waitFor();
         } catch (Exception e) {
-            if (Prefs.codexRemote(app)) set(State.ERROR, app.getString(R.string.remote_start_failed, e.getMessage()));
+            if (ticket == generation && Prefs.codexRemote(app))
+                set(State.ERROR, app.getString(R.string.remote_start_failed, e.getMessage()));
         }
+        if (ticket != generation) return;
         paired(null, (prev + " " + last).trim());
         boolean wanted;
         synchronized (CodexRemote.class) {
+            if (ticket != generation) return;
             starting = false;
             wanted = proc != null && Prefs.codexRemote(app);
             proc = null;
@@ -152,7 +169,22 @@ final class CodexRemote {
             return;
         }
         set(State.STARTING, "");
-        main.postDelayed(() -> ensure(app), 3000L * (quickFails + 1));
+        scheduleRestart(app, ticket, 3000L * (quickFails + 1));
+    }
+
+    private static void scheduleRestart(Context app, long ticket, long delay) {
+        Runnable next = () -> {
+            synchronized (CodexRemote.class) {
+                if (ticket != generation || !Prefs.codexRemote(app)) return;
+                restart = null;
+            }
+            ensure(app);
+        };
+        synchronized (CodexRemote.class) {
+            if (ticket != generation || !Prefs.codexRemote(app)) return;
+            restart = next;
+            main.postDelayed(next, delay);
+        }
     }
 
     /**
