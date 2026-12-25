@@ -18,6 +18,9 @@ assert "background() && Build.VERSION.SDK_INT < 30" in fallback, (
 assert "JSONObject captured = screenshot();" in fallback, (
     "The fallback must reuse the existing screenshot implementation"
 )
+assert "lastNodes.clear();" in fallback and "lastNodesDisplay = display();" in fallback, (
+    "The screenshot fallback must invalidate stale Accessibility element IDs"
+)
 assert 'captured.optJSONArray("content")' in fallback and 'content.put(imageContent.get(i))' in fallback, (
     "The read_screen result must preserve the screenshot image content"
 )
