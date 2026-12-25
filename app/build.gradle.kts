@@ -19,7 +19,7 @@ android {
 
     defaultConfig {
         applicationId = "app.buddy.assistant"
-        minSdk = 30
+        minSdk = 29
         targetSdk = 36
         versionCode = appVersionCode
         versionName = appVersionName
@@ -55,6 +55,11 @@ android {
     }
 
     buildTypes {
+        // The CI emulator smoke test seeds first-run preferences with run-as.
+        // Keep this explicit so the debug test APK remains debuggable after repackaging.
+        debug {
+            isDebuggable = true
+        }
         release {
             isMinifyEnabled = false
             vcsInfo.include = false
@@ -70,4 +75,12 @@ android {
     buildFeatures {
         buildConfig = false
     }
+}
+
+dependencies {
+    // Shizuku API: starts Buddy's background helper as Android's shell user (UID 2000).
+    // Keep API and provider on the same version; Android 10 / API 29 is supported.
+    val shizukuVersion = "13.1.5"
+    implementation("dev.rikka.shizuku:api:$shizukuVersion")
+    implementation("dev.rikka.shizuku:provider:$shizukuVersion")
 }

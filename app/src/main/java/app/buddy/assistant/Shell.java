@@ -29,6 +29,7 @@ import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
@@ -56,14 +57,14 @@ import java.util.Map;
  */
 public final class Shell {
     /** Raised when the protocol changes: Buddy restarts a helper that answers another number. */
-    static final int VERSION = 13;
+    static final int VERSION = 14;
     /** A chat's display goes when nothing was asked of it for this long (Buddy keeps the ones in use alive). */
     private static final long IDLE_MS = 10 * 60_000;
 
     private static final class Screen {
         VirtualDisplay display;
         ImageReader reader;
-        Image latest;
+        Bitmap latest;
         int id, w, h;
         long used = SystemClock.uptimeMillis();
         /** Asleep between runs (see rest), and how it looked just before: what "frame" shows meanwhile. */
@@ -117,7 +118,26 @@ public final class Shell {
     public static void main(String[] a) throws Exception {
         final int port = Integer.parseInt(a[0]);
         final String token = a[1];
-        Looper.prepareMainLooper();
+        final String mcpToken = a.length > 2 ? a[2] : "";
+        if (mcpToken.isEmpty() || !awaitBuddyMcp(mcpToken))
+            throw new IllegalStateException("Buddy MCP listener unavailable or token rejected after startup retries");
+        // A Shizuku UserService process already owns its process main Looper. Shell runs on a
+        // dedicated worker there, so it must prepare a thread-local Looper instead of replacing
+        // the process main Looper. Standalone app_process still prepares its own main Looper.
+        Looper looper = Looper.myLooper();
+        if (looper == null) {
+            if (Looper.getMainLooper() == null) {
+                Looper.prepareMainLooper();
+                looper = Looper.getMainLooper();
+            } else {
+                Looper.prepare();
+                looper = Looper.myLooper();
+            }
+        }
+        if (looper == null) {
+            throw new IllegalStateException("Could not prepare Buddy helper Looper");
+        }
+        final Looper helperLooper = looper;
         try {
             dm = displayManager();
         } catch (Throwable e) { // an Android version or a maker's build that differs: the commands still work, and "open" says why
@@ -150,7 +170,7 @@ public final class Shell {
         });
         t.setDaemon(true);
         t.start();
-        final Handler main = new Handler(Looper.getMainLooper());
+        final Handler main = new Handler(helperLooper);
         main.postDelayed(new Runnable() {
             @Override
             public void run() {
@@ -165,9 +185,59 @@ public final class Shell {
                 main.postDelayed(this, 5_000);
             }
         }, 5_000);
+        // The helper runs as Android's shell user, outside Buddy's UID. Tie its lifetime to Buddy's
+        // MCP listener so it exits after Buddy is stopped or uninstalled instead of becoming an orphan.
+        main.postDelayed(new Runnable() {
+            private int misses;
+            @Override
+            public void run() {
+                if (buddyMcpAlive(mcpToken)) {
+                    misses = 0;
+                } else if (++misses >= 2) {
+                    System.err.println("BUDDY_SHELL owner unavailable; releasing displays and exiting");
+                    synchronized (screens) {
+                        for (String key : new ArrayList<>(screens.keySet())) close(key);
+                    }
+                    try { server.close(); } catch (Exception ignored) { }
+                    ht.quitSafely();
+                    System.exit(0);
+                    return;
+                }
+                main.postDelayed(this, 5_000);
+            }
+        }, 5_000);
         System.out.println("BUDDY_SHELL " + VERSION + " " + android.os.Process.myPid());
         System.out.flush();
         Looper.loop();
+    }
+
+    /**
+     * Buddy starts the MCP listener and Shizuku helper on independent lifecycle paths.
+     * On Android 10 the helper can be launched before the local HTTP listener has bound
+     * port 8765. Retry briefly instead of terminating a valid helper on that startup race.
+     */
+    private static boolean awaitBuddyMcp(String token) {
+        long deadline = SystemClock.elapsedRealtime() + 15_000;
+        do {
+            if (buddyMcpAlive(token)) return true;
+            SystemClock.sleep(500);
+        } while (SystemClock.elapsedRealtime() < deadline);
+        return false;
+    }
+
+    /** Authenticate a loopback HTTP probe so an unrelated process on port 8765 cannot keep this helper alive. */
+    private static boolean buddyMcpAlive(String token) {
+        try (Socket probe = new Socket()) {
+            probe.connect(new InetSocketAddress("127.0.0.1", 8765), 1000);
+            probe.setSoTimeout(1000);
+            String request = "GET /mcp HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer "
+                    + token + "\r\nConnection: close\r\n\r\n";
+            probe.getOutputStream().write(request.getBytes(StandardCharsets.UTF_8));
+            String status = new BufferedReader(new InputStreamReader(probe.getInputStream(), StandardCharsets.UTF_8)).readLine();
+            return status != null && status.startsWith("HTTP/1.1 ") && !status.contains(" 401 ");
+        } catch (Exception ignored) {
+            return false;
+        }
     }
 
     /** A DisplayManager that acts as the shell user: there is no app here, so its context is the system's, renamed. */
@@ -284,6 +354,10 @@ public final class Shell {
                 return VERSION + " " + android.os.Process.myPid() + (noDisplays == null ? "" : " nodisplays " + noDisplays);
             case "open": // open <chat> <w> <h> <dpi>: the chat's display, made now if it has none → its id
                 return String.valueOf(open(a[1], Integer.parseInt(a[2]), Integer.parseInt(a[3]), Integer.parseInt(a[4])).id);
+            case "size": { // size <chat>: width and height of this chat's hidden display in pixels
+                Screen s = awake(a[1]);
+                return s.w + " " + s.h;
+            }
             case "close":
                 close(a[1]);
                 return "";
@@ -348,11 +422,6 @@ public final class Shell {
                 for (KeyEvent e : events) inject(e, s.id);
                 return "";
             }
-            case "stay": // USB debugging on: with it, Android keeps its debugging service (this helper's parent) running
-                // when Wireless debugging goes off, which it does whenever Wi-Fi drops. Without it the helper is
-                // stopped right then (seen on a OnePlus 12: no more background mode until the next Start now).
-                return String.valueOf(new ProcessBuilder("settings", "put", "global", "adb_enabled", "1")
-                        .redirectErrorStream(true).start().waitFor());
             case "quit":
                 synchronized (screens) {
                     for (String k : new ArrayList<>(screens.keySet())) close(k);
@@ -408,8 +477,13 @@ public final class Shell {
     private static void rest(Screen s) throws Exception {
         if (wakeDisplay == null) wake(s); // (it looks the power service up)
         if (power == null) return;
-        if (!s.resting) s.still = shot(s); // asleep it draws nothing: the chat's small picture keeps this one
-        s.resting = true;
+        synchronized (s) {
+            if (!s.resting) {
+                recycle(s.still);
+                s.still = shot(s);
+                s.resting = true;
+            }
+        }
         sleepIfAllRest(s);
     }
 
@@ -485,8 +559,11 @@ public final class Shell {
      * False: it sleeps and stays so, because waking it would light the phone's own screen (they share their power).
      */
     private static boolean wake(Screen s) {
-        s.resting = false;
-        s.still = null;
+        synchronized (s) {
+            s.resting = false;
+            recycle(s.still);
+            s.still = null;
+        }
         try {
             if (wakeDisplay == null) {
                 Class<?> sm = Class.forName("android.os.ServiceManager");
@@ -535,14 +612,32 @@ public final class Shell {
             s.reader.setOnImageAvailableListener(new ImageReader.OnImageAvailableListener() {
                 @Override
                 public void onImageAvailable(ImageReader r) {
+                    Image img = null;
+                    Bitmap frame = null;
                     try {
-                        Image img = r.acquireLatestImage();
+                        img = r.acquireLatestImage();
                         if (img == null) return;
-                        synchronized (s) {
-                            if (s.latest != null) s.latest.close();
-                            s.latest = img;
-                        }
+                        frame = copyFrame(img, s.w, s.h);
                     } catch (Exception ignored) {
+                        recycle(frame);
+                        frame = null;
+                    } finally {
+                        if (img != null) {
+                            try {
+                                img.close();
+                            } catch (Exception ignored) {
+                            }
+                        }
+                    }
+                    if (frame != null) {
+                        synchronized (s) {
+                            if (s.reader != r) {
+                                recycle(frame);
+                            } else {
+                                recycle(s.latest);
+                                s.latest = frame;
+                            }
+                        }
                     }
                 }
             }, frames);
@@ -585,17 +680,24 @@ public final class Shell {
             s = screens.remove(chat);
         }
         if (s == null) return;
+        ImageReader reader;
+        synchronized (s) {
+            reader = s.reader;
+            s.reader = null; // Reject any callback that finishes after teardown starts.
+            recycle(s.latest);
+            s.latest = null;
+            recycle(s.still);
+            s.still = null;
+        }
         try {
             s.display.release();
         } catch (Exception ignored) {
         }
-        synchronized (s) {
-            if (s.latest != null) s.latest.close();
-            s.latest = null;
-        }
-        try {
-            s.reader.close();
-        } catch (Exception ignored) {
+        if (reader != null) {
+            try {
+                reader.close();
+            } catch (Exception ignored) {
+            }
         }
     }
 
@@ -611,27 +713,64 @@ public final class Shell {
     /** What the chat's display shows now, as JPEG, at most maxWidth wide (0: as it is). Empty when nothing was drawn yet. */
     private static byte[] frame(String chat, int maxWidth, int quality) {
         Screen s = screen(chat);
-        Bitmap still = s.still;
-        Bitmap b = s.resting && still != null ? still : shot(s);
+        Bitmap b;
+        synchronized (s) {
+            Bitmap source = s.resting && s.still != null ? s.still : s.latest;
+            b = source == null || source.isRecycled() ? null : source.copy(Bitmap.Config.ARGB_8888, false);
+        }
         if (b == null) return new byte[0];
-        if (maxWidth > 0 && b.getWidth() > maxWidth)
-            b = Bitmap.createScaledBitmap(b, maxWidth, Math.round(b.getHeight() * (maxWidth / (float) b.getWidth())), true);
-        ByteArrayOutputStream o = new ByteArrayOutputStream();
-        b.compress(Bitmap.CompressFormat.JPEG, Math.max(10, Math.min(100, quality)), o);
-        return o.toByteArray();
+        try {
+            if (maxWidth > 0 && b.getWidth() > maxWidth) {
+                Bitmap scaled = Bitmap.createScaledBitmap(b, maxWidth,
+                        Math.round(b.getHeight() * (maxWidth / (float) b.getWidth())), true);
+                if (scaled != b) {
+                    recycle(b);
+                    b = scaled;
+                }
+            }
+            ByteArrayOutputStream o = new ByteArrayOutputStream();
+            b.compress(Bitmap.CompressFormat.JPEG, Math.max(10, Math.min(100, quality)), o);
+            return o.toByteArray();
+        } finally {
+            recycle(b);
+        }
     }
 
-    /** What the display shows now, or null before its first picture. */
+    /** Copy one Image into an independent bitmap; the caller must close the Image immediately afterwards. */
+    private static Bitmap copyFrame(Image image, int width, int height) {
+        Image.Plane[] planes = image.getPlanes();
+        if (planes == null || planes.length == 0) throw new IllegalStateException("Image has no planes");
+        Image.Plane plane = planes[0];
+        int pixelStride = plane.getPixelStride();
+        int rowStride = plane.getRowStride();
+        if (pixelStride <= 0 || rowStride <= 0) throw new IllegalStateException("Invalid Image plane stride");
+        int rowWidth = rowStride / pixelStride;
+        if (rowWidth < width) throw new IllegalStateException("Image row is narrower than the display");
+        Bitmap padded = Bitmap.createBitmap(rowWidth, height, Bitmap.Config.ARGB_8888);
+        try {
+            java.nio.ByteBuffer buffer = plane.getBuffer();
+            buffer.rewind();
+            padded.copyPixelsFromBuffer(buffer);
+            if (rowWidth == width) return padded;
+            Bitmap cropped = Bitmap.createBitmap(padded, 0, 0, width, height);
+            recycle(padded);
+            return cropped;
+        } catch (RuntimeException e) {
+            recycle(padded);
+            throw e;
+        }
+    }
+
+    /** A stable snapshot of the latest copied frame for the resting-display thumbnail. */
     private static Bitmap shot(Screen s) {
         synchronized (s) {
-            if (s.latest == null) return null;
-            Image.Plane p = s.latest.getPlanes()[0];
-            int rowW = p.getRowStride() / p.getPixelStride();
-            Bitmap full = Bitmap.createBitmap(rowW, s.h, Bitmap.Config.ARGB_8888);
-            p.getBuffer().rewind();
-            full.copyPixelsFromBuffer(p.getBuffer());
-            return rowW == s.w ? full : Bitmap.createBitmap(full, 0, 0, s.w, s.h);
+            return s.latest == null || s.latest.isRecycled()
+                    ? null : s.latest.copy(Bitmap.Config.ARGB_8888, false);
         }
+    }
+
+    private static void recycle(Bitmap bitmap) {
+        if (bitmap != null && !bitmap.isRecycled()) bitmap.recycle();
     }
 
     private static String am(String... args) throws Exception {
@@ -643,9 +782,12 @@ public final class Shell {
         StringBuilder b = new StringBuilder();
         BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8));
         for (String l; (l = r.readLine()) != null; ) b.append(b.length() == 0 ? "" : " | ").append(l.trim());
-        p.waitFor();
+        int exit = p.waitFor();
         String out = b.toString();
-        if (out.contains("Error") || out.contains("Exception")) throw new IllegalStateException(out);
+        if (exit != 0) throw new IllegalStateException("cmd activity exited " + exit
+                + (out.isEmpty() ? "" : ": " + out));
+        String lower = out.toLowerCase(java.util.Locale.ROOT);
+        if (lower.contains("error") || lower.contains("exception")) throw new IllegalStateException(out);
         return out;
     }
 
@@ -764,7 +906,7 @@ public final class Shell {
         }
         boolean lifted = false;
         try {
-            int steps = xs.length == 1 ? 0 : (int) Math.max(xs.length - 1, ms / 12);
+            int steps = xs.length == 1 ? 0 : (int) Math.max(xs.length - 1, ms / 32);
             for (int i = 1; i <= steps; i++) {
                 float at = i * (xs.length - 1) / (float) steps; // where along the points
                 int k = Math.min((int) at, xs.length - 2);

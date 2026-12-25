@@ -65,7 +65,6 @@
     <string name="onboarding_agents_done_title">準備完了</string>
     <string name="onboarding_agents_done">%1$s のインストールとログインが完了しました。</string>
     <string name="onboarding_agents_done_both">Claude Code と Codex のインストールとログインが完了しました。</string>
-    <string name="onboarding_agents_text">Buddy がアプリ内に %1$s をインストールします。あとは一度ログインするだけです。Termux は不要です。</string>
     <string name="onboarding_agent_names_both">Claude Code と Codex</string>
     <!-- Agent card status lines: small lowercase mono text, one line. -->
     <string name="onboarding_agent_ready">準備完了 · %1$s</string>
@@ -841,8 +840,6 @@
     <string name="codex_pair_failed">ペアリングコードを取得できませんでした：%1$s</string>
     <string name="codex_keeps_stopping">Codex セッションが何度も停止します：%1$s</string>
     <string name="ssh_keeps_stopping">SSH サーバーが何度も停止します：%1$s</string>
-    <string name="ssh_key_added">完了しました。Termux から Buddy の Linux を開くには、ssh buddy と入力してください。</string>
-    <string name="ssh_code_expired">このコマンドは使用済みか、10 分以上経過しています。Buddy の「設定」でもう一度コピーしてください。</string>
 
     <!-- ===== Settings, the built-in Linux, terminal and sessions (SetupActivity, Linux, Terminal*, MonitorActivity) ===== -->
 
@@ -951,9 +948,6 @@
 
     <!-- Settings screen: Phone tools in your own sessions (MCP server). -->
     <string name="setup_phone_tools">自分のセッションでスマートフォンツールを使う</string>
-    <string name="setup_phone_tools_info">Buddy のスマートフォンツールは、このスマートフォン上で動く通常の MCP サーバーです。スマートフォンのターミナル（Termux など）でこれを一度実行すると、そのエージェントはバブルがなくても、すべてのセッションでスマートフォンツールを使えるようになります。</string>
-    <string name="setup_copy_command">コマンドをコピー</string>
-    <string name="setup_command_copied">コピーしました。ターミナルに貼り付けてください。</string>
     <string name="setup_outside_background">バックグラウンドで作業</string>
     <string name="setup_outside_background_info">自分のセッションのエージェントが、バックグラウンドモードのチャットと同じく隠れた画面で作業します。スマートフォンはそのまま使え、ロック中も作業が続きます。カードや質問はこれまでどおり届きます。ログインなど自分の目で見る手順では、そのアプリがあなたの画面に移ります。バックグラウンドモードの設定が必要です。</string>
     <string name="setup_tailnet">Tailscale 経由のスマホツール</string>
@@ -1005,13 +999,7 @@
     <string name="setup_codex_session_info">Buddy 内でスマートフォンツールとともに動作する Codex です。このスマートフォンやパソコンの ChatGPT アプリ（Codex）から使えます。Codex のサンドボックスはここでは動かないため、デフォルトの権限ではコマンドごとに確認します。</string>
     <string name="setup_codex_active">実行中 · ChatGPT の「localhost」</string>
     <string name="setup_codex_pair">デバイスをペアリング</string>
-    <string name="setup_ssh">Termux から SSH</string>
-    <string name="setup_ssh_info">SSH で Termux から Buddy の Linux を使えます。接続できるのはこのスマートフォンのアプリだけで、鍵が必要です。</string>
-    <string name="setup_ssh_active">実行中 · ポート %1$d</string>
-    <string name="setup_ssh_how">このコマンドをコピーし、10 分以内に Termux で 1 回実行してください。その後は、Termux で ssh buddy と入力すると Buddy の Linux が開きます。</string>
 
-    <!-- Settings screen: chats left over from when Buddy ran its agents in Termux. -->
-    <string name="setup_old_chats_title">古い Termux のチャットを削除</string>
     <plurals name="setup_old_chats_body">
         <item quantity="other">Buddy に専用の Linux が搭載される前のチャットが %1$d 件あります。エージェントはこれらを続行できません。</item>
     </plurals>
@@ -1060,7 +1048,6 @@
     <string name="setup_dev_mode">新しいチャットの Linux ツール</string>
     <string name="setup_dev_mode_info">Linux ツールを使うと、エージェントがコマンドの実行、パッケージのインストール、~/.buddy/work 内のファイル編集を行えるため、アプリのビルドもできます。新しいチャットはこの設定で始まり、各チャットのタイトルの下で変更できます。</string>
     <string name="setup_agents_tap">エージェントによる Buddy の画面操作を許可</string>
-    <string name="setup_agents_tap_info">エージェントで Buddy をテストするための設定です（例：Termux の Claude Code とスマートフォン用ツール）。オンにすると、エージェントはチャット一覧、チャット、この設定画面を操作できます。エージェントに何を許すかを決める部分は、引き続きあなただけが操作できます。吹き出し、承認カード、Linux ツール、チャットのオプションとスケジュール、アプリの権限・キー・ルール・スキル・バックグラウンドモード・バックアップの各画面です。</string>
     <string name="setup_ask_new_apps">新しいアプリごとに確認する</string>
     <string name="setup_ask_new_apps_info">「%1$s」で設定していないアプリでエージェントが初めて作業するとき、そこで自分で作業してよいか、先に確認するかを Buddy が尋ね、そのアプリの答えを保存します。「確認する」のチャットのみで、常に確認する銀行・決済アプリ、設定、アプリストアは対象外です。</string>
     <string name="first_app_question">エージェントが %1$s で初めて作業します。自分で作業させますか、それとも先に確認させますか？あとで「%2$s」で変更できます。</string>

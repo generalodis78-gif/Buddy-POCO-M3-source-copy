@@ -88,7 +88,7 @@
     <!-- Same as onboarding_agents_done, when both Claude Code and Codex are set up. -->
     <string name="onboarding_agents_done_both">Claude Code и Codex установлены, вход выполнен.</string>
     <!-- %1$s = the agent's name (Claude Code, Codex, OpenCode) or onboarding_agent_names_both. -->
-    <string name="onboarding_agents_text">Buddy установит %1$s внутри приложения, а вам останется один раз войти в аккаунт. Termux не нужен.</string>
+    <string name="onboarding_agents_text">Buddy установит %1$s внутри приложения; затем вам останется один раз войти в аккаунт. Настройка и службы работают внутри Buddy.</string>
     <!-- Both agents together, inserted as %1$s into onboarding_agents_text. -->
     <string name="onboarding_agent_names_both">Claude Code и Codex</string>
     <!-- Agent card status lines: small lowercase mono text, one line. -->
@@ -1152,8 +1152,6 @@
     <string name="codex_pair_failed">Не удалось получить код подключения: %1$s</string>
     <string name="codex_keeps_stopping">Сеанс Codex постоянно останавливается: %1$s</string>
     <string name="ssh_keeps_stopping">SSH-сервер постоянно останавливается: %1$s</string>
-    <string name="ssh_key_added">Готово. Чтобы открыть встроенный Linux из Termux, введите ssh buddy.</string>
-    <string name="ssh_code_expired">Эта команда уже использована или ей больше 10 минут. Скопируйте её снова в настройках Buddy.</string>
 
     <!-- ===== Settings, the built-in Linux, terminal and sessions (SetupActivity, Linux, Terminal*, MonitorActivity) ===== -->
 
@@ -1291,10 +1289,8 @@
 
     <!-- Settings screen: Phone tools in your own sessions (MCP server). -->
     <string name="setup_phone_tools">Инструменты телефона в ваших сеансах</string>
-    <string name="setup_phone_tools_info">Инструменты телефона в Buddy — это обычный MCP-сервер на этом телефоне. Выполните эту команду один раз в терминале на телефоне (например, в Termux), и этот агент получит инструменты телефона во всех сеансах, даже без пузырька.</string>
+    <string name="setup_phone_tools_info">Инструменты телефона предоставляются через MCP-мост, которым управляет само приложение Buddy. Внешний терминал и ручные команды не нужны.</string>
     <!-- Button. -->
-    <string name="setup_copy_command">Копировать команду</string>
-    <string name="setup_command_copied">Скопировано. Вставьте команду в терминал.</string>
     <string name="setup_outside_background">Работать в фоне</string>
     <string name="setup_outside_background_info">Агенты в ваших собственных сеансах работают на скрытом экране, как чат в фоновом режиме: вы продолжаете пользоваться телефоном, а они работают и при заблокированном. Карточки и вопросы по-прежнему приходят вам. Шаг, где нужны ваши глаза, например вход в аккаунт, выводит приложение на ваш экран. Нужен настроенный фоновый режим.</string>
     <string name="setup_tailnet">Инструменты телефона через Tailscale</string>
@@ -1357,13 +1353,8 @@
     <string name="setup_codex_session_info">Codex с инструментами телефона внутри Buddy. Пользуйтесь им из приложения ChatGPT (раздел Codex) на этом телефоне или на компьютере. Песочница Codex здесь не работает, поэтому с разрешениями по умолчанию он спрашивает перед каждой командой.</string>
     <string name="setup_codex_active">работает · «localhost» в ChatGPT</string>
     <string name="setup_codex_pair">Подключить устройство</string>
-    <string name="setup_ssh">SSH из Termux</string>
-    <string name="setup_ssh_info">Пользуйтесь встроенным Linux из Termux по SSH. Подключиться могут только приложения на этом телефоне и только с ключом.</string>
-    <string name="setup_ssh_active">работает · порт %1$d</string>
-    <string name="setup_ssh_how">Скопируйте эту команду и выполните её один раз в Termux в течение 10 минут. После этого вводите ssh buddy в Termux, чтобы открыть встроенный Linux.</string>
 
-    <!-- Settings screen: chats left over from when Buddy ran its agents in Termux. -->
-    <string name="setup_old_chats_title">Удалить старые чаты Termux</string>
+    <string name="setup_old_chats_title">Удалить чаты без локальной истории</string>
     <plurals name="setup_old_chats_body">
         <item quantity="one">%1$d чат из времён, когда у Buddy ещё не было своего Linux. Агенты не могут продолжать такие чаты.</item>
         <item quantity="few">%1$d чата из времён, когда у Buddy ещё не было своего Linux. Агенты не могут продолжать такие чаты.</item>
@@ -1436,7 +1427,7 @@
     <string name="setup_dev_mode_info">С инструментами Linux агент может выполнять команды, устанавливать пакеты и изменять файлы в ~/.buddy/work, чтобы собирать приложения. Новые чаты получают это значение; в каждом чате его можно изменить под названием чата.</string>
     <string name="setup_agents_tap">Разрешить агентам нажимать на экранах Buddy</string>
     <!-- "App permissions" is the name of a screen in Buddy. -->
-    <string name="setup_agents_tap_info">Для тестирования Buddy с агентом (например, Claude Code в Termux с инструментами телефона). Тогда агенты могут пользоваться списком чатов, чатом и этим экраном настроек. Всё, что определяет, что им разрешено, остаётся за вами: пузырёк, карточки подтверждения, инструменты Linux, параметры чата и расписания, а также экраны разрешений приложений, ключей, правил, навыков, фонового режима и резервной копии.</string>
+    <string name="setup_agents_tap_info">Для тестирования Buddy с агентом (например, Claude Code, установленным во встроенной среде Linux Buddy и использующим инструменты телефона). Агенты смогут пользоваться списком чатов, чатом и этим экраном настроек. Все разрешения остаются под вашим контролем: пузырёк, карточки подтверждения, инструменты Linux, параметры чатов и расписания, разрешения приложений, ключи, правила, навыки, фоновый режим и резервная копия.</string>
     <string name="setup_ask_new_apps">Спрашивать о каждом новом приложении</string>
     <string name="setup_ask_new_apps_info">Когда агент впервые работает в приложении, которое вы не настроили в разделе «%1$s», Buddy спрашивает, может ли он работать там сам или должен сначала спросить, и запоминает ответ для этого приложения. Только в чатах в режиме «Спрашивать» и никогда для банковских и платёжных приложений, Настроек и магазинов приложений: они спрашивают всегда.</string>
     <string name="first_app_question">Агент впервые работает в приложении %1$s. Может ли он работать там сам или должен сначала спросить? Это можно изменить позже в разделе «%2$s».</string>
@@ -2864,4 +2855,43 @@
     <string name="files_attachments_hint">Это копии того, что вы прикрепили в этом чате. Чтобы дать агенту другой файл, загрузите его в рабочую папку или в отправленные в инструменты Linux.</string>
     <string name="debug_lock_settings_text">Фоновый режим не сможет запуститься снова, пока она не включена. Если телефон спросит, отметьте «Всегда разрешать в этой сети» и нажмите «Разрешить».</string>
     <string name="debug_lock_turn_on">Включить</string>
+
+    <string name="settings_control">Центр управления Buddy</string>
+    <string name="settings_control_sub">Автонастройка, службы, мосты и диагностика портов</string>
+    <string name="control_intro">Управление встроенным Linux, MCP и подключением ChatGPT — без внешних терминалов.</string>
+    <string name="control_auto_setup">Автонастройка</string>
+    <string name="control_start_all">Запустить всё</string>
+    <string name="control_stop_all">Остановить всё</string>
+    <string name="control_check">Проверить подключение</string>
+    <string name="control_diagnostics">Диагностика</string>
+    <string name="control_service">Служба Buddy</string>
+    <string name="control_linux">Среда Linux</string>
+    <string name="control_chatgpt">Авторизация ChatGPT / Codex</string>
+    <string name="control_mcp_auth">Токен авторизации MCP</string>
+    <string name="control_state_active">Работает</string>
+    <string name="control_state_stopped">Остановлено</string>
+    <string name="control_state_off">Не включено</string>
+    <string name="control_state_error">Ошибка</string>
+    <string name="control_state_conflict">Конфликт порта</string>
+    <string name="control_port_mcp">MCP, локальный интерфейс</string>
+    <string name="control_port_tailnet">MCP через Tailscale</string>
+    <string name="control_port_microphone">Мост микрофона</string>
+    <string name="control_port_background">Фоновый помощник</string>
+    <string name="control_port_model">Локальная модель</string>
+    <string name="control_port_adb">Временный ADB-сервер</string>
+    <string name="control_port_legacy_ssh">Удалённый SSH-порт</string>
+    <string name="control_tailnet_unavailable">Адрес Tailscale недоступен</string>
+    <string name="control_port_foreign">Порт занят процессом вне Buddy; этот процесс не будет принудительно завершён.</string>
+    <string name="control_port_value">%1$d · %2$s</string>
+    <string name="control_auto_need_accessibility">Сначала включите службу специальных возможностей Buddy.</string>
+    <string name="control_open_accessibility">Открыть настройки специальных возможностей</string>
+    <string name="control_linux_installing">Устанавливается встроенная среда Linux…</string>
+    <string name="control_linux_installed">Среда Linux установлена.</string>
+    <string name="control_linux_failed">Ошибка установки Linux: %1$s</string>
+    <string name="control_service_missing">Служба специальных возможностей Buddy не подключена.</string>
+    <string name="control_stopped_done">Службы Buddy остановлены. Управляемые порты закрыты, токены удалённых запусков отозваны.</string>
+    <string name="control_started">Среда Buddy запущена.</string>
+    <string name="control_no_token">Отсутствует токен MCP.</string>
+    <string name="control_report_title">Диагностика Buddy</string>
+    <string name="control_port_unreachable">Buddy сообщает, что служба работает, но TCP-порт недоступен.</string>
 </resources>
