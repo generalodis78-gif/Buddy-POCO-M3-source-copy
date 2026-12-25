@@ -21,6 +21,7 @@ import android.view.KeyEvent;
 import android.view.MotionEvent;
 
 import java.io.BufferedReader;
+import java.io.File;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -29,6 +30,7 @@ import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
@@ -56,14 +58,14 @@ import java.util.Map;
  */
 public final class Shell {
     /** Raised when the protocol changes: Buddy restarts a helper that answers another number. */
-    static final int VERSION = 13;
+    static final int VERSION = 15;
     /** A chat's display goes when nothing was asked of it for this long (Buddy keeps the ones in use alive). */
     private static final long IDLE_MS = 10 * 60_000;
 
     private static final class Screen {
         VirtualDisplay display;
         ImageReader reader;
-        Image latest;
+        Bitmap latest;
         int id, w, h;
         long used = SystemClock.uptimeMillis();
         /** Asleep between runs (see rest), and how it looked just before: what "frame" shows meanwhile. */
@@ -71,11 +73,12 @@ public final class Shell {
         volatile Bitmap still;
         /** When the chat last acted on it or said it's still at work (looking at it doesn't count). */
         volatile long active = SystemClock.uptimeMillis();
-        /**
-         * The display has a power group of its own, so it can sleep and wake without the phone's screen doing the
-         * same. Asked of the system when the display is made; unknown counts as shared.
-         */
+        /** The display has an independently controllable power group; unknown is treated as shared. */
         boolean ownPower;
+        /** Frame generation lets a resumed display reject the stale image captured before it rested. */
+        long frameGeneration;
+        long wakeFrameGeneration;
+        boolean requireFreshFrame;
     }
 
     /**
@@ -89,16 +92,17 @@ public final class Shell {
     private static final String ASLEEP = "the phone's screen is off, and on this phone the hidden screen sleeps and wakes"
             + " with it: background mode works here only while the phone's screen is on";
 
-    /** The display's power group (0 is the phone's own), or 0 when it can't be read (stderr says why). */
+    /** Android 10 has no display-group metadata: its virtual displays share device interactivity. */
     @android.annotation.SuppressLint({"BlockedPrivateApi", "SoonBlockedPrivateApi", "DiscouragedPrivateApi", "PrivateApi"})
     private static int powerGroup(android.view.Display d) {
+        if (Build.VERSION.SDK_INT < 33) return 0;
         try {
             Class<?> ic = Class.forName("android.view.DisplayInfo");
             Object info = ic.getDeclaredConstructor().newInstance();
             android.view.Display.class.getMethod("getDisplayInfo", ic).invoke(d, info);
             return ic.getField("displayGroupId").getInt(info);
         } catch (Throwable t) {
-            System.err.println("BUDDY_SHELL no power group: " + t);
+            System.err.println("BUDDY_SHELL no independent power group; treating as shared: " + t);
             return 0;
         }
     }
@@ -117,7 +121,26 @@ public final class Shell {
     public static void main(String[] a) throws Exception {
         final int port = Integer.parseInt(a[0]);
         final String token = a[1];
-        Looper.prepareMainLooper();
+        final String mcpToken = a.length > 2 ? a[2] : "";
+        if (mcpToken.isEmpty() || !awaitBuddyMcp(mcpToken))
+            throw new IllegalStateException("Buddy MCP listener unavailable or token rejected after startup retries");
+        // A Shizuku UserService process already owns its process main Looper. Shell runs on a
+        // dedicated worker there, so it must prepare a thread-local Looper instead of replacing
+        // the process main Looper. Standalone app_process still prepares its own main Looper.
+        Looper looper = Looper.myLooper();
+        if (looper == null) {
+            if (Looper.getMainLooper() == null) {
+                Looper.prepareMainLooper();
+                looper = Looper.getMainLooper();
+            } else {
+                Looper.prepare();
+                looper = Looper.myLooper();
+            }
+        }
+        if (looper == null) {
+            throw new IllegalStateException("Could not prepare Buddy helper Looper");
+        }
+        final Looper helperLooper = looper;
         try {
             dm = displayManager();
         } catch (Throwable e) { // an Android version or a maker's build that differs: the commands still work, and "open" says why
@@ -150,7 +173,7 @@ public final class Shell {
         });
         t.setDaemon(true);
         t.start();
-        final Handler main = new Handler(Looper.getMainLooper());
+        final Handler main = new Handler(helperLooper);
         main.postDelayed(new Runnable() {
             @Override
             public void run() {
@@ -165,9 +188,63 @@ public final class Shell {
                 main.postDelayed(this, 5_000);
             }
         }, 5_000);
+        // The helper runs as Android's shell user, outside Buddy's UID. Tie its lifetime to Buddy's
+        // MCP listener so it exits after Buddy is stopped or uninstalled instead of becoming an orphan.
+        main.postDelayed(new Runnable() {
+            // A short MCP restart, listener rebind or network stall must not kill the shell-UID
+            // helper. Keep its displays and listener alive through a 120-second outage; only then
+            // release resources and exit so an orphan cannot survive a stopped/uninstalled Buddy.
+            private long lastMcpSuccess = SystemClock.elapsedRealtime();
+            @Override
+            public void run() {
+                long now = SystemClock.elapsedRealtime();
+                if (buddyMcpAlive(mcpToken)) {
+                    lastMcpSuccess = now;
+                } else if (now - lastMcpSuccess >= 120_000L) {
+                    System.err.println("BUDDY_SHELL owner unavailable for 120s; releasing displays and exiting");
+                    synchronized (screens) {
+                        for (String key : new ArrayList<>(screens.keySet())) close(key);
+                    }
+                    try { server.close(); } catch (Exception ignored) { }
+                    ht.quitSafely();
+                    System.exit(0);
+                    return;
+                }
+                main.postDelayed(this, 5_000);
+            }
+        }, 5_000);
         System.out.println("BUDDY_SHELL " + VERSION + " " + android.os.Process.myPid());
         System.out.flush();
         Looper.loop();
+    }
+
+    /**
+     * Buddy starts the MCP listener and Shizuku helper on independent lifecycle paths.
+     * On Android 10 the helper can be launched before the local HTTP listener has bound
+     * port 8765. Retry briefly instead of terminating a valid helper on that startup race.
+     */
+    private static boolean awaitBuddyMcp(String token) {
+        long deadline = SystemClock.elapsedRealtime() + 35_000;
+        do {
+            if (buddyMcpAlive(token)) return true;
+            SystemClock.sleep(500);
+        } while (SystemClock.elapsedRealtime() < deadline);
+        return false;
+    }
+
+    /** Authenticate a loopback HTTP probe so an unrelated process on port 8765 cannot keep this helper alive. */
+    private static boolean buddyMcpAlive(String token) {
+        try (Socket probe = new Socket()) {
+            probe.connect(new InetSocketAddress("127.0.0.1", 8765), 1000);
+            probe.setSoTimeout(1000);
+            String request = "GET /mcp HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer "
+                    + token + "\r\nConnection: close\r\n\r\n";
+            probe.getOutputStream().write(request.getBytes(StandardCharsets.UTF_8));
+            String status = new BufferedReader(new InputStreamReader(probe.getInputStream(), StandardCharsets.UTF_8)).readLine();
+            return status != null && status.startsWith("HTTP/1.1 ") && !status.contains(" 401 ");
+        } catch (Exception ignored) {
+            return false;
+        }
     }
 
     /** A DisplayManager that acts as the shell user: there is no app here, so its context is the system's, renamed. */
@@ -243,6 +320,9 @@ public final class Shell {
                 if ("frame".equals(a[0])) {
                     body = frame(a[1], a.length > 2 ? Integer.parseInt(a[2]) : 0, a.length > 3 ? Integer.parseInt(a[3]) : 80);
                     answer = "OK " + body.length;
+                } else if ("physical-frame".equals(a[0])) { // Android 10: capture the real display as shell UID
+                    body = physicalFrame();
+                    answer = "OK " + body.length;
                 } else if ("exec".equals(a[0])) { // exec <seconds> <the command line, Base64>
                     body = exec(Integer.parseInt(a[1]), new String(android.util.Base64.decode(a[2], android.util.Base64.NO_WRAP),
                             StandardCharsets.UTF_8));
@@ -282,8 +362,16 @@ public final class Shell {
         switch (a[0]) {
             case "ping": // version, pid, and what's wrong with it if anything
                 return VERSION + " " + android.os.Process.myPid() + (noDisplays == null ? "" : " nodisplays " + noDisplays);
+            case "power": // CI diagnostic: which Android power API is actually available
+                ensurePower();
+                return "sdk=" + Build.VERSION.SDK_INT + " mode=" + (interactive == null ? "device" : "display")
+                        + " deviceInteractive=" + Boolean.TRUE.equals(legacyInteractive.invoke(power));
             case "open": // open <chat> <w> <h> <dpi>: the chat's display, made now if it has none → its id
                 return String.valueOf(open(a[1], Integer.parseInt(a[2]), Integer.parseInt(a[3]), Integer.parseInt(a[4])).id);
+            case "size": { // size <chat>: width and height of this chat's hidden display in pixels
+                Screen s = awake(a[1]);
+                return s.w + " " + s.h;
+            }
             case "close":
                 close(a[1]);
                 return "";
@@ -348,11 +436,6 @@ public final class Shell {
                 for (KeyEvent e : events) inject(e, s.id);
                 return "";
             }
-            case "stay": // USB debugging on: with it, Android keeps its debugging service (this helper's parent) running
-                // when Wireless debugging goes off, which it does whenever Wi-Fi drops. Without it the helper is
-                // stopped right then (seen on a OnePlus 12: no more background mode until the next Start now).
-                return String.valueOf(new ProcessBuilder("settings", "put", "global", "adb_enabled", "1")
-                        .redirectErrorStream(true).start().waitFor());
             case "quit":
                 synchronized (screens) {
                     for (String k : new ArrayList<>(screens.keySet())) close(k);
@@ -406,10 +489,21 @@ public final class Shell {
      * when the phone's screen is off, and wakes where it was.
      */
     private static void rest(Screen s) throws Exception {
-        if (wakeDisplay == null) wake(s); // (it looks the power service up)
-        if (power == null) return;
-        if (!s.resting) s.still = shot(s); // asleep it draws nothing: the chat's small picture keeps this one
-        s.resting = true;
+        ensurePower();
+        synchronized (s) {
+            if (!s.resting) {
+                Bitmap snapshot = s.latest == null || s.latest.isRecycled()
+                        ? null : s.latest.copy(Bitmap.Config.ARGB_8888, false);
+                if (snapshot == null || s.requireFreshFrame) {
+                    recycle(snapshot);
+                    throw new IllegalStateException("cannot rest hidden display before a current frame is available");
+                }
+                recycle(s.still);
+                s.still = snapshot;
+                s.resting = true;
+                s.requireFreshFrame = false;
+            }
+        }
         sleepIfAllRest(s);
     }
 
@@ -432,25 +526,57 @@ public final class Shell {
      * it, and that is exactly what must end. Seen on Android 16: dozing left the activity RESUMED, this stops it.
      */
     private static void sleep(Screen s) throws Exception {
+        if (!s.ownPower || sleepDisplayMethod == null) return;
         boolean phoneOn = on(android.view.Display.DEFAULT_DISPLAY);
         sleepDisplay(s.id);
-        // the phone's screen was on: it must still be. The power service has done it when the call returns, so one
-        // look right away tells (no waiting: the user's own power button a moment later must not count). If it went
-        // dark with this display, they share their power after all: it is lit again at once, and nothing is put to
-        // sleep on this phone any more
-        if (!phoneOn || on(android.view.Display.DEFAULT_DISPLAY)) return;
-        sharedPower = true;
-        wakeDisplay.invoke(power, SystemClock.uptimeMillis(), 2 /* an application asked */, "buddy:background",
-                "com.android.shell", android.view.Display.DEFAULT_DISPLAY);
+        // Never wake the phone's physical display to compensate for a shared-power implementation.
+        if (phoneOn && !on(android.view.Display.DEFAULT_DISPLAY)) {
+            sharedPower = true;
+            System.err.println("BUDDY_SHELL hidden display sleep affected the physical display; disabling display power actions");
+        }
+    }
+
+    private static Object power;
+    private static Method wakeDisplay, interactive, legacyInteractive, sleepDisplayMethod;
+
+    /** Resolve optional per-display methods once; Android 10 only has the device-wide isInteractive(). */
+    private static void ensurePower() throws Exception {
+        if (power != null && legacyInteractive != null) return;
+        Class<?> sm = Class.forName("android.os.ServiceManager");
+        Object binder = sm.getMethod("getService", String.class).invoke(null, "power");
+        if (binder == null) throw new IllegalStateException("Android power service is unavailable");
+        Object service = Class.forName("android.os.IPowerManager$Stub")
+                .getMethod("asInterface", android.os.IBinder.class).invoke(null, binder);
+        Class<?> api = Class.forName("android.os.IPowerManager");
+        Method device = api.getMethod("isInteractive");
+        Method display = optionalMethod(api, "isDisplayInteractive", int.class);
+        Method wake = optionalMethod(api, "wakeUpWithDisplayId", long.class, int.class, String.class, String.class, int.class);
+        Method sleep = optionalMethod(api, "goToSleepWithDisplayId", int.class, long.class, int.class, int.class);
+        power = service;
+        legacyInteractive = device;
+        interactive = display;
+        wakeDisplay = wake;
+        sleepDisplayMethod = sleep;
+    }
+
+    private static Method optionalMethod(Class<?> api, String name, Class<?>... types) {
+        try {
+            return api.getMethod(name, types);
+        } catch (Throwable unavailable) {
+            return null;
+        }
     }
 
     private static boolean on(int displayId) throws Exception {
-        return Boolean.TRUE.equals(interactive.invoke(power, displayId));
+        ensurePower();
+        if (interactive != null) return Boolean.TRUE.equals(interactive.invoke(power, displayId));
+        // API 29: hidden displays follow the physical device's power state.
+        return Boolean.TRUE.equals(legacyInteractive.invoke(power));
     }
 
     private static void sleepDisplay(int displayId) throws Exception {
-        power.getClass().getMethod("goToSleepWithDisplayId", int.class, long.class, int.class, int.class)
-                .invoke(power, displayId, SystemClock.uptimeMillis(), 0 /* an application asked */, 1 /* no doze */);
+        if (sleepDisplayMethod == null) throw new IllegalStateException("per-display sleep is unavailable on this Android version");
+        sleepDisplayMethod.invoke(power, displayId, SystemClock.uptimeMillis(), 0 /* an application asked */, 1 /* no doze */);
     }
 
     /** A display nobody acted on or kept for this long rests by itself (Buddy keeps a working chat's every 2 minutes). */
@@ -464,7 +590,7 @@ public final class Shell {
         }
         for (Screen s : all) {
             try {
-                if (s.resting && power != null && Boolean.TRUE.equals(interactive.invoke(power, s.id))) sleepIfAllRest(s);
+                if (s.resting && on(s.id)) sleepIfAllRest(s);
                 // nobody said the run ended (Buddy was restarted or updated mid-run): no app stays awake for good
                 else if (!s.resting && SystemClock.uptimeMillis() - s.active > UNATTENDED_MS) rest(s);
             } catch (Throwable ignored) {
@@ -472,53 +598,69 @@ public final class Shell {
         }
     }
 
-    private static Object power;
-    private static Method wakeDisplay, interactive;
-
     /**
-     * The chat's display, awake. It has a power state of its own, and Android puts it to sleep with the phone (the
-     * power button, the screen's timeout): its apps then stop drawing and take no touches, while the phone's own
-     * screen stays off, as it should. Waking it is for this display alone (Android 14+; before that there's no such
-     * call, and waking "the device" would light the phone's screen: not done). Whether it sleeps is asked of the
-     * power service: the display's own state goes on saying "on".
-     *
-     * False: it sleeps and stays so, because waking it would light the phone's own screen (they share their power).
+     * Wake only a genuinely independent virtual display. On API 29 there is no per-display power API: use the
+     * device-wide interactive state and refuse background actions while the physical screen is off.
+     * Any unsupported API or Binder failure is a real failure, never a successful wake.
      */
     private static boolean wake(Screen s) {
-        s.resting = false;
-        s.still = null;
+        synchronized (s) {
+            s.resting = false;
+            recycle(s.still);
+            s.still = null;
+
+        }
         try {
-            if (wakeDisplay == null) {
-                Class<?> sm = Class.forName("android.os.ServiceManager");
-                Object binder = sm.getMethod("getService", String.class).invoke(null, "power");
-                power = Class.forName("android.os.IPowerManager$Stub").getMethod("asInterface", android.os.IBinder.class)
-                        .invoke(null, binder);
-                interactive = power.getClass().getMethod("isDisplayInteractive", int.class);
-                wakeDisplay = power.getClass().getMethod("wakeUpWithDisplayId", long.class, int.class, String.class,
-                        String.class, int.class);
-            }
+            ensurePower();
             if (on(s.id)) return true;
-            if (sharedPower || !s.ownPower) return false;
-            boolean phoneOff = !on(android.view.Display.DEFAULT_DISPLAY);
-            wakeDisplay.invoke(power, SystemClock.uptimeMillis(), 2 /* an application asked */, "buddy:background",
-                    "com.android.shell", s.id);
-            // the phone's screen was off: it must still be (one look right away, as in sleep). Lit with this display,
-            // they share their power after all: it goes dark again, and no display is woken on this phone any more
-            if (phoneOff && on(android.view.Display.DEFAULT_DISPLAY)) {
-                sharedPower = true;
-                sleepDisplay(android.view.Display.DEFAULT_DISPLAY);
+            if (sharedPower || !s.ownPower || wakeDisplay == null) {
+                markFramePending(s);
                 return false;
             }
+            // Do not attempt to wake a hidden display while the physical phone display is off.
+            if (!on(android.view.Display.DEFAULT_DISPLAY)) {
+                markFramePending(s);
+                return false;
+            }
+            synchronized (s) {
+                s.wakeFrameGeneration = s.frameGeneration;
+                s.requireFreshFrame = true;
+            }
+            wakeDisplay.invoke(power, SystemClock.uptimeMillis(), 2 /* an application asked */, "buddy:background",
+                    "com.android.shell", s.id);
             for (int i = 0; i < 20 && !on(s.id); i++) Thread.sleep(50);
-            Thread.sleep(800); // its apps come back to life
-        } catch (Throwable ignored) { // an Android without these calls: as it is
+            if (!on(s.id)) {
+                markFramePending(s);
+                return false;
+            }
+            if (!on(android.view.Display.DEFAULT_DISPLAY)) {
+                markFramePending(s);
+                sharedPower = true;
+                System.err.println("BUDDY_SHELL refusing further power actions: hidden display affected physical display state");
+                return false;
+            }
+            Thread.sleep(800); // allow the hidden display's app to resume and submit a fresh frame
+            return true;
+        } catch (Throwable error) {
+            Throwable cause = error instanceof java.lang.reflect.InvocationTargetException && error.getCause() != null
+                    ? error.getCause() : error;
+            System.err.println("BUDDY_SHELL wake failed: " + cause);
+            markFramePending(s);
+            return false;
         }
-        return true;
+    }
+
+    private static void markFramePending(Screen s) {
+        synchronized (s) {
+            s.wakeFrameGeneration = s.frameGeneration;
+            s.requireFreshFrame = true;
+        }
     }
 
     private static Screen open(String chat, int w, int h, int dpi) throws Exception {
         if (!chat.matches("[A-Za-z0-9_-]{1,64}")) throw new IllegalArgumentException("bad chat");
         if (dm == null) throw new IllegalStateException("this phone doesn't let the helper make a screen of its own (" + noDisplays + ")");
+        ensurePower();
         synchronized (screens) {
             Screen old = screens.get(chat);
             if (old != null) {
@@ -535,14 +677,36 @@ public final class Shell {
             s.reader.setOnImageAvailableListener(new ImageReader.OnImageAvailableListener() {
                 @Override
                 public void onImageAvailable(ImageReader r) {
+                    Image img = null;
+                    Bitmap frame = null;
                     try {
-                        Image img = r.acquireLatestImage();
+                        img = r.acquireLatestImage();
                         if (img == null) return;
-                        synchronized (s) {
-                            if (s.latest != null) s.latest.close();
-                            s.latest = img;
-                        }
+                        frame = copyFrame(img, s.w, s.h);
                     } catch (Exception ignored) {
+                        recycle(frame);
+                        frame = null;
+                    } finally {
+                        if (img != null) {
+                            try {
+                                img.close();
+                            } catch (Exception ignored) {
+                            }
+                        }
+                    }
+                    if (frame != null) {
+                        synchronized (s) {
+                            if (s.reader != r) {
+                                recycle(frame);
+                            } else {
+                                recycle(s.latest);
+                                s.latest = frame;
+                                s.frameGeneration++;
+                                if (s.requireFreshFrame && s.frameGeneration > s.wakeFrameGeneration) {
+                                    s.requireFreshFrame = false;
+                                }
+                            }
+                        }
                     }
                 }
             }, frames);
@@ -560,7 +724,8 @@ public final class Shell {
             s.display = dm.createVirtualDisplay("buddy-" + chat, w, h, dpi, s.reader.getSurface(), flags);
             if (s.display == null) throw new IllegalStateException("the system made no display");
             s.id = s.display.getDisplay().getDisplayId();
-            s.ownPower = powerGroup(s.display.getDisplay()) != 0;
+            s.ownPower = Build.VERSION.SDK_INT >= 33 && interactive != null && wakeDisplay != null
+                    && sleepDisplayMethod != null && powerGroup(s.display.getDisplay()) != 0;
             hideKeyboard(s.id);
             screens.put(chat, s);
             return s;
@@ -585,17 +750,24 @@ public final class Shell {
             s = screens.remove(chat);
         }
         if (s == null) return;
+        ImageReader reader;
+        synchronized (s) {
+            reader = s.reader;
+            s.reader = null; // Reject any callback that finishes after teardown starts.
+            recycle(s.latest);
+            s.latest = null;
+            recycle(s.still);
+            s.still = null;
+        }
         try {
             s.display.release();
         } catch (Exception ignored) {
         }
-        synchronized (s) {
-            if (s.latest != null) s.latest.close();
-            s.latest = null;
-        }
-        try {
-            s.reader.close();
-        } catch (Exception ignored) {
+        if (reader != null) {
+            try {
+                reader.close();
+            } catch (Exception ignored) {
+            }
         }
     }
 
@@ -611,27 +783,65 @@ public final class Shell {
     /** What the chat's display shows now, as JPEG, at most maxWidth wide (0: as it is). Empty when nothing was drawn yet. */
     private static byte[] frame(String chat, int maxWidth, int quality) {
         Screen s = screen(chat);
-        Bitmap still = s.still;
-        Bitmap b = s.resting && still != null ? still : shot(s);
+        Bitmap b;
+        synchronized (s) {
+            Bitmap source = s.resting && s.still != null ? s.still
+                    : (s.requireFreshFrame ? null : s.latest);
+            b = source == null || source.isRecycled() ? null : source.copy(Bitmap.Config.ARGB_8888, false);
+        }
         if (b == null) return new byte[0];
-        if (maxWidth > 0 && b.getWidth() > maxWidth)
-            b = Bitmap.createScaledBitmap(b, maxWidth, Math.round(b.getHeight() * (maxWidth / (float) b.getWidth())), true);
-        ByteArrayOutputStream o = new ByteArrayOutputStream();
-        b.compress(Bitmap.CompressFormat.JPEG, Math.max(10, Math.min(100, quality)), o);
-        return o.toByteArray();
+        try {
+            if (maxWidth > 0 && b.getWidth() > maxWidth) {
+                Bitmap scaled = Bitmap.createScaledBitmap(b, maxWidth,
+                        Math.round(b.getHeight() * (maxWidth / (float) b.getWidth())), true);
+                if (scaled != b) {
+                    recycle(b);
+                    b = scaled;
+                }
+            }
+            ByteArrayOutputStream o = new ByteArrayOutputStream();
+            b.compress(Bitmap.CompressFormat.JPEG, Math.max(10, Math.min(100, quality)), o);
+            return o.toByteArray();
+        } finally {
+            recycle(b);
+        }
     }
 
-    /** What the display shows now, or null before its first picture. */
+    /** Copy one Image into an independent bitmap; the caller must close the Image immediately afterwards. */
+    private static Bitmap copyFrame(Image image, int width, int height) {
+        Image.Plane[] planes = image.getPlanes();
+        if (planes == null || planes.length == 0) throw new IllegalStateException("Image has no planes");
+        Image.Plane plane = planes[0];
+        int pixelStride = plane.getPixelStride();
+        int rowStride = plane.getRowStride();
+        if (pixelStride <= 0 || rowStride <= 0) throw new IllegalStateException("Invalid Image plane stride");
+        int rowWidth = rowStride / pixelStride;
+        if (rowWidth < width) throw new IllegalStateException("Image row is narrower than the display");
+        Bitmap padded = Bitmap.createBitmap(rowWidth, height, Bitmap.Config.ARGB_8888);
+        try {
+            java.nio.ByteBuffer buffer = plane.getBuffer();
+            buffer.rewind();
+            padded.copyPixelsFromBuffer(buffer);
+            if (rowWidth == width) return padded;
+            Bitmap cropped = Bitmap.createBitmap(padded, 0, 0, width, height);
+            recycle(padded);
+            return cropped;
+        } catch (RuntimeException e) {
+            recycle(padded);
+            throw e;
+        }
+    }
+
+    /** A stable snapshot of the latest copied frame for the resting-display thumbnail. */
     private static Bitmap shot(Screen s) {
         synchronized (s) {
-            if (s.latest == null) return null;
-            Image.Plane p = s.latest.getPlanes()[0];
-            int rowW = p.getRowStride() / p.getPixelStride();
-            Bitmap full = Bitmap.createBitmap(rowW, s.h, Bitmap.Config.ARGB_8888);
-            p.getBuffer().rewind();
-            full.copyPixelsFromBuffer(p.getBuffer());
-            return rowW == s.w ? full : Bitmap.createBitmap(full, 0, 0, s.w, s.h);
+            return s.latest == null || s.latest.isRecycled()
+                    ? null : s.latest.copy(Bitmap.Config.ARGB_8888, false);
         }
+    }
+
+    private static void recycle(Bitmap bitmap) {
+        if (bitmap != null && !bitmap.isRecycled()) bitmap.recycle();
     }
 
     private static String am(String... args) throws Exception {
@@ -643,10 +853,59 @@ public final class Shell {
         StringBuilder b = new StringBuilder();
         BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8));
         for (String l; (l = r.readLine()) != null; ) b.append(b.length() == 0 ? "" : " | ").append(l.trim());
-        p.waitFor();
+        int exit = p.waitFor();
         String out = b.toString();
-        if (out.contains("Error") || out.contains("Exception")) throw new IllegalStateException(out);
+        if (exit != 0) throw new IllegalStateException("cmd activity exited " + exit
+                + (out.isEmpty() ? "" : ": " + out));
+        String lower = out.toLowerCase(java.util.Locale.ROOT);
+        if (lower.contains("error") || lower.contains("exception")) throw new IllegalStateException(out);
         return out;
+    }
+
+    /**
+     * Capture the phone's physical display on Android 10, where AccessibilityService.takeScreenshot()
+     * does not exist. This helper runs as Android shell UID through Shizuku or the existing ADB helper.
+     * The MCP-facing caller receives image bytes only; command output and diagnostics never include tokens.
+     */
+    private static synchronized byte[] physicalFrame() throws Exception {
+        // Writing to a file avoids pipe back-pressure on slower Android 10 SurfaceFlinger builds.
+        // The name is unique per request and the temporary image is deleted on every exit path.
+        File image = new File("/data/local/tmp/buddy-screen-" + android.os.Process.myPid()
+                + "-" + System.nanoTime() + ".png");
+        Process p = new ProcessBuilder("/system/bin/screencap", "-p", image.getAbsolutePath())
+                .redirectOutput(new File("/dev/null"))
+                .redirectError(new File("/dev/null"))
+                .start();
+        try {
+            if (!p.waitFor(20, java.util.concurrent.TimeUnit.SECONDS)) {
+                p.destroyForcibly();
+                throw new IllegalStateException("physical screencap timed out after 20 seconds");
+            }
+            if (p.exitValue() != 0) {
+                throw new IllegalStateException("screencap exited " + p.exitValue());
+            }
+            if (!image.isFile()) throw new IllegalStateException("screencap did not create an image file");
+            long length = image.length();
+            if (length < 8 || length > 12L * 1024L * 1024L) {
+                throw new IllegalStateException("physical screenshot size is invalid: " + length);
+            }
+            byte[] png = new byte[(int) length];
+            try (java.io.FileInputStream in = new java.io.FileInputStream(image)) {
+                int at = 0;
+                while (at < png.length) {
+                    int n = in.read(png, at, png.length - at);
+                    if (n < 0) throw new IllegalStateException("physical screenshot file was truncated");
+                    at += n;
+                }
+            }
+            if (png[0] != (byte) 0x89 || png[1] != 'P' || png[2] != 'N' || png[3] != 'G') {
+                throw new IllegalStateException("screencap did not return a valid PNG image");
+            }
+            return png;
+        } finally {
+            try { p.destroy(); } catch (Exception ignored) { }
+            if (image.exists() && !image.delete()) image.deleteOnExit();
+        }
     }
 
     /**
@@ -764,7 +1023,7 @@ public final class Shell {
         }
         boolean lifted = false;
         try {
-            int steps = xs.length == 1 ? 0 : (int) Math.max(xs.length - 1, ms / 12);
+            int steps = xs.length == 1 ? 0 : (int) Math.max(xs.length - 1, ms / 32);
             for (int i = 1; i <= steps; i++) {
                 float at = i * (xs.length - 1) / (float) steps; // where along the points
                 int k = Math.min((int) at, xs.length - 2);

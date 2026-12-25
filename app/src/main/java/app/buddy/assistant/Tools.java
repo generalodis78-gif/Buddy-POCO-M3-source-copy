@@ -11,6 +11,7 @@ import android.graphics.Bitmap;
 import android.graphics.Path;
 import android.graphics.Rect;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.util.Base64;
 import android.util.DisplayMetrics;
@@ -50,6 +51,7 @@ final class Tools {
     private static final ThreadLocal<AccessibilityNodeInfo> REC_NODE = new ThreadLocal<>();
     private final BrowserTools browser;
     private final PhoneTools phone;
+    private String lastBackgroundApp;
 
     Tools(BuddyService svc) {
         this.svc = svc;
@@ -64,6 +66,7 @@ final class Tools {
         t.put(tool("read_screen",
                 "Read what is on the phone screen as a list of UI elements with ids, text, and tap coordinates. "
                         + "Call this first and after every action to see the result. Element ids are only valid until the next read_screen. "
+                        + "On Android 10 hidden background displays, read_screen returns a live screenshot because Android does not expose their Accessibility window tree; use image coordinates, not element ids."
                         + "Elements can also show a field's error, its hint, a heading, a tooltip or a pane title; \"(covered by ...)\" means "
                         + "a tap there would land on something else. A toast that just showed is listed at the end.",
                 props().put("screen", strProp("Only in background mode, where you work on a hidden screen of your own: "
@@ -112,8 +115,10 @@ final class Tools {
         t.put(tool("press",
                 "Press one of Android's system buttons: back (leave the current screen or close a dialog or the "
                         + "keyboard), home (go to the home screen), recents (the recent apps list), notifications (pull "
-                        + "down the notification shade), quick_settings (open Quick Settings). To switch apps, open_app "
-                        + "is faster than home and recents. Returns \"Pressed\" or \"Could not press\".",
+                        + "down the notification shade), quick_settings (open Quick Settings). In background "
+                        + "mode, only back acts on that chat's hidden display; other system panels belong to the "
+                        + "user's real screen. To switch apps, use open_app. Returns "
+                        + "\"Pressed\" or \"Could not press\".",
                 props().put("button", enumProp("back", "home", "recents", "notifications", "quick_settings")),
                 "button"));
         t.put(tool("open_app",
@@ -355,7 +360,7 @@ final class Tools {
         t.put(tool("install_apk",
                 "(Needs Linux tools) Open Android's installer for an APK built in Buddy's Linux, e.g. "
                         + "/root/.buddy/work/myapp/build/app.apk, or served by another app on this phone at a local URL "
-                        + "(http://127.0.0.1:<port>/app.apk, e.g. from Termux). The user taps Install/Update themselves; "
+                        + "(http://127.0.0.1:<port>/app.apk, for example from a local development service). The user taps Install/Update themselves; "
                         + "call wait_for_install next.",
                 props().put("path", strProp("Full path of the .apk inside Buddy's Linux, or its http://127.0.0.1 URL")), "path"));
         if (Flavor.FDROID) { // F-Droid updates this build; the tool says where updates come from
@@ -584,7 +589,7 @@ final class Tools {
         if (ACTIONS.contains(name)) svc.runOnMain(() -> svc.marks().clear()); // the screen is about to change
         if (PhoneTools.NAMES.contains(name)) return phone.call(name, a, ruleRun());
         switch (name) {
-            case "read_screen": return text(readScreen());
+            case "read_screen": return readScreenResult();
             case "tap": return text(tap(a, false));
             case "long_press": return text(tap(a, true));
             case "type_text": return text(typeText(a));
@@ -1149,6 +1154,9 @@ final class Tools {
     private boolean ownScreenEmpty() {
         int d = Background.displayOf(screenKey());
         if (d == Display.DEFAULT_DISPLAY) return true;
+        // AccessibilityService.getWindowsOnAllDisplays() was added in Android 11 (API 30).
+        // Hidden displays are not available through this API on Android 10.
+        if (Build.VERSION.SDK_INT < 30) return true;
         List<AccessibilityWindowInfo> l = svc.getWindowsOnAllDisplays().get(d);
         if (l == null) return true;
         for (AccessibilityWindowInfo w : l) {
@@ -1161,6 +1169,8 @@ final class Tools {
     private List<AccessibilityWindowInfo> windows() {
         int d = display();
         if (d == Display.DEFAULT_DISPLAY) return svc.getWindows();
+        // AccessibilityService.getWindowsOnAllDisplays() was added in Android 11 (API 30).
+        if (Build.VERSION.SDK_INT < 30) return new ArrayList<>();
         List<AccessibilityWindowInfo> l = svc.getWindowsOnAllDisplays().get(d);
         return l == null ? new ArrayList<>() : l;
     }
@@ -1198,6 +1208,34 @@ final class Tools {
     }
 
     // ---------------------------------------------------------- read_screen
+
+    /**
+     * Android 10 cannot expose Accessibility windows on a secondary/hidden display.
+     * Keep read_screen useful there by returning the already-supported Shizuku frame
+     * as an image, with an explicit note that element IDs are unavailable.
+     */
+    private JSONObject readScreenResult() throws Exception {
+        if (background() && Build.VERSION.SDK_INT < 30) {
+            synchronized (lock) {
+                for (AccessibilityNodeInfo n : lastNodes) n.recycle();
+                lastNodes.clear();
+                lastNodesDisplay = display();
+            }
+            JSONObject captured = screenshot();
+            JSONArray content = new JSONArray().put(new JSONObject()
+                    .put("type", "text")
+                    .put("text", "Android 10 cannot expose the Accessibility window tree on this hidden display. "
+                            + "This read_screen result contains a live screenshot instead; element IDs are unavailable. "
+                            + "Use image coordinates for tap and swipe. To inspect the phone's visible screen, call "
+                            + "read_screen with screen=\"user\" (read-only)."));
+            JSONArray imageContent = captured.optJSONArray("content");
+            if (imageContent != null) {
+                for (int i = 0; i < imageContent.length(); i++) content.put(imageContent.get(i));
+            }
+            return new JSONObject().put("content", content);
+        }
+        return text(readScreen());
+    }
 
     private String readScreen() {
         DisplayMetrics dm = svc.getResources().getDisplayMetrics();
@@ -1279,7 +1317,8 @@ final class Tools {
             if (n.isEditable() && n.isShowingHintText()) sb.append(" (hint)");
             else if (n.isEditable() && !empty(n.getHintText())) sb.append(" hint=\"").append(clip(n.getHintText())).append('"');
             if (!empty(error)) sb.append(" error=\"").append(clip(error)).append('"');
-            if (!empty(n.getStateDescription())) sb.append(" state=\"").append(clip(n.getStateDescription())).append('"');
+            CharSequence state = stateDescription(n);
+            if (!empty(state)) sb.append(" state=\"").append(clip(state)).append('"');
             if (!empty(tooltip) && !tooltip.toString().equals(String.valueOf(desc))) sb.append(" tooltip=\"").append(clip(tooltip)).append('"');
             if (!empty(pane)) sb.append(" pane=\"").append(clip(pane)).append('"');
             sb.append(" @").append(r.centerX()).append(',').append(r.centerY());
@@ -1388,6 +1427,11 @@ final class Tools {
         StringBuilder s = new StringBuilder();
         for (int i = 0; i < Math.min(d, 8); i++) s.append("  ");
         return s.toString();
+    }
+
+    /** Android 11 added AccessibilityNodeInfo.getStateDescription(). */
+    private static CharSequence stateDescription(AccessibilityNodeInfo node) {
+        return Build.VERSION.SDK_INT >= 30 ? node.getStateDescription() : null;
     }
 
     private static boolean empty(CharSequence c) {
@@ -2450,7 +2494,7 @@ final class Tools {
         b.append(r.left).append(',').append(r.top).append(',').append(r.right).append(',').append(r.bottom)
                 .append(n.isChecked() ? " c" : "").append(n.isSelected() ? " s" : "").append(n.isFocused() ? " f" : "")
                 .append(n.isEnabled() ? "" : " d").append(' ')
-                .append(n.getText()).append('|').append(n.getContentDescription()).append('|').append(n.getStateDescription()).append('\n');
+                .append(n.getText()).append('|').append(n.getContentDescription()).append('|').append(stateDescription(n)).append('\n');
         for (int i = 0; i < n.getChildCount(); i++) print(n.getChild(i), b, r);
     }
 
@@ -2634,10 +2678,45 @@ final class Tools {
         return null;
     }
 
+    private static boolean safeTermuxDiagnostic(String command) {
+        if (command == null || command.length() > 256) return false;
+        String value = command.trim();
+        return value.matches("getprop(\\s+ro\\.[A-Za-z0-9_.-]+)?")
+                || value.matches("id")
+                || value.matches("uname(\\s+-[a-zA-Z]+)?")
+                || value.matches("ps(\\s+-[A-Za-z]+)?")
+                || value.matches("command\\s+-v\\s+[A-Za-z0-9_.-]+")
+                || value.matches("cat\\s+/proc/net/tcp(6)?");
+    }
+
     private String typeText(JSONObject a) throws Exception {
         String text = a.getString("text");
         AccessibilityNodeInfo target = node(a);
         if (target == null) target = findFocusedInput();
+        if (target == null && background() && Build.VERSION.SDK_INT < 30) {
+            // Android 10 cannot expose the hidden display's Accessibility window tree.
+            // Restrict keyboard injection to the explicitly launched Termux app and to read-only diagnostics.
+            if (!"com.termux".equals(lastBackgroundApp))
+                throw new IllegalStateException("Android 10 hidden-display text entry is limited to Termux diagnostics.");
+            if (a.has("element"))
+                throw new IllegalStateException("The hidden Termux screen has no Accessibility elements on Android 10; tap the intended terminal area first.");
+            if (!safeTermuxDiagnostic(text))
+                throw new IllegalArgumentException("This Android 10 fallback accepts read-only diagnostic commands only (getprop, id, uname, ps, command -v, or cat /proc/net/tcp).");
+            try {
+                Background.call(svc, "text\t" + screenKey() + "\t" + text);
+                if (a.optBoolean("submit")) {
+                    // The hidden display has no Accessibility node to classify the focused field.
+                    // Keep submission restricted to the same allow-listed, read-only Termux diagnostics.
+                    Thread.sleep(120);
+                    Background.call(svc, "key\t" + screenKey() + "\t66"); // KEYCODE_ENTER
+                    Thread.sleep(350);
+                    return "Typed and submitted an allow-listed read-only diagnostic command in Termux on the Android 10 hidden display. Read the resulting screen to verify execution.";
+                }
+            } catch (java.io.IOException e) {
+                throw new IllegalStateException("Could not type or submit on the hidden Termux display: " + e.getMessage(), e);
+            }
+            return "Typed an allow-listed read-only diagnostic command into Termux using the Android 10 hidden-display virtual keyboard. Enter was not pressed.";
+        }
         if (target == null)
             throw new IllegalStateException("No text field is focused. Tap the text field first, then type.");
         if (Guard.offLimits(svc, target)) return ownScreen("types in");
@@ -2766,6 +2845,10 @@ final class Tools {
         Rect r = new Rect();
         if (n != null) {
             n.getBoundsInScreen(r);
+        } else if (background()) {
+            // The service's resources describe the real phone screen, not this chat's virtual display.
+            int[] size = Background.size(svc, screenKey());
+            r.set(0, (int) (size[1] * 0.15), size[0], (int) (size[1] * 0.85));
         } else {
             DisplayMetrics dm = svc.getResources().getDisplayMetrics();
             r.set(0, (int) (dm.heightPixels * 0.15), dm.widthPixels, (int) (dm.heightPixels * 0.85));
@@ -2878,16 +2961,17 @@ final class Tools {
 
     private String press(String button) {
         if (background()) {
-            if (!"back".equals(button)) return "In background mode there's only Back: Home, Recents and the notification "
-                    + "shade belong to the user's real screen. Use open_app to switch apps.";
+            if (!"back".equals(button))
+                return "In background mode only Back is available on this chat's hidden display; "
+                        + "Recents, Home and notification panels belong to the user's real screen. Use open_app to switch apps.";
             String before = beforeAction();
             try {
                 Background.call(svc, "key\t" + screenKey() + "\t" + android.view.KeyEvent.KEYCODE_BACK);
                 Thread.sleep(500);
             } catch (Exception e) {
-                return "Could not press back: " + e.getMessage();
+                return "Could not press " + button + ": " + e.getMessage();
             }
-            return "Pressed back." + afterAction(before, 500);
+            return "Pressed Back on the background display." + afterAction(before, 500);
         }
         int action;
         switch (button) {
@@ -2975,6 +3059,38 @@ final class Tools {
         return out;
     }
 
+    /**
+     * Android 10 has no Accessibility window list for a hidden display. Confirm the launch through ActivityManager's
+     * per-display activity dump instead of reporting success merely because the start command was sent.
+     * Returns null only when the requested package is resumed on this exact hidden display.
+     */
+    private String awaitBackgroundApp(String pkg, int displayId, long timeoutMs) throws InterruptedException {
+        long end = android.os.SystemClock.elapsedRealtime() + timeoutMs;
+        String last = "ActivityManager has not reported the target activity yet";
+        while (android.os.SystemClock.elapsedRealtime() < end && stoppedNow() == null) {
+            String[] result = Background.execIfRunning(svc, "dumpsys activity activities", 3);
+            if (result == null) {
+                last = "background helper did not answer";
+            } else if (!"0".equals(result[0].trim())) {
+                last = "dumpsys activity exited " + result[0].trim();
+            } else {
+                String dump = result[1] == null ? "" : result[1];
+                String marker = "Display #" + displayId;
+                int start = dump.indexOf(marker);
+                if (start < 0) {
+                    last = "ActivityManager did not list display " + displayId;
+                } else {
+                    int next = dump.indexOf("Display #", start + marker.length());
+                    String section = dump.substring(start, next < 0 ? dump.length() : next);
+                    if (section.contains(pkg) && section.contains("ResumedActivity:")) return null;
+                    last = "package " + pkg + " is not resumed on display " + displayId;
+                }
+            }
+            Thread.sleep(300);
+        }
+        return last;
+    }
+
     private String openApp(String query) throws InterruptedException {
         PackageManager pm = svc.getPackageManager();
         String q = query.trim().toLowerCase(Locale.ROOT);
@@ -3010,12 +3126,18 @@ final class Tools {
         if (launch == null) return "App " + bestLabel + " cannot be launched.";
         if (background()) {
             if (launch.getComponent() == null) return "App " + bestLabel + " cannot be launched.";
+            int targetDisplay = Background.displayOf(screenKey());
             try {
                 Background.call(svc, "start\t" + screenKey() + "\t" + launch.getComponent().flattenToString());
             } catch (java.io.IOException e) {
                 return "Could not open " + bestLabel + " in the background: " + e.getMessage();
             }
-            Thread.sleep(1500);
+            String launchProblem = awaitBackgroundApp(best, targetDisplay, 12000);
+            if (launchProblem != null) {
+                return "Launch was requested but not verified on background display " + targetDisplay
+                        + ": " + launchProblem + ". The app was not reported as opened.";
+            }
+            lastBackgroundApp = best;
             return "Opened " + bestLabel + " (" + best + ") on " + (Background.outside(screenKey()) ? "your" : "this chat's") + " background screen. Call read_screen to see it.";
         }
         launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
@@ -3083,7 +3205,7 @@ final class Tools {
         }
         java.io.File out = FilesProvider.apkFile(svc);
         if (path != null && path.matches("http://(127\\.0\\.0\\.1|localhost):\\d+/.*")) {
-            // only from this phone: another app (e.g. Termux) serving an APK it built
+            // only from this phone: another local development service serving an APK
             java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(path).openConnection();
             c.setConnectTimeout(5000);
             c.setReadTimeout(30000);
@@ -3188,6 +3310,19 @@ final class Tools {
             Bitmap full = jpg == null ? null : android.graphics.BitmapFactory.decodeByteArray(jpg, 0, jpg.length);
             if (full == null) return text("The background screen shows nothing yet. Open an app with open_app first.");
             return picture(full);
+        }
+        if (Build.VERSION.SDK_INT < 30) {
+            // Android 10 has no AccessibilityService.takeScreenshot(). Use the already-authorized
+            // shell-UID helper for a read-only physical-screen capture; never claim hidden-screen
+            // pixels are the phone's real display.
+            try {
+                byte[] png = Background.physicalFrame(svc);
+                Bitmap full = android.graphics.BitmapFactory.decodeByteArray(png, 0, png.length);
+                if (full == null) return text("Android 10 physical screenshot returned invalid image data.");
+                return picture(full);
+            } catch (java.io.IOException e) {
+                return text("Android 10 physical screenshot is unavailable: " + e.getMessage());
+            }
         }
         try {
             return screenshotOnce();
