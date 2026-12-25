@@ -95,6 +95,12 @@ jobs:
           assert "elapsedRealtime() + 35_000" in shell, (
               "Shell must allow the MCP listener to bind during Accessibility recovery"
           )
+          assert '.version(3).tag("buddy-shell-v3")' in shizuku, (
+              "A changed helper protocol must force Shizuku to restart the old UserService after update"
+          )
+          assert "static final int VERSION = 15;" in shell, (
+              "The helper protocol version must change when new commands are added"
+          )
           assert "bindUserService" in shizuku and "ShellUserService.class" in shizuku, (
               "Shizuku must launch the shell helper as a UserService"
           )
