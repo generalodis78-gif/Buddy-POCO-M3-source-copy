@@ -65,6 +65,16 @@ assert "static byte[] physicalFrame(Context c)" in background and '"physical-fra
 assert '"physical-frame".equals(a[0])' in shell and 'new ProcessBuilder("screencap", "-p")' in shell, (
     "Shell must capture the physical Android 10 display as shell UID"
 )
+assert 'case "power":' in shell, "The helper must expose the actual power API selected for diagnostics"
+assert "Method device = api.getMethod(\"isInteractive\")" in shell, (
+    "API 29 must use the device-wide PowerManager.isInteractive() method"
+)
+assert "legacyInteractive.invoke(power)" in shell and "if (interactive != null)" in shell, (
+    "Power checks must fall back safely when per-display methods do not exist"
+)
+assert "if (Build.VERSION.SDK_INT < 33) return 0;" in shell, (
+    "API 29 must not reflect the unavailable display-group metadata"
+)
 assert "lastMcpSuccess" in shell and "60_000L" in shell, (
     "A transient MCP outage must not terminate the helper after two short probes"
 )
