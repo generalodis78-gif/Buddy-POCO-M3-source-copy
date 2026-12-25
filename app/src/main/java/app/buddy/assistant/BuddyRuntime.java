@@ -59,8 +59,22 @@ final class BuddyRuntime {
         return mcp == null ? "" : mcp.tailnetError();
     }
 
-    /** Idempotent orderly shutdown. Delayed starts are cancelled before child services are stopped. */
-    synchronized void stop() {
+    /** Explicit Stop All: stop every managed service, including the Shizuku shell helper. */
+    void stop() {
+        stop(true);
+    }
+
+    /**
+     * Accessibility was unexpectedly destroyed while the user's Background mode was enabled.
+     * Stop this runtime's MCP-bound services, but leave the independent shell helper alive during
+     * its bounded MCP-owner grace period so a quick Accessibility rebind can reuse it.
+     */
+    void stopForAccessibilityRestart() {
+        stop(false);
+    }
+
+    /** Idempotent shutdown. Delayed starts are cancelled before child services are stopped. */
+    private synchronized void stop(boolean stopBackgroundHelper) {
         if (stopped) return;
         stopped = true;
 
@@ -69,7 +83,7 @@ final class BuddyRuntime {
         main.removeCallbacks(startOpenAiTunnel);
 
         OpenAiTunnel.stop();
-        Background.stopHelper(service);
+        if (stopBackgroundHelper) Background.stopHelper(service);
         MicServer.stop();
         OnPhone.stopLater();
         RemoteSession.stop();
