@@ -32,6 +32,8 @@ for required in (
     "buddy-diagnostics-v1",
     "Source areas to inspect",
     "Confirmed failures:",
+    "Запуск приложения и возврат через Recents",
+    "Ввод текста и получение результата во внешнем приложении",
 ):
     assert required in setup, f"Full diagnostics is missing: {required}"
 
