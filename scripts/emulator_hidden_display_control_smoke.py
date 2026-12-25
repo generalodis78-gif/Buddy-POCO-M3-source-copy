@@ -121,7 +121,7 @@ ready = False
 for _ in range(45):
     try:
         answer = helper("ping")
-        if answer.startswith("14 "):
+        if answer.startswith("15 "):
             fields = answer.split()
             if len(fields) > 1 and fields[1].isdigit():
                 helper_pid = int(fields[1])
