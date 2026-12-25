@@ -75,7 +75,7 @@ assert "legacyInteractive.invoke(power)" in shell and "if (interactive != null)"
 assert "if (Build.VERSION.SDK_INT < 33) return 0;" in shell, (
     "API 29 must not reflect the unavailable display-group metadata"
 )
-assert "lastMcpSuccess" in shell and "60_000L" in shell, (
+assert "lastMcpSuccess" in shell and "120_000L" in shell, (
     "A transient MCP outage must not terminate the helper after two short probes"
 )
 print("PASS: Android 10 hidden-display typing and scrolling use the authenticated helper, correct display metrics, Termux-only diagnostics, and no automated Enter")
