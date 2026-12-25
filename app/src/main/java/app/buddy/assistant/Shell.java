@@ -188,13 +188,17 @@ public final class Shell {
         // The helper runs as Android's shell user, outside Buddy's UID. Tie its lifetime to Buddy's
         // MCP listener so it exits after Buddy is stopped or uninstalled instead of becoming an orphan.
         main.postDelayed(new Runnable() {
-            private int misses;
+            // A short MCP restart, listener rebind or network stall must not kill the shell-UID
+            // helper. Keep its displays and listener alive through a 60-second outage; only then
+            // release resources and exit so an orphan cannot survive a stopped/uninstalled Buddy.
+            private long lastMcpSuccess = SystemClock.elapsedRealtime();
             @Override
             public void run() {
+                long now = SystemClock.elapsedRealtime();
                 if (buddyMcpAlive(mcpToken)) {
-                    misses = 0;
-                } else if (++misses >= 2) {
-                    System.err.println("BUDDY_SHELL owner unavailable; releasing displays and exiting");
+                    lastMcpSuccess = now;
+                } else if (now - lastMcpSuccess >= 60_000L) {
+                    System.err.println("BUDDY_SHELL owner unavailable for 60s; releasing displays and exiting");
                     synchronized (screens) {
                         for (String key : new ArrayList<>(screens.keySet())) close(key);
                     }
@@ -312,6 +316,9 @@ public final class Shell {
             try {
                 if ("frame".equals(a[0])) {
                     body = frame(a[1], a.length > 2 ? Integer.parseInt(a[2]) : 0, a.length > 3 ? Integer.parseInt(a[3]) : 80);
+                    answer = "OK " + body.length;
+                } else if ("physical-frame".equals(a[0])) { // Android 10: capture the real display as shell UID
+                    body = physicalFrame();
                     answer = "OK " + body.length;
                 } else if ("exec".equals(a[0])) { // exec <seconds> <the command line, Base64>
                     body = exec(Integer.parseInt(a[1]), new String(android.util.Base64.decode(a[2], android.util.Base64.NO_WRAP),
@@ -789,6 +796,53 @@ public final class Shell {
         String lower = out.toLowerCase(java.util.Locale.ROOT);
         if (lower.contains("error") || lower.contains("exception")) throw new IllegalStateException(out);
         return out;
+    }
+
+    /**
+     * Capture the phone's physical display on Android 10, where AccessibilityService.takeScreenshot()
+     * does not exist. This helper runs as Android shell UID through Shizuku or the existing ADB helper.
+     * The MCP-facing caller receives image bytes only; command output and diagnostics never include tokens.
+     */
+    private static byte[] physicalFrame() throws Exception {
+        final Process p = new ProcessBuilder("screencap", "-p").redirectErrorStream(true).start();
+        final ByteArrayOutputStream out = new ByteArrayOutputStream();
+        final String[] readError = new String[1];
+        Thread reader = new Thread(() -> {
+            try (InputStream in = p.getInputStream()) {
+                byte[] buffer = new byte[8192];
+                int total = 0;
+                for (int n; (n = in.read(buffer)) >= 0; ) {
+                    total += n;
+                    if (total > 12 * 1024 * 1024) {
+                        readError[0] = "physical screenshot exceeded 12 MiB";
+                        p.destroyForcibly();
+                        return;
+                    }
+                    out.write(buffer, 0, n);
+                }
+            } catch (Exception e) {
+                readError[0] = String.valueOf(e.getMessage());
+            }
+        }, "buddy-physical-screencap");
+        reader.setDaemon(true);
+        reader.start();
+        if (!p.waitFor(8, java.util.concurrent.TimeUnit.SECONDS)) {
+            p.destroyForcibly();
+            reader.join(1000);
+            throw new IllegalStateException("physical screencap timed out");
+        }
+        reader.join(1000);
+        if (reader.isAlive()) {
+            p.destroyForcibly();
+            throw new IllegalStateException("physical screencap output did not close");
+        }
+        if (readError[0] != null) throw new IllegalStateException(readError[0]);
+        if (p.exitValue() != 0) throw new IllegalStateException("screencap exited " + p.exitValue());
+        byte[] png = out.toByteArray();
+        if (png.length < 8 || png[0] != (byte) 0x89 || png[1] != 'P' || png[2] != 'N' || png[3] != 'G') {
+            throw new IllegalStateException("screencap did not return a valid PNG image");
+        }
+        return png;
     }
 
     /**
