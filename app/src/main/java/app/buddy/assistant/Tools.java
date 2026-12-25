@@ -1216,6 +1216,11 @@ final class Tools {
      */
     private JSONObject readScreenResult() throws Exception {
         if (background() && Build.VERSION.SDK_INT < 30) {
+            synchronized (lock) {
+                for (AccessibilityNodeInfo n : lastNodes) n.recycle();
+                lastNodes.clear();
+                lastNodesDisplay = display();
+            }
             JSONObject captured = screenshot();
             JSONArray content = new JSONArray().put(new JSONObject()
                     .put("type", "text")
