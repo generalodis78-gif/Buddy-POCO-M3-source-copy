@@ -876,9 +876,9 @@ public final class Shell {
                 .redirectError(new File("/dev/null"))
                 .start();
         try {
-            if (!p.waitFor(12, java.util.concurrent.TimeUnit.SECONDS)) {
+            if (!p.waitFor(20, java.util.concurrent.TimeUnit.SECONDS)) {
                 p.destroyForcibly();
-                throw new IllegalStateException("physical screencap timed out after 12 seconds");
+                throw new IllegalStateException("physical screencap timed out after 20 seconds");
             }
             if (p.exitValue() != 0) {
                 throw new IllegalStateException("screencap exited " + p.exitValue());
