@@ -584,8 +584,8 @@ final class Background {
             done.countDown();
         });
         try {
-            if (!done.await(20, java.util.concurrent.TimeUnit.SECONDS)) {
-                return "Timed out waiting for Shizuku to start the helper.";
+            if (!done.await(45, java.util.concurrent.TimeUnit.SECONDS)) {
+                return "Timed out waiting 45 seconds for Shizuku to start the helper.";
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
