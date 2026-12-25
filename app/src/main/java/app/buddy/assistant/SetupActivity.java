@@ -13,6 +13,8 @@ import android.os.PowerManager;
 import android.os.Environment;
 import android.provider.Settings;
 import android.provider.MediaStore;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.view.Gravity;
@@ -688,8 +690,10 @@ public class SetupActivity extends Screen implements Account.Listener, RemoteSes
                 String enabled = Settings.Secure.getString(app.getContentResolver(),
                         Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
                 String component = new android.content.ComponentName(app, BuddyService.class).flattenToString();
-                boolean a11yEnabled = enabled != null && enabled.toLowerCase(Locale.ROOT)
-                        .contains(component.toLowerCase(Locale.ROOT));
+                String shortComponent = new android.content.ComponentName(app, BuddyService.class).flattenToShortString();
+                boolean a11yEnabled = enabled != null && (enabled.toLowerCase(Locale.ROOT)
+                        .contains(component.toLowerCase(Locale.ROOT))
+                        || enabled.toLowerCase(Locale.ROOT).contains(shortComponent.toLowerCase(Locale.ROOT)));
                 addDiagnostic(checks, "Accessibility: включение в Android", a11yEnabled ? "PASS" : "FAIL",
                         a11yEnabled ? "Компонент Buddy присутствует в enabled_accessibility_services."
                                 : "Компонент Buddy отсутствует в enabled_accessibility_services.",
@@ -730,6 +734,18 @@ public class SetupActivity extends Screen implements Account.Listener, RemoteSes
                             "Linux.java", "Сначала требуется восстановить установку Linux.");
                 }
 
+                boolean shizukuAvailable = ShizukuBridge.available();
+                boolean shizukuPermission = ShizukuBridge.hasPermission();
+                int shizukuUid = ShizukuBridge.serverUid();
+                addDiagnostic(checks, "Shizuku Binder и разрешение", shizukuAvailable && shizukuPermission
+                                && (shizukuUid == 2000 || shizukuUid == 0) ? "PASS"
+                                : shizukuAvailable ? "FAIL" : "WARN",
+                        "available=" + shizukuAvailable + "; permission=" + shizukuPermission
+                                + "; serverUid=" + shizukuUid
+                                + (ShizukuBridge.lastError().isEmpty() ? "" : "; detail=" + ShizukuBridge.lastError()),
+                        "Shizuku Binder / UserService", "ShizukuBridge.java; ShellUserService.java; Background.java",
+                        "Для shell helper ожидается Shizuku UID 2000 (или root UID 0) и выданное Buddy разрешение.");
+
                 boolean paired = Prefs.backgroundPaired(app);
                 boolean helperAlive = paired && Background.alive(app);
                 addDiagnostic(checks, "Background helper", helperAlive ? "PASS" : paired ? "FAIL" : "WARN",
@@ -745,11 +761,13 @@ public class SetupActivity extends Screen implements Account.Listener, RemoteSes
                         "Без токена авторизованные MCP-вызовы не смогут пройти проверку.");
                 boolean mcpListening = service != null && service.mcpLocalListening();
                 String mcpError = service == null ? "BuddyService недоступен." : service.mcpLocalError();
-                addDiagnostic(checks, "MCP localhost:8765", mcpListening ? "PASS" : "FAIL",
-                        "mcpLocalListening=" + mcpListening + (mcpError == null || mcpError.trim().isEmpty()
-                                ? "" : "; detail=" + mcpError),
-                        "MCP local listener", "BuddyService.java; McpServer.java",
-                        "При отказе исследовать запуск MCP listener, сокет и обработчик /mcp.");
+                String mcpHealth = probeMcpHealth(app);
+                boolean mcpHealthy = mcpListening && "HTTP 200".equals(mcpHealth);
+                addDiagnostic(checks, "MCP localhost:8765 и /health", mcpHealthy ? "PASS" : "FAIL",
+                        "mcpLocalListening=" + mcpListening + "; health=" + mcpHealth
+                                + (mcpError == null || mcpError.trim().isEmpty() ? "" : "; listenerDetail=" + mcpError),
+                        "MCP local listener и HTTP health endpoint", "BuddyService.java; McpServer.java",
+                        "Разделяет отказ запуска listener и отказ HTTP health/auth; исследовать bind, маршрут /health и токен без вывода самого секрета.");
 
                 boolean tunnelConfigured = OpenAiTunnel.configured(app);
                 boolean tunnelRunning = OpenAiTunnel.running();
@@ -786,6 +804,22 @@ public class SetupActivity extends Screen implements Account.Listener, RemoteSes
                         (android.app.ActivityManager) app.getSystemService(Context.ACTIVITY_SERVICE);
                 android.app.ActivityManager.MemoryInfo mi = new android.app.ActivityManager.MemoryInfo();
                 if (am != null) am.getMemoryInfo(mi);
+                StringBuilder ownProcesses = new StringBuilder();
+                if (am != null && am.getRunningAppProcesses() != null) {
+                    for (android.app.ActivityManager.RunningAppProcessInfo proc : am.getRunningAppProcesses()) {
+                        if (proc.processName != null && (proc.processName.equals(app.getPackageName())
+                                || proc.processName.startsWith(app.getPackageName() + ":"))) {
+                            if (ownProcesses.length() > 0) ownProcesses.append("; ");
+                            ownProcesses.append(proc.processName).append(" pid=").append(proc.pid)
+                                    .append(" importance=").append(proc.importance);
+                        }
+                    }
+                }
+                addDiagnostic(checks, "Процессы Buddy", ownProcesses.length() > 0 ? "INFO" : "WARN",
+                        ownProcesses.length() > 0 ? ownProcesses.toString()
+                                : "ActivityManager не вернул процессы Buddy (ограничение видимости Android возможно).",
+                        "Android ActivityManager", "BuddyApp.java; BuddyService.java; BackgroundActivity.java",
+                        "Отчёт показывает только собственные процессы приложения; Android не гарантирует видимость чужих процессов.");
                 android.os.StatFs fs = new android.os.StatFs(app.getFilesDir().getPath());
                 addDiagnostic(checks, "Ресурсы устройства", "INFO",
                         "RAM available=" + android.text.format.Formatter.formatShortFileSize(app, mi.availMem)
@@ -830,6 +864,24 @@ public class SetupActivity extends Screen implements Account.Listener, RemoteSes
                         .setPositiveButton(android.R.string.ok, null).show());
             }
         }, "buddy-full-diagnostics").start();
+    }
+
+    private static String probeMcpHealth(Context c) {
+        HttpURLConnection connection = null;
+        try {
+            String token = Prefs.token(c);
+            if (token == null || token.trim().isEmpty()) return "SKIPPED: MCP token missing";
+            connection = (HttpURLConnection) new URL("http://127.0.0.1:8765/health").openConnection();
+            connection.setConnectTimeout(2500);
+            connection.setReadTimeout(2500);
+            connection.setRequestMethod("GET");
+            connection.setRequestProperty("Authorization", "Bearer " + token);
+            return "HTTP " + connection.getResponseCode();
+        } catch (Exception e) {
+            return diagnosticException(e);
+        } finally {
+            if (connection != null) connection.disconnect();
+        }
     }
 
     private static void addDiagnostic(List<String[]> rows, String name, String status, String evidence,
