@@ -170,6 +170,11 @@ if not display_id.isdigit() or int(display_id) <= 0:
     raise SystemExit(f"FAIL: helper did not create an isolated virtual display: {display_id!r}")
 print(f"PASS: shell helper created hidden display {display_id} on Android 10")
 
+power_state = helper("power")
+if "sdk=29" not in power_state or "mode=device" not in power_state:
+    raise SystemExit(f"FAIL: API 29 must use device-wide PowerManager.isInteractive(): {power_state!r}")
+print(f"PASS: Android 10 uses the legacy device-wide interactivity API: {power_state}")
+
 dimensions = helper(f"size\t{CHAT}")
 if dimensions != "480 800":
     raise SystemExit(f"FAIL: hidden display dimensions are incorrect: {dimensions!r}")
@@ -264,6 +269,45 @@ frame_after = helper(f"frame\t{CHAT}\t0\t90")
 if len(frame_after) <= 1000 or not frame_after.startswith(b"\xff\xd8"):
     raise SystemExit("FAIL: hidden display stopped producing frames after input actions")
 print("PASS: coordinate tap, swipe/scroll and Back were accepted on the hidden display")
+
+# API 29 cannot sleep the virtual display independently; keep its last valid frame and resume after rest.
+helper(f"rest\t{CHAT}")
+rest_frame = helper(f"frame\t{CHAT}\t0\t90")
+if len(rest_frame) <= 1000 or not rest_frame.startswith(b"\\xff\\xd8"):
+    raise SystemExit("FAIL: resting display did not preserve its last valid frame")
+helper(f"size\t{CHAT}")
+fresh_frame = b""
+for _ in range(12):
+    fresh_frame = helper(f"frame\t{CHAT}\t0\t90")
+    if len(fresh_frame) > 1000 and fresh_frame.startswith(b"\\xff\\xd8"):
+        break
+    time.sleep(0.5)
+if len(fresh_frame) <= 1000 or not fresh_frame.startswith(b"\\xff\\xd8"):
+    raise SystemExit("FAIL: display did not resume frame output after rest")
+print("PASS: rest snapshot is retained and frame output resumes after wake")
+
+# API 29 must refuse hidden-display operations while the physical display is off.
+adb("shell", "input", "keyevent", "26")
+time.sleep(2)
+try:
+    helper(f"size\t{CHAT}")
+except RuntimeError as error:
+    if "phone's screen is off" not in str(error):
+        raise SystemExit(f"FAIL: screen-off refusal returned an unexpected error: {error}")
+else:
+    raise SystemExit("FAIL: hidden-display operation succeeded while the physical screen was off")
+adb("shell", "input", "keyevent", "26")
+recovered = False
+for _ in range(20):
+    try:
+        if helper(f"size\t{CHAT}") == "480 800":
+            recovered = True
+            break
+    except Exception:
+        time.sleep(0.5)
+if not recovered:
+    raise SystemExit("FAIL: hidden display did not resume after the physical screen was turned back on")
+print("PASS: screen-off is refused without waking the phone; operations resume after unlock")
 
 listed = helper("list")
 if f"{CHAT}=" not in listed:
