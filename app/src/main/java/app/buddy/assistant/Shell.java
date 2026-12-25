@@ -191,7 +191,7 @@ public final class Shell {
         // MCP listener so it exits after Buddy is stopped or uninstalled instead of becoming an orphan.
         main.postDelayed(new Runnable() {
             // A short MCP restart, listener rebind or network stall must not kill the shell-UID
-            // helper. Keep its displays and listener alive through a 60-second outage; only then
+            // helper. Keep its displays and listener alive through a 120-second outage; only then
             // release resources and exit so an orphan cannot survive a stopped/uninstalled Buddy.
             private long lastMcpSuccess = SystemClock.elapsedRealtime();
             @Override
@@ -199,8 +199,8 @@ public final class Shell {
                 long now = SystemClock.elapsedRealtime();
                 if (buddyMcpAlive(mcpToken)) {
                     lastMcpSuccess = now;
-                } else if (now - lastMcpSuccess >= 60_000L) {
-                    System.err.println("BUDDY_SHELL owner unavailable for 60s; releasing displays and exiting");
+                } else if (now - lastMcpSuccess >= 120_000L) {
+                    System.err.println("BUDDY_SHELL owner unavailable for 120s; releasing displays and exiting");
                     synchronized (screens) {
                         for (String key : new ArrayList<>(screens.keySet())) close(key);
                     }
