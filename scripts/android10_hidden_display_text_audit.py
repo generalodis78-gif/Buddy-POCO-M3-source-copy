@@ -15,8 +15,8 @@ assert "background()" in type_text, "Fallback must only operate on a hidden back
 assert 'Background.call(svc, "text\\t" + screenKey()' in type_text, (
     "Fallback must use the authenticated helper protocol for the current chat display"
 )
-assert "a.optBoolean(\"submit\")" in type_text and "Enter is not automated" in type_text, (
-    "Do not bypass the normal submit/send safeguards when no Accessibility field is available"
+assert "a.optBoolean(\"submit\")" in type_text and 'Background.call(svc, "key\\t" + screenKey() + "\\t66")' in type_text, (
+    "Enter must use the authenticated helper only after the read-only diagnostic allowlist passes"
 )
 assert "getWindowsOnAllDisplays()" in tools and "if (Build.VERSION.SDK_INT < 30) return new ArrayList<>()" in tools, (
     "Keep the Android 10 Accessibility API limitation explicit"
@@ -84,4 +84,4 @@ assert "if (Build.VERSION.SDK_INT < 33) return 0;" in shell, (
 assert "lastMcpSuccess" in shell and "120_000L" in shell, (
     "A transient MCP outage must not terminate the helper after two short probes"
 )
-print("PASS: Android 10 hidden-display typing and scrolling use the authenticated helper, correct display metrics, Termux-only diagnostics, and no automated Enter")
+print("PASS: Android 10 hidden-display typing and scrolling use the authenticated helper, correct display metrics, Termux-only diagnostics, and allow-listed diagnostic Enter")
