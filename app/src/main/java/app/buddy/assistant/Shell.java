@@ -13,7 +13,6 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Looper;
-import android.os.Process;
 import android.os.SystemClock;
 import android.view.InputDevice;
 import android.view.InputEvent;
@@ -214,7 +213,7 @@ public final class Shell {
                 main.postDelayed(this, 5_000);
             }
         }, 5_000);
-        System.out.println("BUDDY_SHELL " + VERSION + " " + android.os.Process.myPid());
+        System.out.println("BUDDY_SHELL " + VERSION + " " + android.os.android.os.Process.myPid());
         System.out.flush();
         Looper.loop();
     }
