@@ -213,7 +213,7 @@ public final class Shell {
                 main.postDelayed(this, 5_000);
             }
         }, 5_000);
-        System.out.println("BUDDY_SHELL " + VERSION + " " + android.os.android.os.Process.myPid());
+        System.out.println("BUDDY_SHELL " + VERSION + " " + android.os.Process.myPid());
         System.out.flush();
         Looper.loop();
     }
@@ -870,7 +870,7 @@ public final class Shell {
     private static synchronized byte[] physicalFrame() throws Exception {
         // Writing to a file avoids pipe back-pressure on slower Android 10 SurfaceFlinger builds.
         // The name is unique per request and the temporary image is deleted on every exit path.
-        File image = new File("/data/local/tmp/buddy-screen-" + Process.myPid()
+        File image = new File("/data/local/tmp/buddy-screen-" + android.os.Process.myPid()
                 + "-" + System.nanoTime() + ".png");
         Process p = new ProcessBuilder("/system/bin/screencap", "-p", image.getAbsolutePath())
                 .redirectOutput(new File("/dev/null"))
