@@ -3093,7 +3093,7 @@
     <string name="control_start_all">Start all</string>
     <string name="control_stop_all">Stop all</string>
     <string name="control_check">Check connection</string>
-    <string name="control_diagnostics">Diagnostics</string>
+    <string name="control_diagnostics">Full diagnostics</string>
     <string name="control_service">Buddy service</string>
     <string name="control_linux">Linux environment</string>
     <string name="control_chatgpt">ChatGPT / Codex authorization</string>
