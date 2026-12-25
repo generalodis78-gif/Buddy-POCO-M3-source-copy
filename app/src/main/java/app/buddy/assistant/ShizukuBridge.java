@@ -148,8 +148,11 @@ final class ShizukuBridge {
                         data.recycle();
                     }
                     new Thread(() -> {
-                        String error = "The helper did not open its local listener on port " + Background.PORT + ".";
-                        for (int i = 0; i < 30; i++) {
+                        String error = "The helper did not open its local listener on port " + Background.PORT
+                                + " within 40 seconds.";
+                        // Shell waits up to 35 seconds for the MCP listener after Accessibility reconnects.
+                        // Do not report a false Shizuku startup failure before that bounded wait can finish.
+                        for (int i = 0; i < 80; i++) {
                             if (Background.alive(app)) {
                                 Prefs.setBackgroundPaired(app, true);
                                 lastError = "";
@@ -157,7 +160,7 @@ final class ShizukuBridge {
                                 callback.onResult(null);
                                 return;
                             }
-                            try { Thread.sleep(300); } catch (InterruptedException e) {
+                            try { Thread.sleep(500); } catch (InterruptedException e) {
                                 Thread.currentThread().interrupt();
                                 break;
                             }
