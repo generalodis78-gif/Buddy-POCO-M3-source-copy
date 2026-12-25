@@ -273,16 +273,16 @@ print("PASS: coordinate tap, swipe/scroll and Back were accepted on the hidden d
 # API 29 cannot sleep the virtual display independently; keep its last valid frame and resume after rest.
 helper(f"rest\t{CHAT}")
 rest_frame = helper(f"frame\t{CHAT}\t0\t90")
-if len(rest_frame) <= 1000 or not rest_frame.startswith(b"\\xff\\xd8"):
+if len(rest_frame) <= 1000 or not rest_frame.startswith(b"\xff\xd8"):
     raise SystemExit("FAIL: resting display did not preserve its last valid frame")
 helper(f"size\t{CHAT}")
 fresh_frame = b""
 for _ in range(12):
     fresh_frame = helper(f"frame\t{CHAT}\t0\t90")
-    if len(fresh_frame) > 1000 and fresh_frame.startswith(b"\\xff\\xd8"):
+    if len(fresh_frame) > 1000 and fresh_frame.startswith(b"\xff\xd8"):
         break
     time.sleep(0.5)
-if len(fresh_frame) <= 1000 or not fresh_frame.startswith(b"\\xff\\xd8"):
+    if len(fresh_frame) > 1000 and fresh_frame.startswith(b"\xff\xd8"):
     raise SystemExit("FAIL: display did not resume frame output after rest")
 print("PASS: rest snapshot is retained and frame output resumes after wake")
 
