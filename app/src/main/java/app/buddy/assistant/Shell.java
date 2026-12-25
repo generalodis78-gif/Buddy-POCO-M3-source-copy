@@ -72,11 +72,12 @@ public final class Shell {
         volatile Bitmap still;
         /** When the chat last acted on it or said it's still at work (looking at it doesn't count). */
         volatile long active = SystemClock.uptimeMillis();
-        /**
-         * The display has a power group of its own, so it can sleep and wake without the phone's screen doing the
-         * same. Asked of the system when the display is made; unknown counts as shared.
-         */
+        /** The display has an independently controllable power group; unknown is treated as shared. */
         boolean ownPower;
+        /** Frame generation lets a resumed display reject the stale image captured before it rested. */
+        long frameGeneration;
+        long wakeFrameGeneration;
+        boolean requireFreshFrame;
     }
 
     /**
@@ -90,16 +91,17 @@ public final class Shell {
     private static final String ASLEEP = "the phone's screen is off, and on this phone the hidden screen sleeps and wakes"
             + " with it: background mode works here only while the phone's screen is on";
 
-    /** The display's power group (0 is the phone's own), or 0 when it can't be read (stderr says why). */
+    /** Android 10 has no display-group metadata: its virtual displays share device interactivity. */
     @android.annotation.SuppressLint({"BlockedPrivateApi", "SoonBlockedPrivateApi", "DiscouragedPrivateApi", "PrivateApi"})
     private static int powerGroup(android.view.Display d) {
+        if (Build.VERSION.SDK_INT < 33) return 0;
         try {
             Class<?> ic = Class.forName("android.view.DisplayInfo");
             Object info = ic.getDeclaredConstructor().newInstance();
             android.view.Display.class.getMethod("getDisplayInfo", ic).invoke(d, info);
             return ic.getField("displayGroupId").getInt(info);
         } catch (Throwable t) {
-            System.err.println("BUDDY_SHELL no power group: " + t);
+            System.err.println("BUDDY_SHELL no independent power group; treating as shared: " + t);
             return 0;
         }
     }
@@ -359,6 +361,10 @@ public final class Shell {
         switch (a[0]) {
             case "ping": // version, pid, and what's wrong with it if anything
                 return VERSION + " " + android.os.Process.myPid() + (noDisplays == null ? "" : " nodisplays " + noDisplays);
+            case "power": // CI diagnostic: which Android power API is actually available
+                ensurePower();
+                return "sdk=" + Build.VERSION.SDK_INT + " mode=" + (interactive == null ? "device" : "display")
+                        + " deviceInteractive=" + Boolean.TRUE.equals(legacyInteractive.invoke(power));
             case "open": // open <chat> <w> <h> <dpi>: the chat's display, made now if it has none → its id
                 return String.valueOf(open(a[1], Integer.parseInt(a[2]), Integer.parseInt(a[3]), Integer.parseInt(a[4])).id);
             case "size": { // size <chat>: width and height of this chat's hidden display in pixels
@@ -482,13 +488,19 @@ public final class Shell {
      * when the phone's screen is off, and wakes where it was.
      */
     private static void rest(Screen s) throws Exception {
-        if (wakeDisplay == null) wake(s); // (it looks the power service up)
-        if (power == null) return;
+        ensurePower();
         synchronized (s) {
             if (!s.resting) {
+                Bitmap snapshot = s.latest == null || s.latest.isRecycled()
+                        ? null : s.latest.copy(Bitmap.Config.ARGB_8888, false);
+                if (snapshot == null || s.requireFreshFrame) {
+                    recycle(snapshot);
+                    throw new IllegalStateException("cannot rest hidden display before a current frame is available");
+                }
                 recycle(s.still);
-                s.still = shot(s);
+                s.still = snapshot;
                 s.resting = true;
+                s.requireFreshFrame = false;
             }
         }
         sleepIfAllRest(s);
@@ -513,25 +525,57 @@ public final class Shell {
      * it, and that is exactly what must end. Seen on Android 16: dozing left the activity RESUMED, this stops it.
      */
     private static void sleep(Screen s) throws Exception {
+        if (!s.ownPower || sleepDisplayMethod == null) return;
         boolean phoneOn = on(android.view.Display.DEFAULT_DISPLAY);
         sleepDisplay(s.id);
-        // the phone's screen was on: it must still be. The power service has done it when the call returns, so one
-        // look right away tells (no waiting: the user's own power button a moment later must not count). If it went
-        // dark with this display, they share their power after all: it is lit again at once, and nothing is put to
-        // sleep on this phone any more
-        if (!phoneOn || on(android.view.Display.DEFAULT_DISPLAY)) return;
-        sharedPower = true;
-        wakeDisplay.invoke(power, SystemClock.uptimeMillis(), 2 /* an application asked */, "buddy:background",
-                "com.android.shell", android.view.Display.DEFAULT_DISPLAY);
+        // Never wake the phone's physical display to compensate for a shared-power implementation.
+        if (phoneOn && !on(android.view.Display.DEFAULT_DISPLAY)) {
+            sharedPower = true;
+            System.err.println("BUDDY_SHELL hidden display sleep affected the physical display; disabling display power actions");
+        }
+    }
+
+    private static Object power;
+    private static Method wakeDisplay, interactive, legacyInteractive, sleepDisplayMethod;
+
+    /** Resolve optional per-display methods once; Android 10 only has the device-wide isInteractive(). */
+    private static void ensurePower() throws Exception {
+        if (power != null && legacyInteractive != null) return;
+        Class<?> sm = Class.forName("android.os.ServiceManager");
+        Object binder = sm.getMethod("getService", String.class).invoke(null, "power");
+        if (binder == null) throw new IllegalStateException("Android power service is unavailable");
+        Object service = Class.forName("android.os.IPowerManager$Stub")
+                .getMethod("asInterface", android.os.IBinder.class).invoke(null, binder);
+        Class<?> api = Class.forName("android.os.IPowerManager");
+        Method device = api.getMethod("isInteractive");
+        Method display = optionalMethod(api, "isDisplayInteractive", int.class);
+        Method wake = optionalMethod(api, "wakeUpWithDisplayId", long.class, int.class, String.class, String.class, int.class);
+        Method sleep = optionalMethod(api, "goToSleepWithDisplayId", int.class, long.class, int.class, int.class);
+        power = service;
+        legacyInteractive = device;
+        interactive = display;
+        wakeDisplay = wake;
+        sleepDisplayMethod = sleep;
+    }
+
+    private static Method optionalMethod(Class<?> api, String name, Class<?>... types) {
+        try {
+            return api.getMethod(name, types);
+        } catch (Throwable unavailable) {
+            return null;
+        }
     }
 
     private static boolean on(int displayId) throws Exception {
-        return Boolean.TRUE.equals(interactive.invoke(power, displayId));
+        ensurePower();
+        if (interactive != null) return Boolean.TRUE.equals(interactive.invoke(power, displayId));
+        // API 29: hidden displays follow the physical device's power state.
+        return Boolean.TRUE.equals(legacyInteractive.invoke(power));
     }
 
     private static void sleepDisplay(int displayId) throws Exception {
-        power.getClass().getMethod("goToSleepWithDisplayId", int.class, long.class, int.class, int.class)
-                .invoke(power, displayId, SystemClock.uptimeMillis(), 0 /* an application asked */, 1 /* no doze */);
+        if (sleepDisplayMethod == null) throw new IllegalStateException("per-display sleep is unavailable on this Android version");
+        sleepDisplayMethod.invoke(power, displayId, SystemClock.uptimeMillis(), 0 /* an application asked */, 1 /* no doze */);
     }
 
     /** A display nobody acted on or kept for this long rests by itself (Buddy keeps a working chat's every 2 minutes). */
@@ -545,7 +589,7 @@ public final class Shell {
         }
         for (Screen s : all) {
             try {
-                if (s.resting && power != null && Boolean.TRUE.equals(interactive.invoke(power, s.id))) sleepIfAllRest(s);
+                if (s.resting && on(s.id)) sleepIfAllRest(s);
                 // nobody said the run ended (Buddy was restarted or updated mid-run): no app stays awake for good
                 else if (!s.resting && SystemClock.uptimeMillis() - s.active > UNATTENDED_MS) rest(s);
             } catch (Throwable ignored) {
@@ -553,56 +597,69 @@ public final class Shell {
         }
     }
 
-    private static Object power;
-    private static Method wakeDisplay, interactive;
-
     /**
-     * The chat's display, awake. It has a power state of its own, and Android puts it to sleep with the phone (the
-     * power button, the screen's timeout): its apps then stop drawing and take no touches, while the phone's own
-     * screen stays off, as it should. Waking it is for this display alone (Android 14+; before that there's no such
-     * call, and waking "the device" would light the phone's screen: not done). Whether it sleeps is asked of the
-     * power service: the display's own state goes on saying "on".
-     *
-     * False: it sleeps and stays so, because waking it would light the phone's own screen (they share their power).
+     * Wake only a genuinely independent virtual display. On API 29 there is no per-display power API: use the
+     * device-wide interactive state and refuse background actions while the physical screen is off.
+     * Any unsupported API or Binder failure is a real failure, never a successful wake.
      */
     private static boolean wake(Screen s) {
         synchronized (s) {
             s.resting = false;
             recycle(s.still);
             s.still = null;
+
         }
         try {
-            if (wakeDisplay == null) {
-                Class<?> sm = Class.forName("android.os.ServiceManager");
-                Object binder = sm.getMethod("getService", String.class).invoke(null, "power");
-                power = Class.forName("android.os.IPowerManager$Stub").getMethod("asInterface", android.os.IBinder.class)
-                        .invoke(null, binder);
-                interactive = power.getClass().getMethod("isDisplayInteractive", int.class);
-                wakeDisplay = power.getClass().getMethod("wakeUpWithDisplayId", long.class, int.class, String.class,
-                        String.class, int.class);
-            }
+            ensurePower();
             if (on(s.id)) return true;
-            if (sharedPower || !s.ownPower) return false;
-            boolean phoneOff = !on(android.view.Display.DEFAULT_DISPLAY);
-            wakeDisplay.invoke(power, SystemClock.uptimeMillis(), 2 /* an application asked */, "buddy:background",
-                    "com.android.shell", s.id);
-            // the phone's screen was off: it must still be (one look right away, as in sleep). Lit with this display,
-            // they share their power after all: it goes dark again, and no display is woken on this phone any more
-            if (phoneOff && on(android.view.Display.DEFAULT_DISPLAY)) {
-                sharedPower = true;
-                sleepDisplay(android.view.Display.DEFAULT_DISPLAY);
+            if (sharedPower || !s.ownPower || wakeDisplay == null) {
+                markFramePending(s);
                 return false;
             }
+            // Do not attempt to wake a hidden display while the physical phone display is off.
+            if (!on(android.view.Display.DEFAULT_DISPLAY)) {
+                markFramePending(s);
+                return false;
+            }
+            synchronized (s) {
+                s.wakeFrameGeneration = s.frameGeneration;
+                s.requireFreshFrame = true;
+            }
+            wakeDisplay.invoke(power, SystemClock.uptimeMillis(), 2 /* an application asked */, "buddy:background",
+                    "com.android.shell", s.id);
             for (int i = 0; i < 20 && !on(s.id); i++) Thread.sleep(50);
-            Thread.sleep(800); // its apps come back to life
-        } catch (Throwable ignored) { // an Android without these calls: as it is
+            if (!on(s.id)) {
+                markFramePending(s);
+                return false;
+            }
+            if (!on(android.view.Display.DEFAULT_DISPLAY)) {
+                markFramePending(s);
+                sharedPower = true;
+                System.err.println("BUDDY_SHELL refusing further power actions: hidden display affected physical display state");
+                return false;
+            }
+            Thread.sleep(800); // allow the hidden display's app to resume and submit a fresh frame
+            return true;
+        } catch (Throwable error) {
+            Throwable cause = error instanceof java.lang.reflect.InvocationTargetException && error.getCause() != null
+                    ? error.getCause() : error;
+            System.err.println("BUDDY_SHELL wake failed: " + cause);
+            markFramePending(s);
+            return false;
         }
-        return true;
+    }
+
+    private static void markFramePending(Screen s) {
+        synchronized (s) {
+            s.wakeFrameGeneration = s.frameGeneration;
+            s.requireFreshFrame = true;
+        }
     }
 
     private static Screen open(String chat, int w, int h, int dpi) throws Exception {
         if (!chat.matches("[A-Za-z0-9_-]{1,64}")) throw new IllegalArgumentException("bad chat");
         if (dm == null) throw new IllegalStateException("this phone doesn't let the helper make a screen of its own (" + noDisplays + ")");
+        ensurePower();
         synchronized (screens) {
             Screen old = screens.get(chat);
             if (old != null) {
@@ -643,6 +700,10 @@ public final class Shell {
                             } else {
                                 recycle(s.latest);
                                 s.latest = frame;
+                                s.frameGeneration++;
+                                if (s.requireFreshFrame && s.frameGeneration > s.wakeFrameGeneration) {
+                                    s.requireFreshFrame = false;
+                                }
                             }
                         }
                     }
@@ -662,7 +723,8 @@ public final class Shell {
             s.display = dm.createVirtualDisplay("buddy-" + chat, w, h, dpi, s.reader.getSurface(), flags);
             if (s.display == null) throw new IllegalStateException("the system made no display");
             s.id = s.display.getDisplay().getDisplayId();
-            s.ownPower = powerGroup(s.display.getDisplay()) != 0;
+            s.ownPower = Build.VERSION.SDK_INT >= 33 && interactive != null && wakeDisplay != null
+                    && sleepDisplayMethod != null && powerGroup(s.display.getDisplay()) != 0;
             hideKeyboard(s.id);
             screens.put(chat, s);
             return s;
@@ -722,7 +784,8 @@ public final class Shell {
         Screen s = screen(chat);
         Bitmap b;
         synchronized (s) {
-            Bitmap source = s.resting && s.still != null ? s.still : s.latest;
+            Bitmap source = s.resting && s.still != null ? s.still
+                    : (s.requireFreshFrame ? null : s.latest);
             b = source == null || source.isRecycled() ? null : source.copy(Bitmap.Config.ARGB_8888, false);
         }
         if (b == null) return new byte[0];
