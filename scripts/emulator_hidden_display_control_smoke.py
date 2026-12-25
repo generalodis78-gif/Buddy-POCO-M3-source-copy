@@ -46,7 +46,7 @@ def helper(command):
         header = receive_line(sock)
         if not header.startswith("OK"):
             raise RuntimeError(f"{command.split(chr(9), 1)[0]} failed: {header}")
-        if command.startswith("frame\t"):
+        if command.startswith("frame\t") or command == "physical-frame":
             size = int(header[3:].strip())
             body = bytearray()
             while len(body) < size:
@@ -157,6 +157,13 @@ if not ready:
         + "\\nBuddy/Shizuku errors=" + shizuku_log[-5000:]
         + "\\nrecent runtime log=" + runtime[-9000:]
     )
+
+# Android 10 has no Accessibility screenshot API. Verify the shell-UID helper can
+# capture the physical display separately from the hidden virtual display.
+physical_png = helper("physical-frame")
+if len(physical_png) <= 1000 or not physical_png.startswith(b"\\x89PNG\\r\\n\\x1a\\n"):
+    raise SystemExit(f"FAIL: physical display screencap did not return a valid PNG ({len(physical_png)} bytes)")
+print(f"PASS: physical display screenshot captured through shell helper ({len(physical_png)} bytes)")
 
 display_id = helper(f"open\t{CHAT}\t480\t800\t240")
 if not display_id.isdigit() or int(display_id) <= 0:
