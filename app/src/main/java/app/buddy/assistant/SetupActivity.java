@@ -800,6 +800,21 @@ public class SetupActivity extends Screen implements Account.Listener, RemoteSes
                         "Android PowerManager", "SetupState.java; Background.java",
                         "Без исключения MIUI/Android могут ограничивать длительную фоновую работу.");
 
+                addDiagnostic(checks, "Чтение активного экрана", "WARN",
+                        "Автоматический запуск сторонних приложений и чтение их экранов не выполнялись: требуется интерактивный тест на устройстве.",
+                        "Accessibility window/frame retrieval", "Tools.java; BuddyService.java; Shell.java",
+                        "Для проверки Termux и системных настроек нужно отдельно проверить получение окна, кадра и результат операции; этот отчёт не имитирует успешный тест.");
+                addDiagnostic(checks, "Запуск приложения и возврат через Recents", "WARN",
+                        "Не запускалось автоматически, чтобы диагностика не переключала пользователя между приложениями.",
+                        "ActivityTaskManager / DisplayManager / hidden display lifecycle",
+                        "Shell.java; Tools.java; Background.java",
+                        "Известный симптом: карточка приложения возвращает на рабочий стол. Причина не установлена; проверить displayId, task affinity, жизненный цикл виртуального дисплея и возврат на основной дисплей.");
+                addDiagnostic(checks, "Ввод текста и получение результата во внешнем приложении", "WARN",
+                        "Не выполнялся автоматически; требуется отдельный тест с подтверждением пользователя.",
+                        "Accessibility input dispatch / Shell input route",
+                        "Tools.java; BuddyService.java; Shell.java",
+                        "Известный симптом: Termux запускается, но ввод команды и возврат результата через Buddy не подтверждены.");
+
                 android.app.ActivityManager am =
                         (android.app.ActivityManager) app.getSystemService(Context.ACTIVITY_SERVICE);
                 android.app.ActivityManager.MemoryInfo mi = new android.app.ActivityManager.MemoryInfo();
