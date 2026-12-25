@@ -2700,16 +2700,22 @@ final class Tools {
                 throw new IllegalStateException("Android 10 hidden-display text entry is limited to Termux diagnostics.");
             if (a.has("element"))
                 throw new IllegalStateException("The hidden Termux screen has no Accessibility elements on Android 10; tap the intended terminal area first.");
-            if (a.optBoolean("submit"))
-                throw new IllegalStateException("Enter is not automated on this fallback. Verify the command in Termux and submit it manually.");
             if (!safeTermuxDiagnostic(text))
                 throw new IllegalArgumentException("This Android 10 fallback accepts read-only diagnostic commands only (getprop, id, uname, ps, command -v, or cat /proc/net/tcp).");
             try {
                 Background.call(svc, "text\t" + screenKey() + "\t" + text);
+                if (a.optBoolean("submit")) {
+                    // The hidden display has no Accessibility node to classify the focused field.
+                    // Keep submission restricted to the same allow-listed, read-only Termux diagnostics.
+                    Thread.sleep(120);
+                    Background.call(svc, "key\t" + screenKey() + "\t66"); // KEYCODE_ENTER
+                    Thread.sleep(350);
+                    return "Typed and submitted an allow-listed read-only diagnostic command in Termux on the Android 10 hidden display. Read the resulting screen to verify execution.";
+                }
             } catch (java.io.IOException e) {
-                throw new IllegalStateException("Could not type on the hidden Termux display: " + e.getMessage(), e);
+                throw new IllegalStateException("Could not type or submit on the hidden Termux display: " + e.getMessage(), e);
             }
-            return "Typed a read-only diagnostic command into Termux using the Android 10 hidden-display virtual keyboard. Enter was not pressed; verify the command and submit manually.";
+            return "Typed an allow-listed read-only diagnostic command into Termux using the Android 10 hidden-display virtual keyboard. Enter was not pressed.";
         }
         if (target == null)
             throw new IllegalStateException("No text field is focused. Tap the text field first, then type.");
