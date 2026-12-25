@@ -535,7 +535,57 @@ jobs:
             python3 scripts/emulator_hidden_display_control_smoke.py
             python3 scripts/emulator_accessibility_recovery_smoke.py
 
-            python3 -c 'import socket; s=socket.create_connection(("127.0.0.1",18765),timeout=8); s.settimeout(8); s.sendall(b"GET /mcp HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"); response=s.recv(4096); s.close(); assert b"401" in response, f"MCP auth check failed: {response!r}"; print("PASS: MCP listener on 8765 responds and rejects unauthenticated access")'
+            # Accessibility can report hasBound=true just before BuddyRuntime's
+            # asynchronous MCP accept thread binds port 8765. Give that listener a
+            # bounded startup window, then capture state/logcat if it never responds.
+            python3 - <<'PY'
+            import socket
+            import subprocess
+            import time
+
+            def adb(*args):
+                result = subprocess.run(["adb", *args], text=True, capture_output=True, timeout=30)
+                return (result.stdout or "") + (result.stderr or "")
+
+            last_response = b""
+            last_error = ""
+            for attempt in range(15):
+                try:
+                    with socket.create_connection(("127.0.0.1", 18765), timeout=3) as sock:
+                        sock.settimeout(3)
+                        sock.sendall(b"GET /mcp HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+                        chunks = bytearray()
+                        while len(chunks) < 4096:
+                            part = sock.recv(4096 - len(chunks))
+                            if not part:
+                                break
+                            chunks.extend(part)
+                            if b"\r\n\r\n" in chunks:
+                                break
+                        last_response = bytes(chunks)
+                    if b"401" in last_response:
+                        print("PASS: MCP listener on 8765 responds and rejects unauthenticated access (attempt {})".format(attempt + 1))
+                        break
+                    last_error = "HTTP probe returned {!r}".format(last_response)
+                except Exception as error:
+                    last_error = "{}: {}".format(type(error).__name__, error)
+                print("MCP recovery probe {}/15: {}".format(attempt + 1, last_error))
+                time.sleep(1)
+            else:
+                print("FAIL: MCP listener did not return HTTP 401 within 15 seconds after Accessibility recovery")
+                print("Last probe: " + last_error)
+                for label, args in (
+                    ("Buddy PID", ["shell", "pidof", "app.buddy.assistant"]),
+                    ("Accessibility services", ["shell", "settings", "get", "secure", "enabled_accessibility_services"]),
+                    ("Accessibility state", ["shell", "dumpsys", "accessibility"]),
+                    ("Buddy service state", ["shell", "dumpsys", "activity", "services", "app.buddy.assistant"]),
+                    ("TCP listeners", ["shell", "cat", "/proc/net/tcp", "/proc/net/tcp6"]),
+                    ("Recent Android logcat", ["logcat", "-d", "-t", "1200"]),
+                ):
+                    print("--- {} ---".format(label))
+                    print(adb(*args)[-16000:])
+                raise SystemExit(1)
+            PY
 
             adb shell cat /proc/net/tcp /proc/net/tcp6 > /tmp/buddy-tcp.txt
             python3 -c 'lines=open("/tmp/buddy-tcp.txt",encoding="utf-8"); rows=[x.split() for x in lines if len(x.split())>=4 and x.split()[3]=="0A"]; listeners=[x[1] for x in rows if int(x[1].rsplit(":",1)[1],16)==8765]; ports={int(x[1].rsplit(":",1)[1],16) for x in rows}; assert len(listeners)==1 and listeners[0].startswith(("0100007F:", "0000000000000000FFFF00000100007F:")), f"Expected one loopback MCP listener, got {listeners}"; assert not ports.intersection({8766,8767,8771,8772,5138}), f"Unexpected idle Buddy listener ports: {ports.intersection({8766,8767,8771,8772,5138})}"; print("PASS: one MCP listener; idle auxiliary ports are closed")'
