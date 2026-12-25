@@ -249,7 +249,7 @@ final class Prefs {
         sp(c).edit().putString("linux_part", path).commit(); // (written before the copy starts: it may be cut short)
     }
 
-    /** Sessions outside Buddy (Claude Code in Termux, a PC over Tailscale) work on a hidden screen (see Background). */
+    /** Sessions outside Buddy (for example, a PC over Tailscale) work on a hidden screen (see Background). */
     static boolean outsideBackground(Context c) {
         return sp(c).getBoolean("outside_background", false);
     }
@@ -722,7 +722,7 @@ final class Prefs {
         sp(c).edit().putBoolean("onboarded", on).apply();
     }
 
-    /** Numbering of onboard_step: 1 = Termux-era steps (1.x), 2 = since 2.0. */
+    /** Numbering of onboard_step: 1 = legacy setup steps (1.x), 2 = since 2.0. */
     static int onboardVersion(Context c) {
         return sp(c).getInt("onboard_v", sp(c).contains("onboard_step") ? 1 : 2);
     }
@@ -749,7 +749,7 @@ final class Prefs {
         sp(c).edit().putString("agents", a).apply();
     }
 
-    /** Unused since Buddy has its own Linux (was: Termux setup watch). */
+    /** Unused since Buddy has its own Linux (legacy setup watch). */
     static long setupWatchUntil(Context c) {
         return sp(c).getLong("watch_until", 0);
     }
@@ -857,15 +857,6 @@ final class Prefs {
 
     static void setCodexRemote(Context c, boolean on) {
         sp(c).edit().putBoolean("codex_remote", on).apply();
-    }
-
-    /** Keep an SSH server running in Buddy's Linux, for Termux (SshServer). */
-    static boolean sshServer(Context c) {
-        return sp(c).getBoolean("ssh_server", false);
-    }
-
-    static void setSshServer(Context c, boolean on) {
-        sp(c).edit().putBoolean("ssh_server", on).apply();
     }
 
     /**

@@ -9,6 +9,7 @@ import android.content.IntentFilter;
 import android.graphics.Rect;
 import android.os.Handler;
 import android.os.Looper;
+import android.util.Log;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityWindowInfo;
 
@@ -59,7 +60,7 @@ public class BuddyService extends AccessibilityService implements McpServer.Hand
     Tools tools() {
         return tools;
     }
-    private McpServer server;
+    private BuddyRuntime runtime;
     private AutoPause autoPause;
     private final KeepAwake keepAwake = new KeepAwake(this);
     private final WorkNotice workNotice = new WorkNotice(this);
@@ -76,6 +77,49 @@ public class BuddyService extends AccessibilityService implements McpServer.Hand
         return instance;
     }
 
+    boolean mcpLocalListening() {
+        return runtime != null && runtime.mcpLocalListening();
+    }
+
+    boolean mcpTailnetListening() {
+        return runtime != null && runtime.mcpTailnetListening();
+    }
+
+    String mcpLocalError() {
+        return runtime == null ? "" : runtime.mcpLocalError();
+    }
+
+    String mcpTailnetError() {
+        return runtime == null ? "" : runtime.mcpTailnetError();
+    }
+
+    /** Start a fresh runtime after Stop All; a stopped runtime is intentionally never reused. */
+    void startAll() {
+        if (runtime != null) return;
+        runtime = new BuddyRuntime(this, main);
+        runtime.start();
+    }
+
+    /** Explicit user Stop All: disable automatic remote restarts before stopping every managed bridge. */
+    void stopAll() {
+        Prefs.setRemoteSession(this, false);
+        Prefs.setCodexRemote(this, false);
+        Background.setRestart(this, false);
+        ChatHub.get(this).stopAll();
+        if (runtime != null) {
+            runtime.stop();
+            runtime = null;
+        } else {
+            OpenAiTunnel.stop();
+            Background.stopHelper(this);
+            MicServer.stop();
+            OnPhone.stopLater();
+            RemoteSession.stop();
+            CodexRemote.stop();
+            McpServer.revokeAllRuns();
+        }
+    }
+
     /** Update notices: Updates.maybeCheck asks GitHub at most once a day. */
     private final Runnable updateCheck = new Runnable() {
         @Override
@@ -85,77 +129,125 @@ public class BuddyService extends AccessibilityService implements McpServer.Hand
         }
     };
 
+    /** Last startup stage reached and the most recent initialization failure (safe to inspect from diagnostics). */
+    private volatile String startupStage = "not started";
+    private volatile String startupError = "";
+
+    String startupDiagnostic() {
+        String error = startupError;
+        return startupStage + (error.isEmpty() ? "" : "; last error: " + error);
+    }
+
+    /** Keep one optional startup component from preventing the core MCP runtime from starting. */
+    private void startupStep(String stage, Runnable action) {
+        startupStage = stage;
+        try {
+            action.run();
+            Log.i("BuddyService", "Startup stage complete: " + stage);
+        } catch (Throwable error) {
+            if (error instanceof ThreadDeath) throw (ThreadDeath) error;
+            if (error instanceof VirtualMachineError) throw (VirtualMachineError) error;
+            startupError = stage + ": " + error.getClass().getSimpleName() + ": " + String.valueOf(error.getMessage());
+            Log.e("BuddyService", "Startup stage failed: " + stage, error);
+        }
+    }
+
     @Override
     protected void onServiceConnected() {
         super.onServiceConnected();
-        instance = this;
-        Prefs.setAccessWanted(this, true); // the user has it on (see restoreAccess)
-        Theme.load(this);
-        orientation = getResources().getConfiguration().orientation;
-        Models.set("claude", Prefs.claudeModels(this));
-        Models.setClaudeDefault(Prefs.claudeDefault(this));
-        Models.set("codex", Prefs.codexModels(this));
-        Models.set("opencode", Prefs.opencodeModels(this));
-        Models.set("agy", Prefs.agyModels(this));
-        Models.set("grok", Prefs.grokModels(this));
-        Models.set("copilot", Prefs.copilotModels(this));
-        Models.set("pi", Prefs.piModels(this));
-        new Thread(() -> Attachments.cleanup(this)).start();
-        new Thread(() -> { // the services saved in Buddy: the key saved per agent by earlier builds, then fresh model lists
-            Providers.migrate(this);
-            Providers.rewrite(this); // fields added by this build, before any run reads them
-            OnPhone.sync(this); // models on this phone as this build lists them (a context size changed)
-            OnPhone.killOrphans(); // an engine left by Buddy's earlier process holds GBs
-            McpServers.rewrite(this);
-            Providers.refresh(this);
-        }, "providers").start();
-        tools = new Tools(this);
-        autoPause = new AutoPause(this);
-        marks = new Marks(this);
-        bubble = new Bubble(this);
-        control = new ControlIndicator(this);
-        ChatHub.get(this).addListener(workNotice);
-        workNotice.update(); // (clears one left by a process that was killed mid-run)
-        bubble.show();
-        McpServer.load(this); // the tokens of runs that outlived an earlier process of Buddy's
-        server = new McpServer(Prefs.token(this), this);
-        server.start();
+        Log.i("BuddyService", "Accessibility connected; sdk=" + android.os.Build.VERSION.SDK_INT
+                + "; pid=" + android.os.Process.myPid());
+        startupStep("service-instance", () -> {
+            instance = this;
+            Prefs.setAccessWanted(this, true);
+        });
+        startupStep("theme-and-models", () -> {
+            Theme.load(this);
+            orientation = getResources().getConfiguration().orientation;
+            Models.set("claude", Prefs.claudeModels(this));
+            Models.setClaudeDefault(Prefs.claudeDefault(this));
+            Models.set("codex", Prefs.codexModels(this));
+            Models.set("opencode", Prefs.opencodeModels(this));
+            Models.set("agy", Prefs.agyModels(this));
+            Models.set("grok", Prefs.grokModels(this));
+            Models.set("copilot", Prefs.copilotModels(this));
+            Models.set("pi", Prefs.piModels(this));
+        });
+        startupStep("attachment-cleanup", () -> new Thread(() -> {
+            try {
+                Attachments.cleanup(this);
+            } catch (Throwable error) {
+                Log.e("BuddyService", "Background startup stage failed: attachment-cleanup", error);
+            }
+        }, "buddy-attachment-cleanup").start());
+        startupStep("provider-migration", () -> new Thread(() -> {
+            try {
+                Providers.migrate(this);
+                Providers.rewrite(this);
+                OnPhone.sync(this);
+                OnPhone.killOrphans();
+                McpServers.rewrite(this);
+                Providers.refresh(this);
+            } catch (Throwable error) {
+                Log.e("BuddyService", "Background startup stage failed: provider-migration", error);
+            }
+        }, "providers").start());
+        startupStep("tools", () -> tools = new Tools(this));
+        startupStep("auto-pause", () -> autoPause = new AutoPause(this));
+        startupStep("marks", () -> marks = new Marks(this));
+        startupStep("bubble", () -> bubble = new Bubble(this));
+        startupStep("control-indicator", () -> control = new ControlIndicator(this));
+        startupStep("chat-listener", () -> ChatHub.get(this).addListener(workNotice));
+        startupStep("work-notice", workNotice::update);
+        startupStep("bubble-show", () -> {
+            if (bubble != null) bubble.show();
+        });
+        startupStep("mcp-session-state", () -> McpServer.load(this));
 
-        // Hide the bubble on the lock screen.
-        IntentFilter f = new IntentFilter();
-        f.addAction(Intent.ACTION_SCREEN_OFF);
-        f.addAction(Intent.ACTION_SCREEN_ON);
-        f.addAction(Intent.ACTION_USER_PRESENT);
-        registerReceiver(lockReceiver, f);
-        // The same from the screen itself. A background chat's display has a power state of its own, and while one is
-        // up Android may not announce that the real screen went off: the bubble would then stay on the lock screen.
-        getSystemService(android.hardware.display.DisplayManager.class).registerDisplayListener(screenListener, main);
-        // Approve and Deny on an approval's notification (the lock screen's way to answer a card)
-        IntentFilter cards = new IntentFilter(Triggers.ACTION_CARD);
-        if (android.os.Build.VERSION.SDK_INT >= 33) registerReceiver(cardReceiver, cards, Context.RECEIVER_NOT_EXPORTED);
-        else registerReceiver(cardReceiver, cards);
-        bubble.setLocked(getSystemService(KeyguardManager.class).isKeyguardLocked());
-        if (!Prefs.onboarded(this)) main.postDelayed(this::showGuide, 600);
-        main.postDelayed(() -> RemoteSession.ensure(this), 4000);
-        main.postDelayed(() -> SshServer.ensure(this), 4000);
-        main.postDelayed(() -> CodexRemote.ensure(this), 4000);
-        main.postDelayed(updateCheck, 20_000);
-        Schedules.serviceStarted(this); // scheduled tasks' alarms, again after an update or a restart
-        Events.start(this); // and the events that start them (charger, Wi-Fi, Bluetooth, the day's first unlock)
-        HiddenMute.check(this); // apps an earlier Buddy silenced on a hidden screen are heard again
-        DebugLock.start(this); // Wireless debugging back on when the phone switches it off
-        // background mode's helper, when the phone was restarted and the user asked for that (not right away: the
-        // phone is still busy starting up, and Wi-Fi may not be there yet)
-        main.postDelayed(() -> Background.afterRestart(this), 20_000);
-        // the helper's answer refreshes Codex's model list
-        main.postDelayed(() -> {
+        // The MCP runtime is deliberately independent of the bubble, notifications and optional background features.
+        // Even if one of those components fails on a vendor Android build, the phone's local MCP endpoint still starts.
+        startupStep("mcp-runtime", () -> {
+            if (runtime == null) runtime = new BuddyRuntime(this, main);
+            runtime.start();
+        });
+
+        startupStep("screen-receiver", () -> {
+            IntentFilter f = new IntentFilter();
+            f.addAction(Intent.ACTION_SCREEN_OFF);
+            f.addAction(Intent.ACTION_SCREEN_ON);
+            f.addAction(Intent.ACTION_USER_PRESENT);
+            registerReceiver(lockReceiver, f);
+        });
+        startupStep("display-listener", () ->
+                getSystemService(android.hardware.display.DisplayManager.class).registerDisplayListener(screenListener, main));
+        startupStep("approval-receiver", () -> {
+            IntentFilter cards = new IntentFilter(Triggers.ACTION_CARD);
+            if (android.os.Build.VERSION.SDK_INT >= 33) registerReceiver(cardReceiver, cards, Context.RECEIVER_NOT_EXPORTED);
+            else registerReceiver(cardReceiver, cards);
+        });
+        startupStep("bubble-lock-state", () -> {
+            if (bubble != null) bubble.setLocked(getSystemService(KeyguardManager.class).isKeyguardLocked());
+        });
+        startupStep("onboarding", () -> {
+            if (!Prefs.onboarded(this)) main.postDelayed(this::showGuide, 600);
+        });
+        startupStep("update-check", () -> main.postDelayed(updateCheck, 20_000));
+        startupStep("schedules", () -> Schedules.serviceStarted(this));
+        startupStep("events", () -> Events.start(this));
+        startupStep("hidden-mute", () -> HiddenMute.check(this));
+        // Shizuku lifecycle is managed by Background mode; no Wireless debugging watcher.
+        startupStep("background-restart", () -> main.postDelayed(() -> Background.afterRestart(this), 20_000));
+        startupStep("linux-helper-ping", () -> main.postDelayed(() -> {
             if (Linux.installed(this)) {
                 try {
                     Helper.run(this, "ping");
-                } catch (Exception ignored) {
+                } catch (Exception error) {
+                    Log.w("BuddyService", "Linux helper ping failed", error);
                 }
             }
-        }, 8000);
+        }, 8000));
+        startupStage = "connected";
+        Log.i("BuddyService", "Accessibility service startup sequence finished; " + startupDiagnostic());
     }
 
     private final BroadcastReceiver lockReceiver = new BroadcastReceiver() {
@@ -325,6 +417,7 @@ public class BuddyService extends AccessibilityService implements McpServer.Hand
 
     @Override
     public void onInterrupt() {
+        Log.w("BuddyService", "Accessibility interrupted by Android");
     }
 
     /**
@@ -333,6 +426,7 @@ public class BuddyService extends AccessibilityService implements McpServer.Hand
      */
     @Override
     public boolean onUnbind(Intent intent) {
+        Log.w("BuddyService", "Accessibility unbound by Android; clearing the user's active-service marker");
         Prefs.setAccessWanted(this, false);
         return super.onUnbind(intent);
     }
@@ -352,7 +446,7 @@ public class BuddyService extends AccessibilityService implements McpServer.Hand
      */
     static boolean restoreAccess(Context c) {
         try {
-            if (instance != null) return false;
+            if (instance != null) return not("service is already connected");
             if (!Prefs.accessWanted(c)) return not("it was switched off by you");
             if (!Background.setUp(c)) return not("background mode isn't set up");
             if (!stoppedFromOutside(c)) return not("Buddy last ended with reason " + lastEnd(c) + ", not a stop from outside");
@@ -378,17 +472,21 @@ public class BuddyService extends AccessibilityService implements McpServer.Hand
             }
             if (list != null) for (String s : list.split(":")) {
                 android.content.ComponentName n = android.content.ComponentName.unflattenFromString(s);
-                // listed: it's on and Android will bind it, or it's on and dead, which only off and on again mends
-                if (n != null && n.flattenToString().equals(me)) return false;
+                // Android can leave Buddy in the enabled list while its Accessibility binding is gone.
+                // Ask the authorized helper to remove and re-add only Buddy's component; preserve all other services.
+                if (n != null && n.flattenToString().equals(me)) {
+                    restoreThroughHelper(c.getApplicationContext());
+                    return false;
+                }
             }
             Prefs.setAccessRestoredAt(c, now); // (before writing: a write that fails isn't tried over and over either)
             if (!android.provider.Settings.Secure.putString(cr, android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
-                    list + ":" + me)) return false;
+                    list + ":" + me)) return not("Android refused the enabled Accessibility services update");
             android.provider.Settings.Secure.putInt(cr, android.provider.Settings.Secure.ACCESSIBILITY_ENABLED, 1);
             restoredAt = android.os.SystemClock.uptimeMillis();
             return true;
-        } catch (Exception e) { // (a phone that refuses the write after all: as before, the user switches it on)
-            return false;
+        } catch (Exception e) {
+            return not("recovery failed: " + e.getClass().getSimpleName() + ": " + String.valueOf(e.getMessage()));
         }
     }
 
@@ -399,6 +497,20 @@ public class BuddyService extends AccessibilityService implements McpServer.Hand
      * that choice stands. Unknown (an older Android, no record) counts as no.
      */
     private static boolean stoppedFromOutside(Context c) {
+        if (android.os.Build.VERSION.SDK_INT < 30) {
+            /*
+             * Android 10 (API 29) has no ApplicationExitInfo, so lastEnd() cannot identify a force-stop,
+             * package stop or update. The durable marker is set only when Accessibility connects and cleared
+             * by onUnbind when Android performs an orderly user-initiated disable. If the marker is still set,
+             * permit the bounded recovery check; restoreAccess() below first reads Android's real enabled-service
+             * list, refuses to overwrite an uncertain empty list, preserves other services and rate-limits writes.
+             *
+             * API 29 cannot distinguish a user disabling Buddy while its process is already dead from an
+             * external stop. We therefore only recover when the user had previously enabled Background mode,
+             * and never if onUnbind observed an orderly disable.
+             */
+            return Prefs.accessWanted(c);
+        }
         int why = lastEnd(c);
         // REASON_USER_REQUESTED, REASON_USER_STOPPED, REASON_PACKAGE_STATE_CHANGE, REASON_PACKAGE_UPDATED
         return why == 10 || why == 11 || why == 15 || why == 16;
@@ -425,34 +537,62 @@ public class BuddyService extends AccessibilityService implements McpServer.Hand
 
     private static boolean not(String why) {
         notRestored = why;
+        Log.i("BuddyService", "Accessibility recovery not performed: " + why);
         return false;
     }
 
     private static final java.util.concurrent.atomic.AtomicBoolean helperRestoring = new java.util.concurrent.atomic.AtomicBoolean();
+    private static volatile long helperRetryAfter;
 
     /**
-     * The same on phones that don't give Buddy that right (OxygenOS refuses the grant): background mode's helper runs
-     * as the shell user, which may write the setting, and it outlives the force stop or update that dropped the
-     * service. Only a helper that already runs is asked (starting one would open Settings on the user's screen), so
-     * not after a restart of the phone. The helper reads Android's real list, also where an app can't (issue #41).
+     * Restore through the shell-UID helper. If it is not already alive, start it through the
+     * user's existing Shizuku authorization (no Settings activity, wireless pairing flow or
+     * permission prompt is launched). The call runs off the main thread.
      */
     private static void restoreThroughHelper(Context c) {
-        if (!helperRestoring.compareAndSet(false, true)) return;
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (now < helperRetryAfter || !helperRestoring.compareAndSet(false, true)) return;
+        helperRetryAfter = now + RESTORE_EVERY_MS;
         new Thread(() -> {
             try {
                 android.content.ComponentName n = new android.content.ComponentName(c, BuddyService.class);
-                String me = n.flattenToString(), brief = n.flattenToShortString(); // (Android lists either form)
+                String me = n.flattenToString(), brief = n.flattenToShortString();
                 String cmd = "l=$(settings get secure enabled_accessibility_services); "
-                        + "case \":$l:\" in *\":" + me + ":\"*|*\":" + brief + ":\"*) exit 3;; esac; "
-                        + "if [ -z \"$l\" ] || [ \"$l\" = null ]; then n='" + me + "'; else n=\"$l:" + me + "\"; fi; "
-                        + "settings put secure enabled_accessibility_services \"$n\" && settings put secure accessibility_enabled 1";
+                        + "[ \"$l\" = null ] && l=; "
+                        + "oldifs=$IFS; IFS=:; set -- $l; IFS=$oldifs; n=; "
+                        + "for s do case \"$s\" in '" + me + "'|'" + brief + "') ;; "
+                        + "*) if [ -n \"$n\" ]; then n=\"$n:$s\"; else n=\"$s\"; fi ;; esac; done; "
+                        + "if [ \"$n\" != \"$l\" ]; then "
+                        + "settings put secure enabled_accessibility_services \"$n\" || exit 4; sleep 1; fi; "
+                        + "if [ -n \"$n\" ]; then n=\"$n:" + me + "\"; else n='" + me + "'; fi; "
+                        + "settings put secure enabled_accessibility_services \"$n\" && "
+                        + "settings put secure accessibility_enabled 1";
                 String[] r = Background.execIfRunning(c, cmd, 10);
-                // no helper, back meanwhile, or listed after all (exit 3): nothing was written, the limit isn't spent
-                not(r == null ? "background mode's helper isn't running" : "the helper answered " + r[0].trim() + " " + r[1].trim());
-                if (r == null || instance != null || "3".equals(r[0].trim())) return;
-                Prefs.setAccessRestoredAt(c, System.currentTimeMillis());
-                if ("0".equals(r[0].trim())) restoredAt = android.os.SystemClock.uptimeMillis();
-            } catch (Exception ignored) { // as before: the user switches it on
+                if (r == null) {
+                    // ShizukuBridge starts the existing authorized UserService directly. It does not open Settings.
+                    String startError = Background.start(c, false);
+                    if (startError != null) {
+                        not("background helper could not be started: " + startError);
+                        return;
+                    }
+                    r = Background.execIfRunning(c, cmd, 10);
+                }
+                if (r == null) {
+                    not("background helper did not answer after start");
+                    return;
+                }
+                not("the helper answered " + r[0].trim() + " " + r[1].trim());
+                if (instance != null || "3".equals(r[0].trim())) return;
+                if ("0".equals(r[0].trim())) {
+                    // onUnbind may clear this marker during the temporary remove/re-add cycle.
+                    Prefs.setAccessWanted(c, true);
+                    Prefs.setAccessRestoredAt(c, System.currentTimeMillis());
+                    restoredAt = android.os.SystemClock.uptimeMillis();
+                    helperRetryAfter = 0;
+                }
+            } catch (Exception error) {
+                not("background helper recovery failed: " + error.getClass().getSimpleName()
+                        + ": " + String.valueOf(error.getMessage()));
             } finally {
                 helperRestoring.set(false);
             }
@@ -467,6 +607,8 @@ public class BuddyService extends AccessibilityService implements McpServer.Hand
 
     @Override
     public void onDestroy() {
+        Log.w("BuddyService", "Accessibility service onDestroy; accessWanted="
+                + Prefs.accessWanted(this) + "; sdk=" + android.os.Build.VERSION.SDK_INT);
         try {
             Background.stopWifiWait(this);
             Events.stop(this);
@@ -476,11 +618,15 @@ public class BuddyService extends AccessibilityService implements McpServer.Hand
             getSystemService(android.hardware.display.DisplayManager.class).unregisterDisplayListener(screenListener);
         } catch (Exception ignored) {
         }
-        RemoteSession.stop();
-        SshServer.stop();
-        CodexRemote.stop();
+        if (runtime != null) {
+            // onUnbind clears accessWanted only for an orderly user disable. If the marker
+            // remains set, preserve the independent Shizuku helper for its bounded MCP grace
+            // period so Android can rebind Accessibility without tearing down Background too.
+            if (Prefs.accessWanted(this)) runtime.stopForAccessibilityRestart();
+            else runtime.stop();
+            runtime = null;
+        }
         main.removeCallbacks(updateCheck);
-        if (server != null) server.stop();
         if (autoPause != null) autoPause.stop();
         keepAwake.remove();
         ChatHub.get(this).removeListener(workNotice);
@@ -623,7 +769,7 @@ public class BuddyService extends AccessibilityService implements McpServer.Hand
     }
 
     void watchForLoginCode() {
-        codeWatchUntil = System.currentTimeMillis() + 10 * 60_000L; // the old Termux watcher also gave up eventually
+        codeWatchUntil = System.currentTimeMillis() + 10 * 60_000L; // the legacy setup watcher also gave up eventually
         main.removeCallbacks(codeWatch);
         main.postDelayed(codeWatch, 1500);
     }

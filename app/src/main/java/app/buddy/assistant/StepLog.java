@@ -1,8 +1,6 @@
 package app.buddy.assistant;
 
-import android.accessibilityservice.AccessibilityService;
 import android.content.Context;
-import android.graphics.Bitmap;
 import android.view.Display;
 import java.io.File;
 import java.io.FileOutputStream;
@@ -20,7 +18,7 @@ import org.json.JSONObject;
  */
 final class StepLog {
     /** Steps kept per run (a runaway can't fill the phone), and screenshots: the latest ones (space). */
-    private static final int KEEP_RUNS = 3, MAX_SHOTS = 80, SHORT_SIDE = 360;
+    static final int KEEP_RUNS = 3, MAX_SHOTS = 80, SHORT_SIDE = 360;
     /** Screenshots not taken yet: fast steps (do_steps) skip theirs rather than queue up behind the screen. */
     private static final java.util.concurrent.atomic.AtomicInteger pending = new java.util.concurrent.atomic.AtomicInteger();
     /** The folder of each chat's run in progress. */
@@ -103,39 +101,18 @@ final class StepLog {
         try {
             Thread.sleep(600);
             if (Background.on(svc, chat) && Background.displayOf(chat) != Display.DEFAULT_DISPLAY) {
-                // a background chat's steps happen on its own display: the picture comes from there
+                // A background chat's own display can still be captured by Buddy's existing frame helper.
                 byte[] jpg = Background.frame(svc, chat, SHORT_SIDE, 60);
                 if (jpg != null) try (FileOutputStream o = new FileOutputStream(out)) {
                     o.write(jpg);
                 }
                 return;
             }
-            java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
-            svc.takeScreenshot(Display.DEFAULT_DISPLAY, svc.getMainExecutor(), new AccessibilityService.TakeScreenshotCallback() {
-                @Override
-                public void onSuccess(AccessibilityService.ScreenshotResult r) {
-                    try {
-                        Bitmap hw = Bitmap.wrapHardwareBuffer(r.getHardwareBuffer(), r.getColorSpace());
-                        r.getHardwareBuffer().close();
-                        if (hw != null) {
-                            float scale = Math.min(1f, (float) SHORT_SIDE / Math.min(hw.getWidth(), hw.getHeight()));
-                            Bitmap small = Bitmap.createScaledBitmap(hw.copy(Bitmap.Config.ARGB_8888, false),
-                                    Math.round(hw.getWidth() * scale), Math.round(hw.getHeight() * scale), true);
-                            try (FileOutputStream o = new FileOutputStream(out)) {
-                                small.compress(Bitmap.CompressFormat.JPEG, 60, o);
-                            }
-                        }
-                    } catch (Exception ignored) {
-                    }
-                    done.countDown();
-                }
-
-                @Override
-                public void onFailure(int code) { // too soon after another screenshot: this step goes without
-                    done.countDown();
-                }
-            });
-            done.await(3, java.util.concurrent.TimeUnit.SECONDS);
+            // AccessibilityService.takeScreenshot and its callback/result types require Android 11 (API 30).
+            // On Android 10 keep the textual step log and skip only the optional screenshot.
+            if (android.os.Build.VERSION.SDK_INT < 30) return;
+            Class<?> api30 = Class.forName("app.buddy.assistant.StepLogScreenshot");
+            api30.getDeclaredMethod("shoot", BuddyService.class, File.class).invoke(null, svc, out);
         } catch (Exception ignored) {
         }
     }
