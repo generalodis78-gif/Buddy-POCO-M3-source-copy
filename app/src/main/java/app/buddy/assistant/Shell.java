@@ -223,7 +223,7 @@ public final class Shell {
      * port 8765. Retry briefly instead of terminating a valid helper on that startup race.
      */
     private static boolean awaitBuddyMcp(String token) {
-        long deadline = SystemClock.elapsedRealtime() + 15_000;
+        long deadline = SystemClock.elapsedRealtime() + 35_000;
         do {
             if (buddyMcpAlive(token)) return true;
             SystemClock.sleep(500);
