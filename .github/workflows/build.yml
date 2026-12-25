@@ -109,6 +109,20 @@ jobs:
           for shutdown in ("Background.stopHelper(service)", "MicServer.stop()", "OnPhone.stopLater()",
                            "RemoteSession.stop()", "CodexRemote.stop()", "McpServer.revokeAllRuns()"):
               assert shutdown in runtime, f"Runtime shutdown is missing {shutdown}"
+          service = (root / "BuddyService.java").read_text(encoding="utf-8")
+          assert "void stopForAccessibilityRestart()" in runtime, (
+              "Transient Accessibility loss must have a separate runtime shutdown path"
+          )
+          assert "if (stopBackgroundHelper) Background.stopHelper(service)" in runtime, (
+              "Only explicit full shutdown may unbind the Shizuku helper immediately"
+          )
+          destroy = service.split("public void onDestroy()", 1)[1].split("Handler mainHandler()", 1)[0]
+          assert "if (Prefs.accessWanted(this)) runtime.stopForAccessibilityRestart();" in destroy, (
+              "Unexpected Accessibility destruction must preserve the helper for bounded recovery"
+          )
+          assert "else runtime.stop();" in destroy, (
+              "An orderly user disable must still stop the helper"
+          )
           for name in ("RemoteSession.java", "CodexRemote.java"):
               source = (root / name).read_text(encoding="utf-8")
               assert "generation++" in source and "removeCallbacks(restart)" in source and "ticket != generation" in source, (
