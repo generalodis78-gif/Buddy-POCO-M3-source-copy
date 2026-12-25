@@ -66,6 +66,7 @@ final class Tools {
         t.put(tool("read_screen",
                 "Read what is on the phone screen as a list of UI elements with ids, text, and tap coordinates. "
                         + "Call this first and after every action to see the result. Element ids are only valid until the next read_screen. "
+                        + "On Android 10 hidden background displays, read_screen returns a live screenshot because Android does not expose their Accessibility window tree; use image coordinates, not element ids."
                         + "Elements can also show a field's error, its hint, a heading, a tooltip or a pane title; \"(covered by ...)\" means "
                         + "a tap there would land on something else. A toast that just showed is listed at the end.",
                 props().put("screen", strProp("Only in background mode, where you work on a hidden screen of your own: "
@@ -588,7 +589,7 @@ final class Tools {
         if (ACTIONS.contains(name)) svc.runOnMain(() -> svc.marks().clear()); // the screen is about to change
         if (PhoneTools.NAMES.contains(name)) return phone.call(name, a, ruleRun());
         switch (name) {
-            case "read_screen": return text(readScreen());
+            case "read_screen": return readScreenResult();
             case "tap": return text(tap(a, false));
             case "long_press": return text(tap(a, true));
             case "type_text": return text(typeText(a));
@@ -1207,6 +1208,29 @@ final class Tools {
     }
 
     // ---------------------------------------------------------- read_screen
+
+    /**
+     * Android 10 cannot expose Accessibility windows on a secondary/hidden display.
+     * Keep read_screen useful there by returning the already-supported Shizuku frame
+     * as an image, with an explicit note that element IDs are unavailable.
+     */
+    private JSONObject readScreenResult() throws Exception {
+        if (background() && Build.VERSION.SDK_INT < 30) {
+            JSONObject captured = screenshot();
+            JSONArray content = new JSONArray().put(new JSONObject()
+                    .put("type", "text")
+                    .put("text", "Android 10 cannot expose the Accessibility window tree on this hidden display. "
+                            + "This read_screen result contains a live screenshot instead; element IDs are unavailable. "
+                            + "Use image coordinates for tap and swipe. To inspect the phone's visible screen, call "
+                            + "read_screen with screen=\\"user\\" (read-only)."));
+            JSONArray imageContent = captured.optJSONArray("content");
+            if (imageContent != null) {
+                for (int i = 0; i < imageContent.length(); i++) content.put(imageContent.get(i));
+            }
+            return new JSONObject().put("content", content);
+        }
+        return text(readScreen());
+    }
 
     private String readScreen() {
         DisplayMetrics dm = svc.getResources().getDisplayMetrics();
