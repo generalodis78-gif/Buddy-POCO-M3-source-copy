@@ -866,46 +866,45 @@ public final class Shell {
      * does not exist. This helper runs as Android shell UID through Shizuku or the existing ADB helper.
      * The MCP-facing caller receives image bytes only; command output and diagnostics never include tokens.
      */
-    private static byte[] physicalFrame() throws Exception {
-        final Process p = new ProcessBuilder("screencap", "-p").redirectErrorStream(true).start();
-        final ByteArrayOutputStream out = new ByteArrayOutputStream();
-        final String[] readError = new String[1];
-        Thread reader = new Thread(() -> {
-            try (InputStream in = p.getInputStream()) {
-                byte[] buffer = new byte[8192];
-                int total = 0;
-                for (int n; (n = in.read(buffer)) >= 0; ) {
-                    total += n;
-                    if (total > 12 * 1024 * 1024) {
-                        readError[0] = "physical screenshot exceeded 12 MiB";
-                        p.destroyForcibly();
-                        return;
-                    }
-                    out.write(buffer, 0, n);
-                }
-            } catch (Exception e) {
-                readError[0] = String.valueOf(e.getMessage());
+    private static synchronized byte[] physicalFrame() throws Exception {
+        // Writing to a file avoids pipe back-pressure on slower Android 10 SurfaceFlinger builds.
+        // The name is unique per request and the temporary image is deleted on every exit path.
+        File image = new File("/data/local/tmp/buddy-screen-" + Process.myPid()
+                + "-" + System.nanoTime() + ".png");
+        Process p = new ProcessBuilder("/system/bin/screencap", "-p", image.getAbsolutePath())
+                .redirectOutput(new File("/dev/null"))
+                .redirectError(new File("/dev/null"))
+                .start();
+        try {
+            if (!p.waitFor(12, java.util.concurrent.TimeUnit.SECONDS)) {
+                p.destroyForcibly();
+                throw new IllegalStateException("physical screencap timed out after 12 seconds");
             }
-        }, "buddy-physical-screencap");
-        reader.setDaemon(true);
-        reader.start();
-        if (!p.waitFor(8, java.util.concurrent.TimeUnit.SECONDS)) {
-            p.destroyForcibly();
-            reader.join(1000);
-            throw new IllegalStateException("physical screencap timed out");
+            if (p.exitValue() != 0) {
+                throw new IllegalStateException("screencap exited " + p.exitValue());
+            }
+            if (!image.isFile()) throw new IllegalStateException("screencap did not create an image file");
+            long length = image.length();
+            if (length < 8 || length > 12L * 1024L * 1024L) {
+                throw new IllegalStateException("physical screenshot size is invalid: " + length);
+            }
+            byte[] png = new byte[(int) length];
+            try (java.io.FileInputStream in = new java.io.FileInputStream(image)) {
+                int at = 0;
+                while (at < png.length) {
+                    int n = in.read(png, at, png.length - at);
+                    if (n < 0) throw new IllegalStateException("physical screenshot file was truncated");
+                    at += n;
+                }
+            }
+            if (png[0] != (byte) 0x89 || png[1] != 'P' || png[2] != 'N' || png[3] != 'G') {
+                throw new IllegalStateException("screencap did not return a valid PNG image");
+            }
+            return png;
+        } finally {
+            try { p.destroy(); } catch (Exception ignored) { }
+            if (image.exists() && !image.delete()) image.deleteOnExit();
         }
-        reader.join(1000);
-        if (reader.isAlive()) {
-            p.destroyForcibly();
-            throw new IllegalStateException("physical screencap output did not close");
-        }
-        if (readError[0] != null) throw new IllegalStateException(readError[0]);
-        if (p.exitValue() != 0) throw new IllegalStateException("screencap exited " + p.exitValue());
-        byte[] png = out.toByteArray();
-        if (png.length < 8 || png[0] != (byte) 0x89 || png[1] != 'P' || png[2] != 'N' || png[3] != 'G') {
-            throw new IllegalStateException("screencap did not return a valid PNG image");
-        }
-        return png;
     }
 
     /**
