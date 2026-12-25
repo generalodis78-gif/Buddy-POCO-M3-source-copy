@@ -41,7 +41,7 @@ def receive_line(sock):
 
 def helper(command):
     with socket.create_connection(("127.0.0.1", FORWARD_PORT), timeout=10) as sock:
-        sock.settimeout(20)
+        sock.settimeout(30)
         sock.sendall((HELPER_TOKEN + "\n" + command + "\n").encode("utf-8"))
         header = receive_line(sock)
         if not header.startswith("OK"):
