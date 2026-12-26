@@ -12,6 +12,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Short-lived, app-private replay protection for MCP tools/call.
@@ -26,7 +27,7 @@ final class McpOperationCache {
     private static final long UNKNOWN_TTL_MS = 24 * 60 * 60_000L;
     private static final int MAX_ENTRIES = 32;
     private static final int MAX_RESPONSE_BYTES = 64 * 1024;
-    private static final Map<String, Boolean> ACTIVE = new HashMap<>();
+    private static final Map<String, Boolean> ACTIVE = new ConcurrentHashMap<>();
     private static SharedPreferences preferences;
 
     private McpOperationCache() {
@@ -75,9 +76,18 @@ final class McpOperationCache {
         }
         String scope = sha256(callerToken);
         String key = sha256(scope + "\n" + requestKey);
+
+        // Fast in-memory single-flight gate. A duplicate must not wait for disk I/O or
+        // JSON parsing performed by the first request while its durable marker is written.
+        if (ACTIVE.putIfAbsent(key, Boolean.TRUE) != null) {
+            return Decision.error(-32002,
+                    "This operation is already in progress. It was not started again.");
+        }
+
         synchronized (LOCK) {
             SharedPreferences store = preferences;
             if (store == null) {
+                ACTIVE.remove(key);
                 return Decision.error(-32004, "The operation replay cache is unavailable; the action was not started.");
             }
 
@@ -89,16 +99,18 @@ final class McpOperationCache {
                     String previousState = previous.optString("state", "");
                     long ttl = "running".equals(previousState) ? UNKNOWN_TTL_MS : COMPLETED_TTL_MS;
                     if (updatedAt > 0L && System.currentTimeMillis() - updatedAt > ttl
-                            && !ACTIVE.containsKey(key)) {
+                            && !"running".equals(previousState)) {
                         store.edit().remove(key).commit();
                     } else {
                         if (!fingerprint.equals(previous.optString("fingerprint", ""))) {
+                            ACTIVE.remove(key);
                             return Decision.error(-32600,
                                     "This request identifier was already used for a different operation.");
                         }
                         String state = previous.optString("state", "");
                         if ("completed".equals(state)) {
                             String response = previous.optString("response", null);
+                            ACTIVE.remove(key);
                             if (response != null) {
                                 try {
                                     return Decision.replay(new JSONObject(response));
@@ -111,14 +123,12 @@ final class McpOperationCache {
                                     "The operation already completed, but its cached result is unavailable. It will not be repeated.");
                         }
                         if ("completed_unreplayable".equals(state)) {
+                            ACTIVE.remove(key);
                             return Decision.error(-32001,
                                     "The operation already completed, but its result exceeded the replay-cache limit. It will not be repeated.");
                         }
                         if ("running".equals(state)) {
-                            if (ACTIVE.containsKey(key)) {
-                                return Decision.error(-32002,
-                                        "This operation is already in progress. It was not started again.");
-                            }
+                            ACTIVE.remove(key);
                             return Decision.error(-32003,
                                     "The previous execution was interrupted or its outcome is unknown. It was not repeated.");
                         }
@@ -128,15 +138,12 @@ final class McpOperationCache {
                 }
             }
 
-            if (ACTIVE.containsKey(key)) {
-                return Decision.error(-32002, "This operation is already in progress. It was not started again.");
-            }
             pruneLocked(store);
             if (store.getAll().size() >= MAX_ENTRIES) {
+                ACTIVE.remove(key);
                 return Decision.error(-32004,
                         "The operation replay cache is full; the action was not started. Retry after older results expire.");
             }
-            ACTIVE.put(key, Boolean.TRUE);
             long now = System.currentTimeMillis();
             JSONObject record = new JSONObject();
             try {
