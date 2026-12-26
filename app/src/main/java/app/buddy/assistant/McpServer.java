@@ -562,6 +562,7 @@ final class McpServer {
             CALLER_TOKEN.remove();
             CALLER_REQUEST_ID.remove();
             CALLER_CORRELATION.remove();
+            CALLER_BATCH_INDEX.remove();
             try {
                 s.close();
             } catch (IOException ignored) {
@@ -604,6 +605,8 @@ final class McpServer {
     static final ThreadLocal<String> CALLER_REQUEST_ID = new ThreadLocal<>();
     /** Hashed correlation id shared by MCP and helper-stage diagnostics. */
     static final ThreadLocal<String> CALLER_CORRELATION = new ThreadLocal<>();
+    /** Zero-based JSON-RPC batch position; scopes an explicit HTTP request id without using JSON-RPC ids. */
+    private static final ThreadLocal<Integer> CALLER_BATCH_INDEX = new ThreadLocal<>();
     /** True once the client of the current request (on this thread) has hung up, e.g. its tool call timed out. */
     static final ThreadLocal<java.util.function.BooleanSupplier> CALLER_GONE = new ThreadLocal<>();
 
@@ -701,26 +704,24 @@ final class McpServer {
                     String name = (String) nameValue;
                     JSONObject args = argumentsValue instanceof JSONObject ? (JSONObject) argumentsValue : new JSONObject();
                     String requestId = CALLER_REQUEST_ID.get();
-                    if (id != JSONObject.NULL) {
-                        requestId = requestId == null
-                                ? "jsonrpc:" + id
-                                : requestId + "|jsonrpc:" + id;
-                    } else if (requestId != null) {
-                        requestId = requestId + "|jsonrpc:null";
-                    } else {
+                    if (requestId != null) {
+                        Integer batchIndex = CALLER_BATCH_INDEX.get();
+                        if (batchIndex != null) requestId = requestId + "|batch-item:" + batchIndex;
+                    } else if (id == JSONObject.NULL) {
                         return rpcError(id, -32600,
                                 "tools/call requires a non-null JSON-RPC id or an X-Request-Id header.");
                     }
-                    McpOperationCache.Decision decision = McpOperationCache.begin(
-                            CALLER_TOKEN.get(),
-                            requestId,
-                            McpOperationCache.fingerprint("tools/call", params)
-                    );
-                    if (decision.replay != null) {
+                    McpOperationCache.Decision decision = requestId == null ? null
+                            : McpOperationCache.begin(
+                                    CALLER_TOKEN.get(),
+                                    requestId,
+                                    McpOperationCache.fingerprint("tools/call", params)
+                            );
+                    if (decision != null && decision.replay != null) {
                         Log.i(TAG, "tool-replay correlation=" + correlation + " name=" + name);
-                        return decision.replay;
+                        return new JSONObject(decision.replay.toString()).put("id", id);
                     }
-                    if (!decision.execute) {
+                    if (decision != null && !decision.execute) {
                         Log.w(TAG, "tool-deduplicated correlation=" + correlation
                                 + " name=" + name + " code=" + decision.errorCode);
                         return rpcError(id, decision.errorCode, decision.errorMessage);
@@ -734,9 +735,13 @@ final class McpServer {
                     } catch (Exception e) {
                         Log.w(TAG, "tool-failed correlation=" + correlation + " name=" + name
                                 + " type=" + e.getClass().getSimpleName());
-                        response = rpcError(id, -32603, "Tool execution failed.");
+                        JSONObject toolError = new JSONObject()
+                                .put("content", new JSONArray().put(new JSONObject()
+                                        .put("type", "text").put("text", "Tool execution failed.")))
+                                .put("isError", true);
+                        response = res.put("result", toolError);
                     }
-                    McpOperationCache.complete(decision.key, response);
+                    if (decision != null) McpOperationCache.complete(decision.key, response);
                     JSONObject toolResult = response.optJSONObject("result");
                     boolean failed = response.optJSONObject("error") != null
                             || toolResult != null && toolResult.optBoolean("isError", false);
@@ -954,9 +959,15 @@ final class McpServer {
                 JSONArray replies = new JSONArray();
                 for (int i = 0; i < batch.length(); i++) {
                     Object item = batch.get(i);
-                    JSONObject response = item instanceof JSONObject
-                            ? rpc((JSONObject) item)
-                            : rpcError(JSONObject.NULL, -32600, "Invalid Request");
+                    JSONObject response;
+                    CALLER_BATCH_INDEX.set(i);
+                    try {
+                        response = item instanceof JSONObject
+                                ? rpc((JSONObject) item)
+                                : rpcError(JSONObject.NULL, -32600, "Invalid Request");
+                    } finally {
+                        CALLER_BATCH_INDEX.remove();
+                    }
                     if (response != null) replies.put(response);
                 }
                 if (replies.length() == 0) send(out, 202, null, null);
@@ -975,6 +986,7 @@ final class McpServer {
         } finally {
             changed = Boolean.TRUE.equals(Lite.CHANGED.get());
             Lite.CHANGED.remove();
+            CALLER_BATCH_INDEX.remove();
         }
     }
 
