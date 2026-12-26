@@ -58,7 +58,7 @@ import java.util.Map;
  */
 public final class Shell {
     /** Raised when the protocol changes: Buddy restarts a helper that answers another number. */
-    static final int VERSION = 15;
+    static final int VERSION = 16;
     /** A chat's display goes when nothing was asked of it for this long (Buddy keeps the ones in use alive). */
     private static final long IDLE_MS = 10 * 60_000;
 
@@ -75,6 +75,9 @@ public final class Shell {
         volatile long active = SystemClock.uptimeMillis();
         /** The display has an independently controllable power group; unknown is treated as shared. */
         boolean ownPower;
+        /** Stack moved to the physical display for this chat's Dual Display Control handoff. */
+        int movedStackId = -1;
+        String movedPackage;
         /** Frame generation lets a resumed display reject the stale image captured before it rested. */
         long frameGeneration;
         long wakeFrameGeneration;
@@ -408,10 +411,14 @@ public final class Shell {
                 }
                 return am(c.toArray(new String[0]));
             }
-            case "show": // show <component>: bring that app to the real screen ("Show on my screen")
+            case "show": // legacy: launch a component on the real screen
                 component(a[1]);
                 return am("start", "--display", "0", "-n", a[1], "-a", "android.intent.action.MAIN",
                         "-c", "android.intent.category.LAUNCHER");
+            case "move-to-user": // move the existing app stack from this chat's hidden display to display 0
+                return moveToUser(a[1], a[2]);
+            case "move-to-background": // restore the same stack to this chat's hidden display
+                return moveToBackground(a[1]);
             case "gesture": { // gesture <chat> <ms> x,y x,y …: one finger along the points in that time (a tap: one point)
                 Screen s = awake(a[1]);
                 long ms = Long.parseLong(a[2]);
@@ -842,6 +849,66 @@ public final class Shell {
 
     private static void recycle(Bitmap bitmap) {
         if (bitmap != null && !bitmap.isRecycled()) bitmap.recycle();
+    }
+
+    /**
+     * Move the exact app stack, not a relaunch, so its Activity/task state survives a display handoff.
+     * The caller supplies the package it observed on this hidden display; the helper independently verifies
+     * stack ownership and source/target display IDs before and after the system move.
+     */
+    private static String moveToUser(String chat, String packageName) throws Exception {
+        Screen s = awake(chat);
+        pkg(packageName);
+        if ("app.buddy.assistant".equals(packageName))
+            throw new IllegalStateException("refusing to move Buddy's own task");
+        synchronized (s) {
+            String dump = am("stack", "list");
+            if (s.movedStackId >= 0 && packageName.equals(s.movedPackage)
+                    && DisplayStackParser.containsStack(dump, s.movedStackId, 0, packageName)) {
+                return s.movedStackId + " " + packageName + " already on display 0";
+            }
+            int stackId = DisplayStackParser.stackForPackage(dump, s.id, packageName);
+            if (stackId < 0)
+                throw new IllegalStateException("no unique ActivityManager stack for " + packageName
+                        + " on hidden display " + s.id + "; refusing an unverified handoff");
+            am("display", "move-stack", String.valueOf(stackId), "0");
+            if (!awaitStack(stackId, 0, packageName))
+                throw new IllegalStateException("ActivityManager did not verify stack " + stackId
+                        + " on physical display 0 after the move");
+            s.movedStackId = stackId;
+            s.movedPackage = packageName;
+            return stackId + " " + packageName;
+        }
+    }
+
+    /** Move back only the stack Buddy itself previously handed to display 0; never move the user's other app. */
+    private static String moveToBackground(String chat) throws Exception {
+        Screen s = awake(chat);
+        synchronized (s) {
+            if (s.movedStackId < 0 || s.movedPackage == null) return "NO_HANDOFF";
+            String dump = am("stack", "list");
+            if (!DisplayStackParser.containsStack(dump, s.movedStackId, 0, s.movedPackage))
+                throw new IllegalStateException("the previously handed-off app stack is no longer on display 0; "
+                        + "it was not moved and the current mode must be kept");
+            am("display", "move-stack", String.valueOf(s.movedStackId), String.valueOf(s.id));
+            if (!awaitStack(s.movedStackId, s.id, s.movedPackage))
+                throw new IllegalStateException("ActivityManager did not verify stack " + s.movedStackId
+                        + " back on hidden display " + s.id);
+            String result = s.movedStackId + " " + s.movedPackage;
+            s.movedStackId = -1;
+            s.movedPackage = null;
+            return result;
+        }
+    }
+
+    private static boolean awaitStack(int stackId, int displayId, String packageName) throws Exception {
+        long end = SystemClock.elapsedRealtime() + 5000;
+        do {
+            String dump = am("stack", "list");
+            if (DisplayStackParser.containsStack(dump, stackId, displayId, packageName)) return true;
+            Thread.sleep(150);
+        } while (SystemClock.elapsedRealtime() < end);
+        return false;
     }
 
     private static String am(String... args) throws Exception {
