@@ -594,6 +594,18 @@ final class Tools {
                     : "Phone is locked: only notification replies work until the user unlocks. Tell the user to unlock "
                     + "the phone, or stop here.");
         }
+        // Start the real-screen touch watcher before waiting or acting. dispatchGesture can cancel an
+        // in-progress user gesture, so physical operations also require a short quiet window after any touch.
+        boolean physicalScreen = SCREEN.contains(name) && !background();
+        if (physicalScreen) {
+            svc.onToolActivity(name, false);
+            try {
+                Thread.sleep(120);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return text("Physical action cancelled before execution.");
+            }
+        }
         // asking the user, posting a note, pointing something out and answering in a notification go on while paused;
         // operating the phone waits
         if (!"confirm".equals(name) && !"ask".equals(name) && !"notify".equals(name) && !"reply_notification".equals(name)
@@ -601,7 +613,10 @@ final class Tools {
             String held = svc.awaitResume(name);
             if (held != null) return text(held);
         }
-        svc.onToolActivity(name, background());
+        if (!physicalScreen) svc.onToolActivity(name, background());
+        if (physicalScreen && !"read_screen".equals(name) && !"screenshot".equals(name)
+                && !"wait_for".equals(name) && svc.autoPauser().recentUserTouch(1000))
+            return text("Physical action withheld: a real user touch was just detected. Buddy will not send input until the screen is quiet.");
         String step = activity(name, a);
         if (step != null) svc.showActivity(step, pictureKey());
         if (ACTIONS.contains(name)) svc.runOnMain(() -> svc.marks().clear()); // the screen is about to change
@@ -3063,7 +3078,7 @@ final class Tools {
             final boolean[] ok = {false};
             GestureDescription g = new GestureDescription.Builder()
                     .addStroke(new GestureDescription.StrokeDescription(path, 0, durationMs)).build();
-            if (svc.paused()) return false; // the user took the phone since this call began
+            if (svc.paused() || svc.autoPauser().recentUserTouch(1000)) return false; // do not cancel a user gesture
             svc.autoPauser().ownGesture(durationMs); // Buddy's own touch: not the user taking the phone
             boolean dispatched = svc.dispatchGesture(g, new AccessibilityService.GestureResultCallback() {
                 @Override
