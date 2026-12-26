@@ -67,6 +67,14 @@ final class Tools {
 
     JSONArray list() throws JSONException {
         JSONArray t = new JSONArray();
+        t.put(tool("display_control",
+                "Select the phone-control route for this chat without disabling the other route or closing its display. "
+                        + "Use action=status to report the current route, or action=set with mode=physical, background, or auto. "
+                        + "Physical mode reads and acts on the real display through Buddy Accessibility. Background mode uses "
+                        + "this chat's existing hidden display and Shizuku helper. When possible, switching moves the same "
+                        + "Android task stack and verifies its destination; if it cannot prove the handoff, it leaves the old mode selected.",
+                props().put("action", enumProp("status", "set"))
+                        .put("mode", enumProp("physical", "background", "auto")), "action"));
         t.put(tool("read_screen",
                 "Read what is on the phone screen as a list of UI elements with ids, text, and tap coordinates. "
                         + "Call this first and after every action to see the result. Element ids are only valid until the next read_screen. "
@@ -533,6 +541,7 @@ final class Tools {
                 return text(Helpers.refuse("you have no phone screen, only the browser_* tools"));
         }
         if (Lite.MORE.equals(name)) return text(Lite.more(svc, a)); // lite mode loads a group of tools
+        if ("display_control".equals(name)) return text(displayControl(a));
         // starting helpers or waiting for them isn't using the phone: no "Using your phone", no wait for a pause to end
         if ("delegate".equals(name)) return text(Helpers.delegate(svc, McpServer.CALLER_CHAT.get(), a));
         if ("subagents".equals(name)) return text(Helpers.status(svc, McpServer.CALLER_CHAT.get(), a));
@@ -543,13 +552,18 @@ final class Tools {
         // a chat in background mode works on a display of its own: it needs no unlocked screen and no turn at it; so
         // do sessions outside Buddy when the user switched that on
         // a background chat may look at the user's real screen (read only): no hidden screen, no helper, no adb
+        String selectedMode = Prefs.displayMode(svc, screenKey());
+        if ("background".equals(selectedMode) && !Background.onFor(svc, screenKey()))
+            return text("Background route is selected, but background mode is not enabled for this chat. Enable it in Chat options before switching to background control.");
+        boolean useBackground = "background".equals(selectedMode)
+                || (!"physical".equals(selectedMode) && Background.onFor(svc, screenKey()));
         boolean userScreen = ("read_screen".equals(name) || "screenshot".equals(name)) && "user".equals(a.optString("screen"));
         // a lite chat has no "screen" choice (small models mixed the two up): while its own screen is still empty,
         // a look at "the screen" can only mean the user's ("what's on my screen?")
         if (!userScreen && ("read_screen".equals(name) || "screenshot".equals(name)) && Lite.caller(svc) != null
-                && Background.onFor(svc, screenKey()) && ownScreenEmpty()) userScreen = true;
+                && useBackground && ownScreenEmpty()) userScreen = true;
         USER_SCREEN.set(userScreen && Background.onFor(svc, screenKey()));
-        if (SCREEN.contains(name) && !userScreen && Background.onFor(svc, screenKey())) {
+        if (SCREEN.contains(name) && !userScreen && useBackground) {
             if ("point_out".equals(name)) return text(toScreen("point_out marks things on the user's screen"));
             stopped = stoppedNow(); // Stop came while this call was on its way: its screen stays closed
             if (stopped != null) return text(stopped);
@@ -939,7 +953,7 @@ final class Tools {
     private static final java.util.Set<String> HELPER_NO = new java.util.HashSet<>(java.util.Arrays.asList(
             "delegate", "subagents", "phone_shell", "run_on_computer", "install_apk", "update_buddy", "wait_for_install", "schedule_message",
             "add_notification_rule",
-            "cancel_scheduled", "notify", "share", "reply_notification", "point_out", "add_calendar_event", "set_alarm",
+            "cancel_scheduled", "notify", "share", "reply_notification", "point_out", "display_control", "add_calendar_event", "set_alarm",
             "set_timer", "take_photo", "clipboard_write", "save_to_downloads"));
 
     /** Tools that act on the screen: the point_out marks go first, as the screen is about to change. */
@@ -1127,6 +1141,76 @@ final class Tools {
                 + "Don't reply; just say so.";
     }
 
+    /**
+     * Per-chat route selection. A handoff is committed only after the helper verifies the same task stack
+     * on the destination display. The background session flag and hidden display are never disabled here.
+     */
+    private String displayControl(JSONObject a) throws Exception {
+        String action = a.optString("action", "status");
+        String key = screenKey();
+        if (key == null || key.isEmpty()) return "Cannot select a display route: this MCP call has no chat/session key.";
+        String selected = Prefs.displayMode(svc, key);
+        boolean backgroundEnabled = Background.onFor(svc, key);
+        String effective = "physical".equals(selected) ? "physical"
+                : "background".equals(selected) ? "background"
+                : backgroundEnabled ? "background" : "physical";
+        if ("status".equals(action)) {
+            return "Display route: " + effective + " (selection: " + selected + "). "
+                    + (backgroundEnabled ? "Background mode is enabled for this chat; its hidden display remains managed separately."
+                    : "Background mode is not enabled for this chat.");
+        }
+        if (!"set".equals(action)) return "Unknown display_control action. Use status or set.";
+        String target = a.optString("mode", "");
+        if (!"physical".equals(target) && !"background".equals(target) && !"auto".equals(target))
+            return "Invalid display mode. Use physical, background or auto.";
+        if ("background".equals(target) && !backgroundEnabled)
+            return "Not switched: background mode is not enabled for this chat. Enable it in Chat options first.";
+        if (svc.paused()) return "Not switched: Buddy is paused because the user is interacting with the phone. Retry after the user finishes.";
+        if ("physical".equals(target)) {
+            if ("physical".equals(selected)) return "Already using physical display control.";
+            int hiddenDisplay = Background.displayOf(key);
+            if (backgroundEnabled && hiddenDisplay != Display.DEFAULT_DISPLAY) {
+                String packageName = frontPkg();
+                if (packageName == null)
+                    return "Not switched: Android 10 did not provide a verifiable active app on hidden display "
+                            + hiddenDisplay + ". The background route and task were left unchanged.";
+                try {
+                    String moved = Background.moveToUser(svc, key, packageName);
+                    if (moved == null || moved.trim().isEmpty())
+                        return "Not switched: the helper did not confirm a task-stack handoff.";
+                } catch (java.io.IOException e) {
+                    return "Not switched: could not move the existing app task to the physical display: " + e.getMessage()
+                            + ". The background route remains selected.";
+                }
+            }
+            Prefs.setDisplayMode(svc, key, "physical");
+            return "Switched to physical display control. The next read_screen and screen actions use the real display "
+                    + "through Buddy Accessibility. The hidden display and background session remain enabled.";
+        }
+        if ("background".equals(target) || "auto".equals(target)) {
+            if ("physical".equals(selected) && backgroundEnabled && Background.displayOf(key) != Display.DEFAULT_DISPLAY) {
+                try {
+                    String moved = Background.moveToBackground(svc, key);
+                    if (moved != null && moved.startsWith("NO_HANDOFF")) {
+                        // No task was transferred to display 0 by Buddy; selecting background is safe,
+                        // but no application-state restoration can be claimed.
+                        Prefs.setDisplayMode(svc, key, target);
+                        return "Switched to " + target + " route. No Buddy-tracked task stack was available to restore; "
+                                + "the hidden display remains active and an app may need to be opened there again.";
+                    }
+                } catch (java.io.IOException e) {
+                    return "Not switched: could not restore the previously transferred app task to hidden display "
+                            + Background.displayOf(key) + ": " + e.getMessage() + ". Physical control remains selected.";
+                }
+            }
+            Prefs.setDisplayMode(svc, key, target);
+            String effectiveAfter = "auto".equals(target) ? (backgroundEnabled ? "background" : "physical") : target;
+            return "Switched to " + effectiveAfter + " display control (selection: " + target + "). "
+                    + "The background session setting and hidden display were not disabled.";
+        }
+        return "Display route was not changed.";
+    }
+
     // ---------------------------------------------------------- background mode: the chat's own display
 
     /** The display this call works on, set when it starts: a background chat's own (see Background), else unset. */
@@ -1183,32 +1267,18 @@ final class Tools {
      * A step that needs the user's eyes or fingers on the app (ask's highlight, point_out): the app comes to the real
      * screen and the chat works there from now on. What the agent is told to do next.
      */
-    private String toScreen(String why) {
-        if (Background.outside(screenKey())) {
-            String app = Background.bringOutsideToScreen(svc, screenKey());
-            DISPLAY.remove();
-            try {
-                Thread.sleep(1500);
-            } catch (InterruptedException ignored) {
-            }
-            return "You were working on a hidden screen the user can't see, and " + why + ". So Buddy moved "
-                    + (app == null ? "your app" : app) + " to the user's real screen: from now on you work there, "
-                    + "until you've made no call for 10 minutes. Element ids changed: call read_screen, then do this "
-                    + "step again.";
-        }
-        Sessions.Session ses = ChatHub.get(svc).sessions.find(McpServer.CALLER_CHAT.get());
-        if (ses == null) return "Not available.";
-        final String[] app = {Background.bringToScreen(svc, ses)};
+    private String toScreen(String why) throws Exception {
+        String result = displayControl(new JSONObject().put("action", "set").put("mode", "physical"));
+        if (!result.startsWith("Switched to physical")) return "Could not move this step to the physical screen: " + result;
         DISPLAY.remove();
         try {
-            Thread.sleep(1500);
+            Thread.sleep(800);
         } catch (InterruptedException ignored) {
+            Thread.currentThread().interrupt();
         }
-        noteInChat(ses.id, svc.getString(R.string.background_brought));
-        return "This chat was working in the background, on a screen the user can't see, and " + why + ". So Buddy moved "
-                + (app[0] == null ? "the chat" : app[0]) + " to the user's real screen and turned background mode off for "
-                + "this chat: from now on you work on the real screen. Element ids changed: call read_screen, then do "
-                + "this step again.";
+        return "You were working on a hidden screen and " + why + ". " + result
+                + " The hidden display remains available for returning to background mode. Element ids changed: "
+                + "call read_screen, then repeat this step.";
     }
 
     // ---------------------------------------------------------- read_screen
