@@ -417,8 +417,8 @@ final class Background {
         } catch (Unavailable e) {
             throw new IOException("could not prepare the hidden display for task tracking: " + e.getMessage());
         }
-        String result = call(svc, "track-physical\\t" + chat + "\\t" + packageName);
-        String[] parts = result.trim().split("\\\\s+", 2);
+        String result = call(svc, "track-physical\t" + chat + "\t" + packageName);
+        String[] parts = result.trim().split("\\s+", 2);
         if (parts.length < 2) throw new IOException("helper did not confirm the physical task identity: " + result);
         try {
             Prefs.setDisplayHandoff(svc, chat, Integer.parseInt(parts[0]), packageName);
