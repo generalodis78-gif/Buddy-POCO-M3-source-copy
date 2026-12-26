@@ -171,6 +171,66 @@ if not result.get("content"):
     raise SystemExit("FAIL: read_screen returned no result content")
 print("PASS: tools/call executes read_screen and returns result content")
 
+# Reusing a JSON-RPC id alone is correlation, not an idempotency instruction.
+# With no explicit X-Request-Id, two identical calls must each execute.
+reused_id_body = json.dumps(rpc("tools/call", {
+    "name": "wait",
+    "arguments": {"ms": 650},
+}, "same-jsonrpc-id"))
+for attempt in (1, 2):
+    started = time.monotonic()
+    status, reused_id_result = request(reused_id_body)
+    duration = time.monotonic() - started
+    if status != 200 or reused_id_result.get("error") or reused_id_result.get("result", {}).get("isError"):
+        raise SystemExit("FAIL: repeated JSON-RPC id call {} failed: {!r}".format(attempt, reused_id_result))
+    if duration < 0.5:
+        raise SystemExit("FAIL: JSON-RPC id reuse without X-Request-Id was incorrectly deduplicated ({:.2f}s)".format(duration))
+print("PASS: same JSON-RPC id without X-Request-Id executes as two independent calls")
+
+# The explicit HTTP request id is the idempotency key. A retried request may
+# carry a new JSON-RPC id; replay the result but bind it to the current id.
+explicit_header = "buddy-contract-explicit-header-replay"
+explicit_first_body = json.dumps(rpc("tools/call", {
+    "name": "wait",
+    "arguments": {"ms": 700},
+}, "explicit-first-id"))
+started = time.monotonic()
+status, explicit_first = request(explicit_first_body, request_id=explicit_header)
+first_elapsed = time.monotonic() - started
+if status != 200 or explicit_first.get("error") or explicit_first.get("result", {}).get("isError") or first_elapsed < 0.55:
+    raise SystemExit("FAIL: explicit request-id seed operation did not execute: {!r}".format(explicit_first))
+explicit_retry_body = json.dumps(rpc("tools/call", {
+    "name": "wait",
+    "arguments": {"ms": 700},
+}, "explicit-retry-id"))
+started = time.monotonic()
+status, explicit_retry = request(explicit_retry_body, request_id=explicit_header)
+retry_elapsed = time.monotonic() - started
+if status != 200 or retry_elapsed > 0.5:
+    raise SystemExit("FAIL: explicit X-Request-Id retry was not replayed promptly ({:.2f}s)".format(retry_elapsed))
+if explicit_retry.get("id") != "explicit-retry-id":
+    raise SystemExit("FAIL: replay retained the old JSON-RPC id instead of the current id: {!r}".format(explicit_retry))
+if explicit_retry.get("result") != explicit_first.get("result"):
+    raise SystemExit("FAIL: replayed MCP result changed across JSON-RPC ids")
+print("PASS: explicit X-Request-Id replays across JSON-RPC ids and rewrites the response id")
+
+# A tool execution exception is a tools/call result with isError=true,
+# not a top-level JSON-RPC protocol error.
+tool_error = rpc("tools/call", {
+    "name": "buddy_runtime_contract_unknown_tool",
+    "arguments": {},
+}, "tool-error-shape")
+status, tool_error_response = request(json.dumps(tool_error))
+tool_error_result = tool_error_response.get("result", {})
+tool_error_content = tool_error_result.get("content", [])
+if status != 200 or "error" in tool_error_response:
+    raise SystemExit("FAIL: tool execution exception escaped as a top-level JSON-RPC error: {!r}".format(tool_error_response))
+if tool_error_response.get("id") != "tool-error-shape" or tool_error_result.get("isError") is not True:
+    raise SystemExit("FAIL: tool execution exception did not return an MCP isError tool result: {!r}".format(tool_error_response))
+if not tool_error_content or tool_error_content[0].get("type") != "text" or not tool_error_content[0].get("text"):
+    raise SystemExit("FAIL: MCP tool error result omitted text content: {!r}".format(tool_error_response))
+print("PASS: tool execution exception uses MCP result.content and isError=true")
+
 # A completed tool call must be replayed, not executed again, when the same Tunnel request id is retried.
 completed_body = json.dumps(rpc("tools/call", {
     "name": "wait",
