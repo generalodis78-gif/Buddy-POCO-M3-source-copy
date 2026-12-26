@@ -485,7 +485,7 @@ public class SetupActivity extends Screen implements Account.Listener, RemoteSes
     /** OpenAI's official Secure MCP Tunnel is an optional section inside the existing Control Center. */
     private void openAiTunnelSection() {
         LinearLayout tunnel = card();
-        addControlStatus(tunnel, "OpenAI Secure MCP Tunnel", OpenAiTunnel.state(this), OpenAiTunnel.running());
+        addControlStatus(tunnel, "OpenAI Secure MCP Tunnel", OpenAiTunnel.state(this), OpenAiTunnel.verifiedReady());
         TextView info = text(this,
                 "Uses the existing OpenAI tunnel and Buddy's local MCP on 127.0.0.1:8765. The runtime API key is separate from the Tunnel ID and Buddy MCP token.",
                 12, MUTED);
@@ -770,7 +770,7 @@ public class SetupActivity extends Screen implements Account.Listener, RemoteSes
                         "Разделяет отказ запуска listener и отказ HTTP health/auth; исследовать bind, маршрут /health и токен без вывода самого секрета.");
 
                 boolean tunnelConfigured = OpenAiTunnel.configured(app);
-                boolean tunnelRunning = OpenAiTunnel.running();
+                boolean tunnelRunning = OpenAiTunnel.verifiedReady();
                 String tunnelState = OpenAiTunnel.state(app);
                 addDiagnostic(checks, "OpenAI Secure MCP Tunnel", tunnelRunning ? "PASS"
                                 : tunnelConfigured ? "FAIL" : "WARN",
