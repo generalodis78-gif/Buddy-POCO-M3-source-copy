@@ -168,14 +168,17 @@ search_id = int(re.search(r"\[(\d+)\]", search_line).group(1))
 search_tap = mcp(token, "tap", {"element": search_id}, request_id=12)
 if "Error" in search_tap:
     raise SystemExit(f"FAIL: physical tap on Settings search failed: {search_tap[:1200]}")
-typed = mcp(token, "type_text", {"text": "Wi-Fi"}, request_id=13)
+search_screen = mcp(token, "read_screen", request_id=13)
+if "Search" not in search_screen and "search" not in search_screen.lower():
+    raise SystemExit(f"FAIL: physical search field did not open: {search_screen[:2500]}")
+typed = mcp(token, "type_text", {"text": "Wi-Fi"}, request_id=14)
 if "Error" in typed:
     raise SystemExit(f"FAIL: physical Accessibility text entry failed: {typed[:1200]}")
-typed_screen = mcp(token, "read_screen", request_id=14)
+typed_screen = mcp(token, "read_screen", request_id=15)
 if "Wi-Fi" not in typed_screen and "wifi" not in typed_screen.lower():
     raise SystemExit(f"FAIL: physical text entry was not visible in Settings search: {typed_screen[:2500]}")
 print("PASS: physical Accessibility text entry reached the Settings search field")
-mcp(token, "press", {"button": "back"}, request_id=15)
+mcp(token, "press", {"button": "back"}, request_id=16)
 
 time.sleep(2)
 logs = adb("logcat", "-d", "-s", "AndroidRuntime:E")
