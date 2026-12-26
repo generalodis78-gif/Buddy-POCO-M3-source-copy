@@ -22,6 +22,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Test the helper on recorded agent output
         run: bash linux/test/run.sh
+      - name: Test API 29 display activity parser
+        run: |
+          mkdir -p /tmp/buddy-display-parser-tests
+          javac -d /tmp/buddy-display-parser-tests app/src/main/java/app/buddy/assistant/DisplayActivityParser.java scripts/DisplayActivityParserTest.java
+          java -cp /tmp/buddy-display-parser-tests DisplayActivityParserTest
+          python3 scripts/android10_foreground_detection_audit.py
       - name: Audit ImageReader frame buffer ownership
         run: python3 scripts/image_reader_lifecycle_audit.py
       - name: Audit Android 10 Accessibility recovery
@@ -193,8 +199,8 @@ jobs:
           build = Path(".github/workflows/build.yml").read_text(encoding="utf-8")
           mcp = (root / "McpServer.java").read_text(encoding="utf-8")
           build_info = (root / "BuildInfo.java").read_text(encoding="utf-8")
-          assert 'VERSION = "2.4.16"' in build_info
-          assert "VERSION_CODE = 281" in build_info
+          assert 'VERSION = "2.4.17"' in build_info
+          assert "VERSION_CODE = 282" in build_info
           assert 'tunnel_6b1e8f3a94748191bcb64b262e90c0ec' in tunnel
           assert 'McpServer.PORT + "/mcp\\n"' in tunnel and "static final int PORT = 8765" in mcp
           assert "file:/run/buddy-secrets/runtime.key" in tunnel
