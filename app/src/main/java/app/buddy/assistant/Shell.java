@@ -417,6 +417,8 @@ public final class Shell {
                         "-c", "android.intent.category.LAUNCHER");
             case "move-to-user": // move the existing app stack from this chat's hidden display to display 0
                 return moveToUser(a[1], a[2]);
+            case "track-physical": // track an app Buddy opened on display 0 for a later background handoff
+                return trackPhysical(a[1], a[2]);
             case "move-to-background": // restore the same stack to this chat's hidden display
                 return moveToBackground(a[1], a.length > 2 ? Integer.parseInt(a[2]) : -1,
                         a.length > 3 && !a[3].isEmpty() ? a[3] : null);
@@ -883,6 +885,22 @@ public final class Shell {
     }
 
     /** Move back only the stack Buddy itself previously handed to display 0; never move the user's other app. */
+    /** Track a package Buddy opened on display 0 so the same task can later be returned to background. */
+    private static String trackPhysical(String chat, String packageName) throws Exception {
+        pkg(packageName);
+        Screen s = awake(chat);
+        synchronized (s) {
+            String dump = am("stack", "list").replace(" | ", "\\n");
+            int stackId = DisplayStackParser.stackForPackage(dump, 0, packageName);
+            if (stackId < 0)
+                throw new IllegalStateException("no unique task stack for " + packageName
+                        + " was found on physical display 0; no handoff identity was changed");
+            s.movedStackId = stackId;
+            s.movedPackage = packageName;
+            return stackId + " " + packageName;
+        }
+    }
+
     /** Restore only the task stack Buddy previously moved to display 0; never move an unrelated user app. */
     private static String moveToBackground(String chat, int expectedStackId, String expectedPackage) throws Exception {
         Screen s = awake(chat);
