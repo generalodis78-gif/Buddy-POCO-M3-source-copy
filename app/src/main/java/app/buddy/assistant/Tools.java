@@ -1171,21 +1171,47 @@ final class Tools {
         if ("physical".equals(target)) {
             if ("physical".equals(selected)) return "Already using physical display control.";
             int hiddenDisplay = Background.displayOf(key);
+            String packageName = null;
             if (backgroundEnabled && hiddenDisplay != Display.DEFAULT_DISPLAY) {
-                String packageName = frontPkg();
+                packageName = frontPkg(); // inspect the hidden task before changing the route preference
                 if (packageName == null)
                     return "Not switched: Android 10 did not provide a verifiable active app on hidden display "
                             + hiddenDisplay + ". The background route and task were left unchanged.";
+            }
+
+            // Start the existing AutoPause watcher before moving a live task onto the user's display.
+            // If the user takes control during this short handoff window, abort before moving the stack.
+            Prefs.setDisplayMode(svc, key, "physical");
+            svc.onToolActivity("display_control", false);
+            try {
+                Thread.sleep(150);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                Prefs.setDisplayMode(svc, key, selected);
+                return "Not switched: the physical handoff was interrupted before the task moved.";
+            }
+            if (svc.paused()) {
+                Prefs.setDisplayMode(svc, key, selected);
+                return "Not switched: the user touched the physical screen during handoff preparation. "
+                        + "The original route and hidden task remain unchanged; retry after the user finishes.";
+            }
+            if (packageName != null) {
                 try {
                     String moved = Background.moveToUser(svc, key, packageName);
-                    if (moved == null || moved.trim().isEmpty())
+                    if (moved == null || moved.trim().isEmpty()) {
+                        Prefs.setDisplayMode(svc, key, selected);
                         return "Not switched: the helper did not confirm a task-stack handoff.";
+                    }
                 } catch (java.io.IOException e) {
+                    Prefs.setDisplayMode(svc, key, selected);
                     return "Not switched: could not move the existing app task to the physical display: " + e.getMessage()
                             + ". The background route remains selected.";
                 }
+                if (svc.paused())
+                    return "The existing app task was moved to the physical display and the route is physical, "
+                            + "but Buddy paused because the user interacted with the phone. Do not send further actions "
+                            + "until the user resumes the task.";
             }
-            Prefs.setDisplayMode(svc, key, "physical");
             return "Switched to physical display control. The next read_screen and screen actions use the real display "
                     + "through Buddy Accessibility. The hidden display and background session remain enabled.";
         }
