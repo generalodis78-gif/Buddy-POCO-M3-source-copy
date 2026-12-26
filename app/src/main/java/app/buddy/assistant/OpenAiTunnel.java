@@ -2,6 +2,9 @@ package app.buddy.assistant;
 
 import android.content.Context;
 import android.system.Os;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
 
 import org.json.JSONObject;
 
@@ -30,7 +33,18 @@ final class OpenAiTunnel {
     private static volatile String state = "Not configured";
     private static volatile String lastError = "";
     private static final Object LOCK = new Object();
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    private static final int MAX_RECOVERY_ATTEMPTS = 8;
+    private static final long MAX_RECOVERY_WINDOW_MS = 15 * 60_000L;
+    private static final long BASE_RECOVERY_DELAY_MS = 1_000L;
+    private static final long MAX_RECOVERY_DELAY_MS = 60_000L;
     private static long generation;
+    private static Context appContext;
+    private static boolean autoRestartAllowed;
+    private static boolean recoveryScheduled;
+    private static int recoveryAttempts;
+    private static long recoveryStartedAt;
+    private static Runnable recoveryTask;
 
     private OpenAiTunnel() {}
 
@@ -51,6 +65,9 @@ final class OpenAiTunnel {
 
     static String state(Context context) {
         if (running()) return state;
+        synchronized (LOCK) {
+            if (recoveryScheduled) return "Recovering Tunnel";
+        }
         return configured(context.getApplicationContext()) ? (lastError.isEmpty() ? "Stopped" : "Error: " + lastError) : "Runtime API key required";
     }
 
@@ -92,6 +109,17 @@ final class OpenAiTunnel {
 
     static void start(Context context, Callback callback) {
         final Context app = context.getApplicationContext();
+        synchronized (LOCK) {
+            appContext = app;
+            autoRestartAllowed = true;
+            recoveryAttempts = 0;
+            recoveryStartedAt = SystemClock.elapsedRealtime();
+            cancelRecoveryLocked();
+        }
+        startInternal(app, callback);
+    }
+
+    private static void startInternal(Context app, Callback callback) {
         final long ticket;
         synchronized (LOCK) {
             if (running()) {
@@ -106,7 +134,7 @@ final class OpenAiTunnel {
                 return;
             }
             ticket = ++generation;
-            state = "Starting";
+            state = recoveryAttempts > 0 ? "Recovering Tunnel" : "Starting";
             lastError = "";
         }
         new Thread(() -> startWorker(app, callback, ticket), "buddy-openai-tunnel-start").start();
@@ -183,6 +211,7 @@ final class OpenAiTunnel {
                 }
             }
             if (callback != null && notify) callback.onResult(false, message);
+            if (notify) scheduleRecovery("Tunnel startup failed: " + message);
         }
     }
 
@@ -196,13 +225,17 @@ final class OpenAiTunnel {
         Thread watcher = new Thread(() -> {
             try {
                 int code = child.waitFor();
+                boolean unexpected = false;
                 synchronized (LOCK) {
                     if (ticket == generation && process == child) {
                         process = null;
                         state = "Stopped";
-                        lastError = code == 0 ? "" : "Tunnel Client exited (code " + code + ").";
+                        lastError = code == 0 ? "Tunnel Client exited unexpectedly."
+                                : "Tunnel Client exited (code " + code + ").";
+                        unexpected = autoRestartAllowed;
                     }
                 }
+                if (unexpected) scheduleRecovery(lastError);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }
@@ -211,9 +244,56 @@ final class OpenAiTunnel {
         watcher.start();
     }
 
+    private static void scheduleRecovery(String reason) {
+        final Context app;
+        final long delay;
+        synchronized (LOCK) {
+            app = appContext;
+            if (!autoRestartAllowed || app == null || !configured(app) || running() || recoveryScheduled) return;
+            long now = SystemClock.elapsedRealtime();
+            if (recoveryStartedAt == 0L) recoveryStartedAt = now;
+            if (recoveryAttempts >= MAX_RECOVERY_ATTEMPTS
+                    || now - recoveryStartedAt > MAX_RECOVERY_WINDOW_MS) {
+                autoRestartAllowed = false;
+                state = "Error";
+                lastError = "Automatic Tunnel recovery stopped after bounded retries. " + safeReason(reason);
+                return;
+            }
+            delay = Math.min(MAX_RECOVERY_DELAY_MS,
+                    BASE_RECOVERY_DELAY_MS << Math.min(recoveryAttempts, 6));
+            recoveryAttempts++;
+            recoveryScheduled = true;
+            state = "Recovering Tunnel";
+            lastError = "Tunnel restart scheduled after an unexpected stop.";
+            recoveryTask = () -> {
+                synchronized (LOCK) {
+                    recoveryScheduled = false;
+                    recoveryTask = null;
+                    if (!autoRestartAllowed || process != null && process.isAlive()) return;
+                }
+                startInternal(app, null);
+            };
+            MAIN.postDelayed(recoveryTask, delay);
+        }
+    }
+
+    private static String safeReason(String reason) {
+        if (reason == null || reason.trim().isEmpty()) return "No additional details.";
+        String value = reason.trim();
+        return value.length() > 160 ? value.substring(0, 160) : value;
+    }
+
+    private static void cancelRecoveryLocked() {
+        if (recoveryTask != null) MAIN.removeCallbacks(recoveryTask);
+        recoveryTask = null;
+        recoveryScheduled = false;
+    }
+
     static void stop() {
         Process old;
         synchronized (LOCK) {
+            autoRestartAllowed = false;
+            cancelRecoveryLocked();
             generation++;
             old = process;
             process = null;
@@ -253,7 +333,11 @@ final class OpenAiTunnel {
                     if (ticket != generation || process != child) return;
                     if (observed != null) {
                         state = observed;
-                        if ("Connected and ready".equals(observed)) lastError = "";
+                        if ("Connected and ready".equals(observed)) {
+                            lastError = "";
+                            recoveryAttempts = 0;
+                            recoveryStartedAt = 0L;
+                        }
                     }
                 }
                 try {
