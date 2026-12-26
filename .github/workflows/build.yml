@@ -525,8 +525,9 @@ jobs:
 
             # Validate strict Android 10 display-stack parsing before the device-level handoff smoke test.
             mkdir -p /tmp/buddy-display-stack-tests
-            javac -d /tmp/buddy-display-stack-tests app/src/main/java/app/buddy/assistant/DisplayStackParser.java scripts/DisplayStackParserTest.java
+            javac -d /tmp/buddy-display-stack-tests app/src/main/java/app/buddy/assistant/DisplayStackParser.java scripts/DisplayStackParserTest.java app/src/main/java/app/buddy/assistant/DisplayActivityParser.java scripts/DisplayActivityParserTest.java
             java -cp /tmp/buddy-display-stack-tests DisplayStackParserTest
+            java -cp /tmp/buddy-display-stack-tests DisplayActivityParserTest
 
             # Exercise the actual Settings navigation with a standalone Python script.
             adb logcat -c
