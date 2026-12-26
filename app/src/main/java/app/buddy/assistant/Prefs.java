@@ -75,6 +75,31 @@ final class Prefs {
         else throw new IllegalArgumentException("display mode must be auto, physical or background");
     }
 
+    /** Task identity for a stack Buddy moved from the hidden display to display 0. */
+    static int displayHandoffStack(Context c, String key) {
+        if (key == null || !key.matches("[A-Za-z0-9._-]{1,128}")) return -1;
+        return sp(c).getInt("display_handoff_stack_" + key, -1);
+    }
+
+    static String displayHandoffPackage(Context c, String key) {
+        if (key == null || !key.matches("[A-Za-z0-9._-]{1,128}")) return null;
+        return sp(c).getString("display_handoff_package_" + key, null);
+    }
+
+    static void setDisplayHandoff(Context c, String key, int stackId, String packageName) {
+        if (key == null || !key.matches("[A-Za-z0-9._-]{1,128}") || stackId < 0
+                || packageName == null || !packageName.matches("[A-Za-z0-9_.]+"))
+            throw new IllegalArgumentException("invalid display handoff identity");
+        sp(c).edit().putInt("display_handoff_stack_" + key, stackId)
+                .putString("display_handoff_package_" + key, packageName).apply();
+    }
+
+    static void clearDisplayHandoff(Context c, String key) {
+        if (key == null || !key.matches("[A-Za-z0-9._-]{1,128}")) return;
+        sp(c).edit().remove("display_handoff_stack_" + key)
+                .remove("display_handoff_package_" + key).apply();
+    }
+
     /** The bubble's live picture is tiny, inside the pill (the user dragged it off a side, issue #36), until they tap it. */
     static boolean thumbMini(Context c) {
         return sp(c).getBoolean("thumb_mini", false);
