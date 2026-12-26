@@ -22,8 +22,11 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Minimal MCP server (Streamable HTTP, JSON responses only) bound to 127.0.0.1.
@@ -152,7 +155,76 @@ final class McpServer {
         }
     }
 
-    private final ExecutorService pool = Executors.newCachedThreadPool();
+    private static final int REQUEST_WORKERS = 8;
+    private static final int REQUEST_QUEUE_CAPACITY = 32;
+    private final ThreadPoolExecutor pool = createRequestPool();
+
+    private static ThreadPoolExecutor createRequestPool() {
+        AtomicInteger sequence = new AtomicInteger();
+        ThreadFactory factory = task -> {
+            Thread thread = new Thread(task, "buddy-mcp-request-" + sequence.incrementAndGet());
+            thread.setDaemon(true);
+            return thread;
+        };
+        ThreadPoolExecutor executor = new ThreadPoolExecutor(
+                REQUEST_WORKERS,
+                REQUEST_WORKERS,
+                60L,
+                TimeUnit.SECONDS,
+                new ArrayBlockingQueue<>(REQUEST_QUEUE_CAPACITY),
+                factory,
+                new ThreadPoolExecutor.AbortPolicy()
+        );
+        executor.allowCoreThreadTimeOut(true);
+        return executor;
+    }
+
+    /**
+     * Bound authenticated and unauthenticated work before it reaches the request handler.
+     * Queued sockets are tracked too, so Stop All can close every accepted connection.
+     */
+    private void submit(Socket client) {
+        clients.add(client);
+        try {
+            client.setSoTimeout(30_000);
+            if (!running) throw new java.util.concurrent.RejectedExecutionException("MCP is stopping");
+            pool.execute(() -> handle(client));
+        } catch (java.util.concurrent.RejectedExecutionException overloaded) {
+            rejectBusy(client);
+        } catch (IOException failed) {
+            clients.remove(client);
+            known(client);
+            try { client.close(); } catch (IOException ignored) { }
+        }
+    }
+
+    private void submit(Socket client, boolean tailnet) {
+        clients.add(client);
+        try {
+            client.setSoTimeout(30_000);
+            if (!running) throw new java.util.concurrent.RejectedExecutionException("MCP is stopping");
+            pool.execute(() -> handle(client, tailnet));
+        } catch (java.util.concurrent.RejectedExecutionException overloaded) {
+            rejectBusy(client);
+        } catch (IOException failed) {
+            clients.remove(client);
+            known(client);
+            try { client.close(); } catch (IOException ignored) { }
+        }
+    }
+
+    /** Tell an authenticated or unauthenticated caller to retry instead of silently dropping overload. */
+    private void rejectBusy(Socket client) {
+        try {
+            send(client.getOutputStream(), 503, "application/json",
+                    "{\"error\":\"server_busy\",\"retry_after_seconds\":1}");
+        } catch (IOException ignored) {
+        } finally {
+            clients.remove(client);
+            known(client);
+            try { client.close(); } catch (IOException ignored) { }
+        }
+    }
     /** Every accepted client, including authenticated long-running requests, so Stop closes them all. */
     private final Set<Socket> clients = ConcurrentHashMap.newKeySet();
     private volatile ServerSocket socket, tailnetSocket;
@@ -222,13 +294,7 @@ final class McpServer {
                 localError = "";
                 while (running) {
                     final Socket s = ss.accept();
-                    clients.add(s);
-                    try {
-                        pool.execute(() -> handle(s));
-                    } catch (java.util.concurrent.RejectedExecutionException stopped) {
-                        clients.remove(s);
-                        try { s.close(); } catch (IOException ignored) { }
-                    }
+                    submit(s);
                 }
             } catch (Exception e) {
                 if (!running) return;
@@ -271,13 +337,7 @@ final class McpServer {
                 while (running && at.equals(Tailnet.address(BuddyApp.context()))) {
                     try {
                         final Socket s = ss.accept();
-                        clients.add(s);
-                        try {
-                            pool.execute(() -> handle(s, true));
-                        } catch (java.util.concurrent.RejectedExecutionException stopped) {
-                            clients.remove(s);
-                            try { s.close(); } catch (IOException ignored) { }
-                        }
+                        submit(s, true);
                     } catch (java.net.SocketTimeoutException again) {
                         // look at the address and the switch again
                     }
@@ -617,6 +677,7 @@ final class McpServer {
         h.append("HTTP/1.1 ").append(code).append(' ').append(reason(code)).append("\r\n");
         if (type != null) h.append("Content-Type: ").append(type).append("; charset=utf-8\r\n");
         h.append("Content-Length: ").append(b.length).append("\r\n");
+        if (code == 503) h.append("Retry-After: 1\r\n");
         h.append("Connection: close\r\n\r\n");
         out.write(h.toString().getBytes(StandardCharsets.US_ASCII));
         out.write(b);
@@ -669,6 +730,7 @@ final class McpServer {
             case 403: return "Forbidden";
             case 404: return "Not Found";
             case 405: return "Method Not Allowed";
+            case 503: return "Service Unavailable";
             default: return "Status";
         }
     }
