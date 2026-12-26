@@ -24,9 +24,9 @@ public final class DisplayStackParser {
         while (stack.find()) {
             int id = Integer.parseInt(stack.group(1));
             int display = Integer.parseInt(stack.group(2));
-            int end = stack.end();
+            int end = dump.length();
             Matcher next = STACK.matcher(dump);
-            if (next.find(end)) end = next.start();
+            if (next.find(stack.end())) end = next.start();
             if (display != displayId || !hasPackage(dump.substring(stack.end(), end), packageName)) continue;
             if (found != -1) return -1;
             found = id;
@@ -42,9 +42,9 @@ public final class DisplayStackParser {
         while (stack.find()) {
             if (Integer.parseInt(stack.group(1)) != stackId
                     || Integer.parseInt(stack.group(2)) != displayId) continue;
-            int end = stack.end();
+            int end = dump.length();
             Matcher next = STACK.matcher(dump);
-            if (next.find(end)) end = next.start();
+            if (next.find(stack.end())) end = next.start();
             return hasPackage(dump.substring(stack.end(), end), packageName);
         }
         return false;
