@@ -1678,7 +1678,23 @@ final class Tools {
                 last = joined;
                 ok &= t - stableSince >= 700;
             }
-            if (ok) return String.format(Locale.ROOT, "OK after %.1f s.", (t - start) / 1000.0);
+            if (ok) {
+                String elapsed = String.format(Locale.ROOT, "OK after %.1f s.", (t - start) / 1000.0);
+                if (!app.isEmpty() && !background() && Background.onFor(svc, screenKey())) {
+                    String physicalPackage = frontPkgFresh();
+                    if (physicalPackage != null && !physicalPackage.equals(svc.getPackageName())
+                            && !"com.android.systemui".equals(physicalPackage)) {
+                        try {
+                            String tracked = Background.trackPhysicalApp(svc, screenKey(), physicalPackage);
+                            return elapsed + " Physical task " + tracked + " is tracked for background handoff.";
+                        } catch (java.io.IOException e) {
+                            return elapsed + " The physical app is visible, but its task could not be registered for "
+                                    + "background handoff: " + e.getMessage();
+                        }
+                    }
+                }
+                return elapsed;
+            }
             if (t - start >= timeout) {
                 return String.format(Locale.ROOT, "TIMED OUT after %.1f s: %s", (t - start) / 1000.0,
                         !text.isEmpty() && !joined.contains(text.toLowerCase(Locale.ROOT)) ? "\"" + text + "\" didn't appear."
