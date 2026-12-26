@@ -30,6 +30,12 @@ assert "BUDDY_CORRELATION_ID" in helper
 assert "helper-start correlation=" in helper
 assert "helper-process-complete correlation=" in helper
 assert "tool-complete correlation=" in server
+assert "REQUEST_WORKERS = 8" in server
+assert "REQUEST_QUEUE_CAPACITY = 32" in server
+assert "new ArrayBlockingQueue<>(REQUEST_QUEUE_CAPACITY)" in server
+assert "send(client.getOutputStream(), 503" in server
+assert "case 503: return \"Service Unavailable\";" in server
+assert "newCachedThreadPool" not in server
 assert "for (String runToken : RUNS.keySet()) McpOperationCache.revokeScope(runToken);" in server, (
     "Stop All must revoke per-run cache scopes without deleting main-session replay records"
 )
