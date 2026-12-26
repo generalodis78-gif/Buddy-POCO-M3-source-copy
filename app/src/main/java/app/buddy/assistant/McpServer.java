@@ -649,10 +649,15 @@ final class McpServer {
         }
         JSONObject params = rawParams instanceof JSONObject ? (JSONObject) rawParams : new JSONObject();
 
+        String method = (String) methodValue;
+        String correlation = CALLER_CORRELATION.get();
+        if (correlation != null) {
+            Log.i(TAG, "rpc-start correlation=" + correlation + " method=" + method + " id=" + id);
+        }
+
         // A valid notification has no id and must not receive a response.
         if (!req.has("id")) return null;
 
-        String method = (String) methodValue;
         JSONObject res = new JSONObject().put("jsonrpc", "2.0").put("id", id);
         try {
             switch (method) {
@@ -691,26 +696,53 @@ final class McpServer {
                     }
                     String name = (String) nameValue;
                     JSONObject args = argumentsValue instanceof JSONObject ? (JSONObject) argumentsValue : new JSONObject();
-                    JSONObject result;
-                    try {
-                        result = handler.callTool(name, args);
-                    } catch (Exception e) {
-                        String detail = e.getMessage();
-                        if (detail == null || detail.trim().isEmpty()) detail = e.getClass().getSimpleName();
-                        result = new JSONObject()
-                                .put("content", new JSONArray().put(new JSONObject()
-                                        .put("type", "text").put("text", "Error: " + detail)))
-                                .put("isError", true);
+                    String requestId = id == JSONObject.NULL ? null : CALLER_REQUEST_ID.get();
+                    if (id != JSONObject.NULL) {
+                        requestId = requestId == null
+                                ? "jsonrpc:" + id
+                                : requestId + "|jsonrpc:" + id;
                     }
-                    return res.put("result", result);
+                    McpOperationCache.Decision decision = McpOperationCache.begin(
+                            CALLER_TOKEN.get(),
+                            requestId,
+                            McpOperationCache.fingerprint("tools/call", params)
+                    );
+                    if (decision.replay != null) {
+                        Log.i(TAG, "tool-replay correlation=" + correlation + " name=" + name);
+                        return decision.replay;
+                    }
+                    if (!decision.execute) {
+                        Log.w(TAG, "tool-deduplicated correlation=" + correlation
+                                + " name=" + name + " code=" + decision.errorCode);
+                        return rpcError(id, decision.errorCode, decision.errorMessage);
+                    }
+
+                    long startedAt = System.nanoTime();
+                    JSONObject response;
+                    try {
+                        JSONObject result = handler.callTool(name, args);
+                        response = res.put("result", result);
+                    } catch (Exception e) {
+                        Log.w(TAG, "tool-failed correlation=" + correlation + " name=" + name
+                                + " type=" + e.getClass().getSimpleName());
+                        response = rpcError(id, -32603, "Tool execution failed.");
+                    }
+                    McpOperationCache.complete(decision.key, response);
+                    JSONObject toolResult = response.optJSONObject("result");
+                    boolean failed = response.optJSONObject("error") != null
+                            || toolResult != null && toolResult.optBoolean("isError", false);
+                    long durationMs = (System.nanoTime() - startedAt) / 1_000_000L;
+                    Log.i(TAG, "tool-complete correlation=" + correlation + " name=" + name
+                            + " duration_ms=" + durationMs + " error=" + failed);
+                    return response;
                 }
                 default:
-                    return rpcError(id, -32601, "Method not found: " + method);
+                    return rpcError(id, -32601, "Method not found");
             }
         } catch (Exception e) {
-            String detail = e.getMessage();
-            if (detail == null || detail.trim().isEmpty()) detail = e.getClass().getSimpleName();
-            return rpcError(id, -32603, detail);
+            Log.w(TAG, "rpc-internal-error correlation=" + correlation
+                    + " method=" + method + " type=" + e.getClass().getSimpleName());
+            return rpcError(id, -32603, "Internal error");
         }
     }
 
