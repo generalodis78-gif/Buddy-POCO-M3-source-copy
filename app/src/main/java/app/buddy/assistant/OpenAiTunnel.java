@@ -3,6 +3,8 @@ package app.buddy.assistant;
 import android.content.Context;
 import android.system.Os;
 
+import org.json.JSONObject;
+
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
@@ -40,6 +42,11 @@ final class OpenAiTunnel {
     static boolean running() {
         Process p = process;
         return p != null && p.isAlive();
+    }
+
+    /** True only after local readiness, external polling, MCP discovery and an accepted response are observed. */
+    static boolean verifiedReady() {
+        return running() && "Connected and ready".equals(state);
     }
 
     static String state(Context context) {
@@ -88,9 +95,10 @@ final class OpenAiTunnel {
         final long ticket;
         synchronized (LOCK) {
             if (running()) {
-                boolean ready = "Connected and ready".equals(state);
+                boolean ready = verifiedReady();
                 if (callback != null) callback.onResult(ready,
-                        ready ? "OpenAI Tunnel is already ready." : "OpenAI Tunnel is still starting.");
+                        ready ? "OpenAI Tunnel is already verified and ready."
+                                : "OpenAI Tunnel is running; external MCP delivery is not yet fully verified.");
                 return;
             }
             if (!configured(app)) {
@@ -142,14 +150,18 @@ final class OpenAiTunnel {
             long deadline = System.currentTimeMillis() + 90_000L;
             while (System.currentTimeMillis() < deadline) {
                 if (!started.isAlive()) throw new IOException("Tunnel Client exited during startup (exit " + safeExit(started) + ").");
-                if (ready()) {
+                if (localReady()) {
                     synchronized (LOCK) {
                         if (ticket != generation || process != started) return;
-                        state = "Connected and ready";
+                        state = "Local runtime ready; waiting for external MCP verification";
                         lastError = "";
                     }
-                    if (callback != null && current(ticket)) callback.onResult(true, "OpenAI Secure MCP Tunnel is ready.");
+                    if (callback != null && current(ticket)) {
+                        callback.onResult(false,
+                                "Tunnel runtime is locally ready. External MCP connection and response delivery are not yet verified.");
+                    }
                     watchExit(started, ticket);
+                    watchHealth(started, ticket);
                     return;
                 }
                 Thread.sleep(1000L);
@@ -215,28 +227,14 @@ final class OpenAiTunnel {
         }
     }
 
-    private static boolean ready() {
+    /** Local readiness is necessary, but does not prove that OpenAI has polled or received an MCP response. */
+    private static boolean localReady() {
         HttpURLConnection connection = null;
         try {
-            File healthFile = healthFile(BuddyApp.context());
-            if (!healthFile.isFile() || healthFile.length() > 2048) return false;
-            byte[] bytes;
-            try (InputStream in = new java.io.FileInputStream(healthFile)) {
-                bytes = new byte[(int) healthFile.length()];
-                int offset = 0;
-                while (offset < bytes.length) {
-                    int n = in.read(bytes, offset, bytes.length - offset);
-                    if (n < 0) break;
-                    offset += n;
-                }
-                if (offset != bytes.length) return false;
-            }
-            String base = new String(bytes, StandardCharsets.UTF_8).trim();
-            if (!base.startsWith("http://127.0.0.1:") && !base.startsWith("http://localhost:")) return false;
-            String endpoint = (base.endsWith("/") ? base : base + "/") + "readyz";
+            String endpoint = healthBase() + "/readyz";
             connection = (HttpURLConnection) new URL(endpoint).openConnection();
-            connection.setConnectTimeout(700);
-            connection.setReadTimeout(700);
+            connection.setConnectTimeout(1000);
+            connection.setReadTimeout(1000);
             connection.setRequestMethod("GET");
             return connection.getResponseCode() == 200;
         } catch (Exception ignored) {
@@ -244,6 +242,120 @@ final class OpenAiTunnel {
         } finally {
             if (connection != null) connection.disconnect();
         }
+    }
+
+    /** Poll the Tunnel Client's documented, loopback-only health components without generating MCP traffic. */
+    private static void watchHealth(Process child, long ticket) {
+        Thread watcher = new Thread(() -> {
+            while (current(ticket) && child.isAlive()) {
+                String observed = healthState();
+                synchronized (LOCK) {
+                    if (ticket != generation || process != child) return;
+                    if (observed != null) {
+                        state = observed;
+                        if ("Connected and ready".equals(observed)) lastError = "";
+                    }
+                }
+                try {
+                    Thread.sleep(5000L);
+                } catch (InterruptedException stopped) {
+                    Thread.currentThread().interrupt();
+                    return;
+                }
+            }
+        }, "buddy-openai-tunnel-health");
+        watcher.setDaemon(true);
+        watcher.start();
+    }
+
+    private static String healthState() {
+        if (!localReady()) return "Tunnel process running; local runtime is not ready";
+        try {
+            JSONObject mcp = healthJson("/health/mcp");
+            JSONObject control = healthJson("/health/control-plane");
+            JSONObject delivery = healthJson("/health/response-delivery");
+            if (mcp == null || control == null || delivery == null) {
+                return "Local runtime ready; detailed Tunnel health is unavailable";
+            }
+
+            String controlStatus = control.optString("status", "");
+            JSONObject controlDetails = control.optJSONObject("details");
+            Object lastSuccess = controlDetails == null ? null : controlDetails.opt("last_success");
+            boolean externalPollSucceeded = "ok".equals(controlStatus)
+                    && lastSuccess != null && lastSuccess != JSONObject.NULL;
+            if (!externalPollSucceeded) {
+                return "Local runtime ready; waiting for a successful OpenAI control-plane poll";
+            }
+
+            String mcpStatus = mcp.optString("status", "");
+            String mcpState = mcp.optString("state", "");
+            boolean mcpVerified = "ok".equals(mcpStatus)
+                    && !mcpState.isEmpty() && !"not_observed".equals(mcpState);
+            if (!mcpVerified) {
+                return "OpenAI control plane connected; MCP initialization is not verified";
+            }
+
+            String deliveryStatus = delivery.optString("status", "");
+            String deliveryState = delivery.optString("state", "");
+            JSONObject deliveryDetails = delivery.optJSONObject("details");
+            long accepted = deliveryDetails == null ? 0L : deliveryDetails.optLong("accepted", 0L);
+            if ("degraded".equals(deliveryStatus) || "failed".equals(deliveryState)) {
+                return "MCP initialized; response delivery is degraded";
+            }
+            if (!"ok".equals(deliveryStatus) || accepted < 1L || !"accepted".equals(deliveryState)) {
+                return "OpenAI and MCP connected; waiting for a confirmed response delivery";
+            }
+            return "Connected and ready";
+        } catch (Exception ignored) {
+            return "Local runtime ready; detailed Tunnel health could not be read";
+        }
+    }
+
+    private static JSONObject healthJson(String path) {
+        HttpURLConnection connection = null;
+        try {
+            connection = (HttpURLConnection) new URL(healthBase() + path).openConnection();
+            connection.setConnectTimeout(1000);
+            connection.setReadTimeout(1000);
+            connection.setRequestMethod("GET");
+            if (connection.getResponseCode() != 200) return null;
+            try (InputStream in = connection.getInputStream();
+                 java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream()) {
+                byte[] buffer = new byte[4096];
+                int total = 0, n;
+                while ((n = in.read(buffer)) != -1) {
+                    total += n;
+                    if (total > 64 * 1024) return null;
+                    out.write(buffer, 0, n);
+                }
+                return new JSONObject(new String(out.toByteArray(), StandardCharsets.UTF_8));
+            }
+        } catch (Exception ignored) {
+            return null;
+        } finally {
+            if (connection != null) connection.disconnect();
+        }
+    }
+
+    private static String healthBase() throws IOException {
+        File file = healthFile(BuddyApp.context());
+        if (!file.isFile() || file.length() > 2048) throw new IOException("Tunnel health URL is unavailable.");
+        byte[] bytes;
+        try (InputStream in = new java.io.FileInputStream(file)) {
+            bytes = new byte[(int) file.length()];
+            int offset = 0;
+            while (offset < bytes.length) {
+                int n = in.read(bytes, offset, bytes.length - offset);
+                if (n < 0) throw new IOException("Tunnel health URL is incomplete.");
+                offset += n;
+            }
+        }
+        String base = new String(bytes, StandardCharsets.UTF_8).trim();
+        if (!base.startsWith("http://127.0.0.1:") && !base.startsWith("http://localhost:")) {
+            throw new IOException("Tunnel health URL is not loopback-bound.");
+        }
+        while (base.endsWith("/")) base = base.substring(0, base.length() - 1);
+        return base;
     }
 
     private static void installRuntime(Context context) throws IOException {
