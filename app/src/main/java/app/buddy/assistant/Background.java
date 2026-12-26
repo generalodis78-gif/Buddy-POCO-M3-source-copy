@@ -387,6 +387,25 @@ final class Background {
         }
     }
 
+    /**
+     * Move the existing Activity stack from this chat's hidden display to the physical display.
+     * The helper verifies package ownership and confirms the stack's destination before returning.
+     */
+    static String moveToUser(Context c, String chat, String packageName) throws IOException {
+        if (chat == null || packageName == null || packageName.isEmpty())
+            throw new IOException("missing chat or package for display handoff");
+        return call(c, "move-to-user\t" + chat + "\t" + packageName);
+    }
+
+    /**
+     * Restore only the stack Buddy previously moved to display 0; never move the user's unrelated foreground app.
+     * Returns NO_HANDOFF when this chat has no tracked task to restore.
+     */
+    static String moveToBackground(Context c, String chat) throws IOException {
+        if (chat == null) throw new IOException("missing chat for display handoff");
+        return call(c, "move-to-background\t" + chat);
+    }
+
     /** The app in front on the chat's display (its package), or null. */
     static String appOn(BuddyService svc, String chat) {
         int d = displayOf(chat);
