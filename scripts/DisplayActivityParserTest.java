@@ -8,7 +8,14 @@ public final class DisplayActivityParserTest {
         System.out.println("PASS: " + label);
     }
 
-    public static void main(String[] args) {
+    public static void main(String[] args) throws Exception {
+        if (args.length == 2 && "--stdin".equals(args[0])) {
+            int displayId = Integer.parseInt(args[1]);
+            String dump = new String(System.in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+            String pkg = DisplayActivityParser.resumedPackage(dump, displayId);
+            System.out.print(pkg == null ? "UNKNOWN" : pkg);
+            return;
+        }
         String twoDisplays =
                 "Display #0 (activities from top to bottom):\n" +
                 "  ResumedActivity: ActivityRecord{11 u0 com.android.launcher/.Launcher t1}\n" +
