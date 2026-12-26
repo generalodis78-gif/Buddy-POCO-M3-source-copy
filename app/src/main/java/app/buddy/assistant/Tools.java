@@ -1217,7 +1217,7 @@ final class Tools {
                     + "through Buddy Accessibility. The hidden display and background session remain enabled.";
         }
         if ("background".equals(target) || "auto".equals(target)) {
-            if ("physical".equals(selected) && backgroundEnabled && Background.displayOf(key) != Display.DEFAULT_DISPLAY) {
+            if ("physical".equals(selected) && backgroundEnabled) {
                 try {
                     String moved = Background.moveToBackground(svc, key);
                     if (moved != null && moved.startsWith("NO_HANDOFF")) {
