@@ -52,6 +52,10 @@ final class Tools {
     private final BrowserTools browser;
     private final PhoneTools phone;
     private String lastBackgroundApp;
+    private static final long BACKGROUND_PACKAGE_CACHE_MS = 750L;
+    private String cachedBackgroundPackage;
+    private long backgroundPackageCacheAt;
+    private boolean backgroundPackageCacheValid;
 
     Tools(BuddyService svc) {
         this.svc = svc;
@@ -2640,8 +2644,24 @@ final class Tools {
      * the phone's screen. Never the user's own app for a background chat: its name stood on approval cards (a shop's
      * button "in" the game the user was playing), and its Trust setting decided what the agent's app may do.
      */
-    private String frontPkg() {
-        return ownDisplay() ? Background.appOn(svc, screenKey()) : svc.foregroundPkg();
+    private synchronized String frontPkg() {
+        if (!ownDisplay()) return svc.foregroundPkg();
+        if (Build.VERSION.SDK_INT >= 30) return Background.appOn(svc, screenKey());
+
+        // API 29 cannot inspect Accessibility windows on a hidden display. Read the
+        // ActivityManager state through an already-running helper; never start it here.
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) return null;
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (backgroundPackageCacheValid && now - backgroundPackageCacheAt < BACKGROUND_PACKAGE_CACHE_MS)
+            return cachedBackgroundPackage;
+
+        String[] result = Background.execIfRunning(svc, "dumpsys activity activities", 2);
+        cachedBackgroundPackage = result != null && "0".equals(result[0].trim())
+                ? DisplayActivityParser.resumedPackage(result[1], Background.displayOf(screenKey()))
+                : null;
+        backgroundPackageCacheAt = android.os.SystemClock.elapsedRealtime();
+        backgroundPackageCacheValid = true;
+        return cachedBackgroundPackage;
     }
 
     /**
@@ -3074,17 +3094,16 @@ final class Tools {
             } else if (!"0".equals(result[0].trim())) {
                 last = "dumpsys activity exited " + result[0].trim();
             } else {
-                String dump = result[1] == null ? "" : result[1];
-                String marker = "Display #" + displayId;
-                int start = dump.indexOf(marker);
-                if (start < 0) {
-                    last = "ActivityManager did not list display " + displayId;
-                } else {
-                    int next = dump.indexOf("Display #", start + marker.length());
-                    String section = dump.substring(start, next < 0 ? dump.length() : next);
-                    if (section.contains(pkg) && section.contains("ResumedActivity:")) return null;
-                    last = "package " + pkg + " is not resumed on display " + displayId;
+                String resumed = DisplayActivityParser.resumedPackage(result[1], displayId);
+                synchronized (this) {
+                    cachedBackgroundPackage = resumed;
+                    backgroundPackageCacheAt = android.os.SystemClock.elapsedRealtime();
+                    backgroundPackageCacheValid = true;
                 }
+                if (pkg.equals(resumed)) return null;
+                last = resumed == null
+                        ? "ActivityManager did not report a resumed activity on display " + displayId
+                        : "package " + resumed + " is resumed instead of " + pkg + " on display " + displayId;
             }
             Thread.sleep(300);
         }
