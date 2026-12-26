@@ -156,6 +156,8 @@ invalid_tools = [
 if invalid_tools:
     raise SystemExit("FAIL: tools/list has incomplete descriptions or schemas: {!r}".format(invalid_tools))
 print("PASS: every listed tool has a description and object input schema")
+for item in sorted(tools, key=lambda value: value["name"]):
+    print("MCP_TOOL_REGISTRY_ITEM=" + json.dumps(item, ensure_ascii=False, sort_keys=True))
 
 # A harmless Android read proves tools/call returns a real tool result, not only an accepted command.
 status, read_result = request(json.dumps(rpc("tools/call", {
