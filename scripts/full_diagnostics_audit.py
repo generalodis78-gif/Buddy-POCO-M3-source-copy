@@ -23,7 +23,7 @@ for required in (
     "McpServer",
     "probeMcpHealth(app)",
     "OpenAiTunnel.configured(app)",
-    "OpenAiTunnel.running()",
+    "OpenAiTunnel.verifiedReady()",
     "BuddyNetworkDiagnostics.inspect(app)",
     "getRunningAppProcesses()",
     "MediaStore.Downloads.EXTERNAL_CONTENT_URI",
