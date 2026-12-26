@@ -34,5 +34,15 @@ assert "runtimeKey" not in tunnel.split("String yaml =", 1)[1], (
 assert "callback.onResult(false," in tunnel, (
     "Starting a locally ready tunnel must not claim external end-to-end readiness"
 )
+assert "MAX_RECOVERY_ATTEMPTS = 8" in tunnel
+assert "MAX_RECOVERY_WINDOW_MS = 15 * 60_000L" in tunnel
+assert "BASE_RECOVERY_DELAY_MS << Math.min(recoveryAttempts, 6)" in tunnel
+assert "private static void scheduleRecovery(String reason)" in tunnel
+assert "if (unexpected) scheduleRecovery(lastError)" in tunnel
+assert "autoRestartAllowed = false;" in tunnel and "cancelRecoveryLocked();" in tunnel
+assert 'state = "Recovering Tunnel";' in tunnel, (
+    "Unexpected Tunnel process exits must be visible as bounded recovery, not a false ready state"
+)
 
 print("PASS: Tunnel status distinguishes process, local readiness, external polling, MCP and accepted response delivery")
+print("PASS: unexpected Tunnel exits use single-flight bounded exponential recovery; explicit stop cancels retries")
