@@ -25,6 +25,8 @@ assert 'static void setDisplayMode(Context c, String key, String mode)' in prefs
 assert "displayHandoffStack" in prefs and "displayHandoffPackage" in prefs
 assert "setDisplayHandoff" in background and "clearDisplayHandoff" in background
 assert "expectedStackId" in shell and "expectedPackage" in shell
+assert "trackPhysicalApp" in background and '"track-physical"' in shell
+assert "Background.trackPhysicalApp(svc, screenKey(), best)" in tools
 assert '"physical".equals(Prefs.displayMode(this, s.id))' in service
 assert 'Background.outsideOnRealScreenWithin(this, 10 * 60_000)' in service
 assert '"display_control"' in lite.split("private static final Set<String> CORE", 1)[1].split(";", 1)[0]
