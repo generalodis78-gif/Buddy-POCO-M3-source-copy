@@ -45,6 +45,8 @@ def request(body=None, auth=token, request_id=None, timeout=20):
     headers = {"Accept": "application/json", "Content-Type": "application/json"}
     if auth is not None:
         headers["Authorization"] = "Bearer " + auth
+    if request_id is not None:
+        headers["X-Request-Id"] = request_id
     conn = http.client.HTTPConnection(HOST, PORT, timeout=timeout)
     conn.request("POST", "/mcp", body=body, headers=headers)
     response = conn.getresponse()
@@ -127,6 +129,62 @@ if "error" in read_result or result.get("isError"):
 if not result.get("content"):
     raise SystemExit("FAIL: read_screen returned no result content")
 print("PASS: tools/call executes read_screen and returns result content")
+
+# A completed tool call must be replayed, not executed again, when the same Tunnel request id is retried.
+completed_body = json.dumps(rpc("tools/call", {
+    "name": "wait",
+    "arguments": {"ms": 700},
+}, "idem-completed-1"))
+started = time.monotonic()
+status, completed_first = request(completed_body, request_id="buddy-contract-idempotency-completed")
+first_duration = time.monotonic() - started
+if completed_first.get("error") or completed_first.get("result", {}).get("isError"):
+    raise SystemExit("FAIL: initial idempotency wait call failed: {!r}".format(completed_first))
+if first_duration < 0.55:
+    raise SystemExit("FAIL: initial wait tool did not execute for the expected duration")
+started = time.monotonic()
+status, completed_replay = request(completed_body, request_id="buddy-contract-idempotency-completed")
+replay_duration = time.monotonic() - started
+if completed_replay != completed_first or replay_duration > 0.5:
+    raise SystemExit("FAIL: completed MCP operation was not replayed from cache")
+
+# Concurrent retries must be rejected while the original operation is still executing.
+inflight_body = json.dumps(rpc("tools/call", {
+    "name": "wait",
+    "arguments": {"ms": 1800},
+}, "idem-inflight-1"))
+with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
+    original = executor.submit(
+        request, inflight_body, token, "buddy-contract-idempotency-inflight", 10
+    )
+    time.sleep(0.25)
+    started = time.monotonic()
+    status, inflight_duplicate = request(
+        inflight_body, request_id="buddy-contract-idempotency-inflight"
+    )
+    duplicate_duration = time.monotonic() - started
+    if status != 200 or inflight_duplicate.get("error", {}).get("code") != -32002:
+        raise SystemExit("FAIL: in-flight duplicate was not rejected safely: {!r}".format(inflight_duplicate))
+    if duplicate_duration > 0.5:
+        raise SystemExit("FAIL: in-flight duplicate blocked instead of returning promptly")
+    status, inflight_first = original.result(timeout=5)
+    status, inflight_replay = request(
+        inflight_body, request_id="buddy-contract-idempotency-inflight"
+    )
+    if inflight_replay != inflight_first:
+        raise SystemExit("FAIL: completed in-flight operation did not replay its original response")
+
+# Preserve one small result across the later process-restart recovery test.
+persisted_body = json.dumps(rpc("tools/call", {
+    "name": "wait",
+    "arguments": {"ms": 350},
+}, "idem-persisted-1"))
+status, persisted_result = request(
+    persisted_body, request_id="buddy-contract-idempotency-persisted"
+)
+if persisted_result.get("error") or persisted_result.get("result", {}).get("isError"):
+    raise SystemExit("FAIL: persistent idempotency seed operation failed")
+print("PASS: completed and in-flight retries are deduplicated; persistent replay seed recorded")
 
 # Invalid requests must produce JSON-RPC errors instead of dropping the TCP connection.
 expect_error('{"jsonrpc":"2.0",', -32700, None)
