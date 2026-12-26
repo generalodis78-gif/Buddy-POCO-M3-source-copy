@@ -540,6 +540,10 @@ jobs:
             sleep 12
             adb forward tcp:18765 tcp:8765
             python3 scripts/emulator_accessibility_smoke.py
+            mkdir -p /tmp/buddy-display-parser-tests
+            javac -d /tmp/buddy-display-parser-tests app/src/main/java/app/buddy/assistant/DisplayActivityParser.java scripts/DisplayActivityParserTest.java
+            java -cp /tmp/buddy-display-parser-tests DisplayActivityParserTest
+            export BUDDY_DISPLAY_PARSER_CLASSPATH=/tmp/buddy-display-parser-tests
             python3 scripts/emulator_hidden_display_control_smoke.py
             python3 scripts/emulator_accessibility_recovery_smoke.py
 
