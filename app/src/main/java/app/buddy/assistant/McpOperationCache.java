@@ -257,6 +257,14 @@ final class McpOperationCache {
         if (changed) editor.commit();
     }
 
+    static String hash(String value) {
+        return sha256(value == null ? "" : value);
+    }
+
+    static String fingerprint(String method, JSONObject params) {
+        return sha256(method + "\n" + (params == null ? "{}" : params.toString()));
+    }
+
     private static String sha256(String value) {
         try {
             byte[] digest = MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8));
