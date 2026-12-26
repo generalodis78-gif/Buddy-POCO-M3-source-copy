@@ -2452,10 +2452,11 @@ final class Tools {
             try {
                 Thread.sleep(100);
             } catch (InterruptedException interrupted) {
-                Thread.currentThread().interrupt();
-                return background()
-                        ? " RESULT UNVERIFIED: observation was interrupted; do not assume the action succeeded."
-                        : "";
+                if (background()) {
+                    Thread.currentThread().interrupt();
+                    return " RESULT UNVERIFIED: observation was interrupted; do not assume the action succeeded.";
+                }
+                return "";
             }
         }
         String toast = toast();
