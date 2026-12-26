@@ -78,12 +78,19 @@ final class Helper {
         final String runToken = chat == null ? null : McpServer.grant(chat);
         cmd[2] = runToken != null ? runToken : Prefs.token(app);
         System.arraycopy(args, 0, cmd, 3, args.length);
+        final String correlation = McpServer.CALLER_CORRELATION.get();
         pool.execute(() -> {
             Process p = null;
+            long startedAt = System.nanoTime();
             try {
                 sync(app);
                 writePermissions(app);
-                p = Linux.builder(app, cmd).start();
+                ProcessBuilder builder = Linux.builder(app, cmd);
+                if (correlation != null) builder.environment().put("BUDDY_CORRELATION_ID", correlation);
+                p = builder.start();
+                if (correlation != null) {
+                    android.util.Log.i("BuddyMcp", "helper-start correlation=" + correlation);
+                }
                 p.getOutputStream().close();
                 // the helper reports through the local server; its own output is only kept for debugging
                 File log = new File(app.getCacheDir(), "helper.log");
@@ -97,13 +104,28 @@ final class Helper {
                         while (in.read(buf) > 0) continue;
                     }
                 }
-                p.waitFor();
+                int exitCode = p.waitFor();
+                if (correlation != null) {
+                    long durationMs = (System.nanoTime() - startedAt) / 1_000_000L;
+                    android.util.Log.i("BuddyMcp", "helper-process-complete correlation=" + correlation
+                            + " duration_ms=" + durationMs + " exit=" + exitCode);
+                }
             } catch (Exception e) {
                 android.util.Log.w("Buddy", "helper failed", e);
+                if (correlation != null) {
+                    android.util.Log.w("BuddyMcp", "helper-process-failed correlation=" + correlation
+                            + " type=" + e.getClass().getSimpleName());
+                }
             } finally {
                 // only a helper that has really ended (or never started) is reported as gone
-                if (p == null || !p.isAlive()) McpServer.revoke(runToken);
-                if (gone != null && (p == null || !p.isAlive())) gone.accept(p == null ? -1 : p.exitValue());
+                if (p == null || !p.isAlive()) {
+                    McpServer.revoke(runToken);
+                    if (correlation != null) {
+                        android.util.Log.i("BuddyMcp", "helper-ended correlation=" + correlation
+                                + " exit=" + (p == null ? -1 : p.exitValue()));
+                    }
+                    if (gone != null) gone.accept(p == null ? -1 : p.exitValue());
+                }
             }
         });
     }

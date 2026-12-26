@@ -1,0 +1,384 @@
+#!/usr/bin/env python3
+"""Exercise MCP JSON-RPC contracts, authentication, batching and reconnect on API 29."""
+import concurrent.futures
+import http.client
+import json
+import re
+import select
+import socket
+import subprocess
+import time
+import xml.etree.ElementTree as ET
+
+HOST = "127.0.0.1"
+PORT = 18765
+PACKAGE = "app.buddy.assistant"
+
+
+def adb(*args):
+    result = subprocess.run(
+        ["adb", *args], text=True, capture_output=True, timeout=30, check=False
+    )
+    if result.returncode:
+        raise SystemExit(
+            "FAIL: adb {} returned {}\n{}{}".format(
+                " ".join(args), result.returncode, result.stdout, result.stderr
+            )
+        )
+    return result.stdout + result.stderr
+
+
+prefs = adb("shell", "run-as", PACKAGE, "cat", "shared_prefs/buddy.xml")
+try:
+    root = ET.fromstring(prefs)
+except ET.ParseError as error:
+    raise SystemExit("FAIL: Buddy preferences XML is invalid: {}".format(error)) from error
+token = next(
+    (node.text for node in root.findall("string") if node.attrib.get("name") == "token"),
+    None,
+)
+if not token or not re.fullmatch(r"[0-9a-f]{48}", token):
+    raise SystemExit("FAIL: Buddy did not persist a valid MCP token")
+
+
+def request(body=None, auth=token, request_id=None, timeout=20):
+    headers = {"Accept": "application/json", "Content-Type": "application/json"}
+    if auth is not None:
+        headers["Authorization"] = "Bearer " + auth
+    if request_id is not None:
+        headers["X-Request-Id"] = request_id
+    conn = http.client.HTTPConnection(HOST, PORT, timeout=timeout)
+    conn.request("POST", "/mcp", body=body, headers=headers)
+    response = conn.getresponse()
+    payload = response.read()
+    status = response.status
+    conn.close()
+    if status not in (200, 202):
+        raise AssertionError("unexpected HTTP {}: {!r}".format(status, payload[:1000]))
+    if status == 202:
+        return status, None
+    try:
+        return status, json.loads(payload)
+    except json.JSONDecodeError as error:
+        raise AssertionError("MCP returned invalid JSON: {!r}".format(payload[:1000])) from error
+
+
+def request_with_response_id(body, request_id):
+    headers = {
+        "Accept": "application/json",
+        "Content-Type": "application/json",
+        "Authorization": "Bearer " + token,
+        "X-Request-Id": request_id,
+    }
+    conn = http.client.HTTPConnection(HOST, PORT, timeout=10)
+    conn.request("POST", "/mcp", body=body, headers=headers)
+    response = conn.getresponse()
+    status = response.status
+    echoed_id = response.getheader("X-Request-Id")
+    payload = response.read()
+    conn.close()
+    if status != 200:
+        raise AssertionError("request-id echo probe returned HTTP {}".format(status))
+    return json.loads(payload), echoed_id
+
+
+def rpc(method, params=None, request_id=1):
+    return {
+        "jsonrpc": "2.0",
+        "id": request_id,
+        "method": method,
+        **({"params": params} if params is not None else {}),
+    }
+
+
+def expect_error(body, code, request_id=None):
+    status, payload = request(body)
+    if status != 200 or not isinstance(payload, dict):
+        raise AssertionError("expected one JSON-RPC error response, got {!r}".format(payload))
+    error = payload.get("error", {})
+    if error.get("code") != code:
+        raise AssertionError("expected JSON-RPC error {}, got {!r}".format(code, error))
+    if payload.get("id") != request_id:
+        raise AssertionError("expected error id {!r}, got {!r}".format(request_id, payload.get("id")))
+    return payload
+
+
+# Authentication must reject absent and incorrect credentials without exposing tools.
+for auth in (None, "invalid-test-token"):
+    headers = {"Content-Type": "application/json"}
+    if auth is not None:
+        headers["Authorization"] = "Bearer " + auth
+    conn = http.client.HTTPConnection(HOST, PORT, timeout=10)
+    conn.request("POST", "/mcp", body=json.dumps(rpc("ping", request_id=1)), headers=headers)
+    response = conn.getresponse()
+    response.read()
+    conn.close()
+    if response.status != 401:
+        raise SystemExit("FAIL: unauthenticated/invalid-token MCP request returned HTTP {}".format(response.status))
+print("PASS: missing and invalid MCP credentials are rejected")
+
+# MCP initialize, ping and tools/list with exact JSON-RPC ids.
+status, initialized = request(json.dumps(rpc("initialize", {
+    "protocolVersion": "2025-06-18",
+    "capabilities": {},
+    "clientInfo": {"name": "buddy-contract-test", "version": "1"},
+}, "init-1")))
+if initialized.get("id") != "init-1" or "result" not in initialized:
+    raise SystemExit("FAIL: initialize did not preserve its id or return a result: {!r}".format(initialized))
+if initialized["result"].get("protocolVersion") != "2025-06-18":
+    raise SystemExit("FAIL: initialize returned the wrong protocol version")
+status, pong = request(json.dumps(rpc("ping", request_id=2)))
+if pong.get("id") != 2 or "result" not in pong or "error" in pong:
+    raise SystemExit("FAIL: ping contract failed: {!r}".format(pong))
+response_id = "buddy-contract-response-id"
+echo_payload, echoed_id = request_with_response_id(
+    json.dumps(rpc("ping", request_id="response-id")), response_id
+)
+if echo_payload.get("id") != "response-id" or echoed_id != response_id:
+    raise SystemExit("FAIL: MCP response did not echo the validated X-Request-Id header")
+print("PASS: MCP request ID is echoed in the HTTP response for Tunnel correlation")
+status, listed = request(json.dumps(rpc("tools/list", request_id=3)))
+tools = listed.get("result", {}).get("tools", [])
+names = [item.get("name") for item in tools]
+if not names or "read_screen" not in names or len(names) != len(set(names)):
+    raise SystemExit("FAIL: tools/list returned an empty, incomplete or duplicate catalog")
+print("PASS: initialize, ping and tools/list; {} unique tools".format(len(names)))
+print("MCP_TOOL_COUNT={}".format(len(names)))
+print("MCP_TOOL_NAMES={}".format(",".join(sorted(names))))
+invalid_tools = [
+    item.get("name", "<unnamed>")
+    for item in tools
+    if not isinstance(item.get("description"), str)
+    or not item.get("description", "").strip()
+    or not isinstance(item.get("inputSchema"), dict)
+    or item["inputSchema"].get("type") != "object"
+]
+if invalid_tools:
+    raise SystemExit("FAIL: tools/list has incomplete descriptions or schemas: {!r}".format(invalid_tools))
+print("PASS: every listed tool has a description and object input schema")
+for item in sorted(tools, key=lambda value: value["name"]):
+    print("MCP_TOOL_REGISTRY_ITEM=" + json.dumps(item, ensure_ascii=False, sort_keys=True))
+
+# A harmless Android read proves tools/call returns a real tool result, not only an accepted command.
+status, read_result = request(json.dumps(rpc("tools/call", {
+    "name": "read_screen",
+    "arguments": {},
+}, 4)))
+result = read_result.get("result", {})
+if "error" in read_result or result.get("isError"):
+    raise SystemExit("FAIL: safe read_screen tools/call failed: {!r}".format(read_result))
+if not result.get("content"):
+    raise SystemExit("FAIL: read_screen returned no result content")
+print("PASS: tools/call executes read_screen and returns result content")
+
+# A completed tool call must be replayed, not executed again, when the same Tunnel request id is retried.
+completed_body = json.dumps(rpc("tools/call", {
+    "name": "wait",
+    "arguments": {"ms": 700},
+}, "idem-completed-1"))
+started = time.monotonic()
+status, completed_first = request(completed_body, request_id="buddy-contract-idempotency-completed")
+first_duration = time.monotonic() - started
+if completed_first.get("error") or completed_first.get("result", {}).get("isError"):
+    raise SystemExit("FAIL: initial idempotency wait call failed: {!r}".format(completed_first))
+if first_duration < 0.55:
+    raise SystemExit("FAIL: initial wait tool did not execute for the expected duration")
+started = time.monotonic()
+status, completed_replay = request(completed_body, request_id="buddy-contract-idempotency-completed")
+replay_duration = time.monotonic() - started
+if completed_replay != completed_first or replay_duration > 0.5:
+    raise SystemExit("FAIL: completed MCP operation was not replayed from cache")
+conflicting_body = json.dumps(rpc("tools/call", {
+    "name": "wait",
+    "arguments": {"ms": 900},
+}, "idem-completed-1"))
+status, conflicting_retry = request(
+    conflicting_body, request_id="buddy-contract-idempotency-completed"
+)
+if status != 200 or conflicting_retry.get("error", {}).get("code") != -32600:
+    raise SystemExit("FAIL: reusing an operation id with different arguments was not rejected")
+
+# Concurrent retries must be rejected while the original operation is still executing.
+inflight_body = json.dumps(rpc("tools/call", {
+    "name": "wait",
+    "arguments": {"ms": 1800},
+}, "idem-inflight-1"))
+with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
+    original = executor.submit(
+        request, inflight_body, token, "buddy-contract-idempotency-inflight", 10
+    )
+    time.sleep(0.25)
+    started = time.monotonic()
+    status, inflight_duplicate = request(
+        inflight_body, request_id="buddy-contract-idempotency-inflight"
+    )
+    duplicate_duration = time.monotonic() - started
+    if status != 200 or inflight_duplicate.get("error", {}).get("code") != -32002:
+        raise SystemExit("FAIL: in-flight duplicate was not rejected safely: {!r}".format(inflight_duplicate))
+    if duplicate_duration > 0.5:
+        raise SystemExit("FAIL: in-flight duplicate blocked instead of returning promptly")
+    status, inflight_first = original.result(timeout=5)
+    status, inflight_replay = request(
+        inflight_body, request_id="buddy-contract-idempotency-inflight"
+    )
+    if inflight_replay != inflight_first:
+        raise SystemExit("FAIL: completed in-flight operation did not replay its original response")
+
+# Preserve one small result across the later process-restart recovery test.
+persisted_body = json.dumps(rpc("tools/call", {
+    "name": "wait",
+    "arguments": {"ms": 350},
+}, "idem-persisted-1"))
+status, persisted_result = request(
+    persisted_body, request_id="buddy-contract-idempotency-persisted"
+)
+if persisted_result.get("error") or persisted_result.get("result", {}).get("isError"):
+    raise SystemExit("FAIL: persistent idempotency seed operation failed")
+print("PASS: completed and in-flight retries are deduplicated; persistent replay seed recorded")
+
+# Invalid requests must produce JSON-RPC errors instead of dropping the TCP connection.
+expect_error('{"jsonrpc":"2.0",', -32700, None)
+expect_error("", -32700, None)
+expect_error("null", -32600, None)
+expect_error(json.dumps({"jsonrpc": "1.0", "id": 11, "method": "ping"}), -32600, 11)
+expect_error(json.dumps({"jsonrpc": "2.0", "id": 12}), -32600, 12)
+expect_error(json.dumps(rpc("ping", [], 13)), -32602, 13)
+expect_error(json.dumps(rpc("method/does-not-exist", request_id=14)), -32601, 14)
+expect_error(json.dumps(rpc("tools/call", {"arguments": {}}, 15)), -32602, 15)
+expect_error(json.dumps(rpc("tools/call", {"name": "read_screen", "arguments": "wrong"}, 16)), -32602, 16)
+expect_error(json.dumps({"jsonrpc": "2.0", "id": {"bad": "id"}, "method": "ping"}), -32600, None)
+expect_error(json.dumps({
+    "jsonrpc": "2.0",
+    "id": None,
+    "method": "tools/call",
+    "params": {"name": "wait", "arguments": {"ms": 10}},
+}), -32600, None)
+print("PASS: parse errors, invalid requests, invalid params and unknown methods return structured JSON-RPC errors")
+
+# A valid notification receives no response; an empty batch is an invalid request.
+status, notification = request(json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}))
+if status != 202 or notification is not None:
+    raise SystemExit("FAIL: valid notification should not receive a JSON-RPC response")
+expect_error("[]", -32600, None)
+
+# Mixed batches must preserve ids and isolate invalid elements.
+batch = [
+    rpc("ping", request_id=21),
+    rpc("method/does-not-exist", request_id=22),
+    {"jsonrpc": "2.0", "method": "notifications/initialized"},
+    42,
+]
+status, replies = request(json.dumps(batch))
+if not isinstance(replies, list) or len(replies) != 3:
+    raise SystemExit("FAIL: mixed batch returned the wrong number of responses: {!r}".format(replies))
+if replies[0].get("id") != 21 or "result" not in replies[0]:
+    raise SystemExit("FAIL: first batch response lost its id")
+if replies[1].get("id") != 22 or replies[1].get("error", {}).get("code") != -32601:
+    raise SystemExit("FAIL: unknown method in batch was not isolated")
+if replies[2].get("id") is not None or replies[2].get("error", {}).get("code") != -32600:
+    raise SystemExit("FAIL: invalid batch element did not receive an Invalid Request response")
+print("PASS: mixed batch isolates notifications and invalid batch members")
+# A single HTTP request ID may contain multiple distinct JSON-RPC tool calls.
+batch_tools = [
+    rpc("tools/call", {"name": "wait", "arguments": {"ms": 120}}, "batch-wait-1"),
+    rpc("tools/call", {"name": "wait", "arguments": {"ms": 120}}, "batch-wait-2"),
+]
+status, batch_tool_replies = request(
+    json.dumps(batch_tools), request_id="buddy-contract-batch-tools"
+)
+if status != 200 or not isinstance(batch_tool_replies, list) or [
+    item.get("id") for item in batch_tool_replies
+] != ["batch-wait-1", "batch-wait-2"]:
+    raise SystemExit("FAIL: separate tool calls in one HTTP batch collided in the idempotency cache")
+print("PASS: distinct JSON-RPC IDs remain separate within one forwarded HTTP request")
+
+# A client that disconnects halfway through a body must not take down the listener.
+sock = socket.create_connection((HOST, PORT), timeout=5)
+sock.sendall((
+    "POST /mcp HTTP/1.1\r\nHost: localhost\r\n"
+    "Authorization: Bearer {}\r\nContent-Type: application/json\r\n"
+    "Content-Length: 100\r\nConnection: close\r\n\r\n{{"
+).format(token).encode("ascii"))
+sock.close()
+time.sleep(0.2)
+status, pong = request(json.dumps(rpc("ping", request_id=30)))
+if pong.get("id") != 30 or "result" not in pong:
+    raise SystemExit("FAIL: MCP did not recover after a disconnected request")
+print("PASS: MCP remains available after a client disconnects mid-request")
+
+# Measure worker growth under authenticated slow-body pressure before changing the executor policy.
+def buddy_thread_count():
+    pid = subprocess.run(
+        ["adb", "shell", "pidof", PACKAGE + ":buddy"],
+        text=True, capture_output=True, timeout=15, check=False
+    ).stdout.strip()
+    if not pid:
+        pid = subprocess.run(
+            ["adb", "shell", "pidof", PACKAGE],
+            text=True, capture_output=True, timeout=15, check=False
+        ).stdout.strip()
+    if not pid:
+        raise AssertionError("Buddy MCP process PID is unavailable during the load test")
+    status = adb("shell", "cat", "/proc/{}/status".format(pid.split()[0]))
+    match = re.search(r"^Threads:\s+(\d+)$", status, re.MULTILINE)
+    if not match:
+        raise AssertionError("Could not read Buddy process thread count")
+    return int(match.group(1))
+
+
+baseline_threads = buddy_thread_count()
+held = []
+for _ in range(48):
+    connection = socket.create_connection((HOST, PORT), timeout=5)
+    connection.setblocking(False)
+    connection.sendall((
+        "POST /mcp HTTP/1.1\r\nHost: localhost\r\n"
+        "Authorization: Bearer {}\r\nContent-Type: application/json\r\n"
+        "Content-Length: 100\r\nConnection: close\r\n\r\n{{"
+    ).format(token).encode("ascii"))
+    held.append(connection)
+time.sleep(1.0)
+readable, _, _ = select.select(held, [], [], 0.1)
+busy_responses = 0
+for connection in readable:
+    try:
+        if b"503" in connection.recv(4096):
+            busy_responses += 1
+    except BlockingIOError:
+        pass
+loaded_threads = buddy_thread_count()
+for connection in held:
+    try:
+        connection.close()
+    except OSError:
+        pass
+thread_growth = loaded_threads - baseline_threads
+if thread_growth > 16 or busy_responses < 1:
+    raise SystemExit(
+        "FAIL: authenticated connection pressure was not bounded: "
+        "thread growth={}, overload 503 responses={}".format(thread_growth, busy_responses)
+    )
+print("PASS: authenticated connection pressure is bounded (thread growth {}, 503 responses {})".format(
+    thread_growth, busy_responses
+))
+
+# Sequential and concurrent request/response cycles exercise connection reuse and worker contention.
+for request_id in range(100, 120):
+    status, pong = request(json.dumps(rpc("ping", request_id=request_id)))
+    if pong.get("id") != request_id or "result" not in pong:
+        raise SystemExit("FAIL: sequential MCP cycle {} failed".format(request_id - 99))
+print("PASS: 20 sequential authenticated MCP request/response cycles")
+
+def parallel_ping(request_id):
+    status, payload = request(json.dumps(rpc("ping", request_id=request_id)), timeout=20)
+    if status != 200 or payload.get("id") != request_id or "result" not in payload:
+        raise AssertionError("parallel ping {} failed: {!r}".format(request_id, payload))
+    return True
+
+started = time.monotonic()
+with concurrent.futures.ThreadPoolExecutor(max_workers=24) as executor:
+    results = list(executor.map(parallel_ping, range(200, 232)))
+elapsed = time.monotonic() - started
+if len(results) != 32:
+    raise SystemExit("FAIL: parallel MCP request count mismatch")
+print("PASS: 32 parallel authenticated ping requests in {:.2f}s".format(elapsed))

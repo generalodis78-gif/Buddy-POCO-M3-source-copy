@@ -5,6 +5,7 @@ import android.util.Log;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
+import org.json.JSONTokener;
 
 import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
@@ -21,8 +22,11 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Minimal MCP server (Streamable HTTP, JSON responses only) bound to 127.0.0.1.
@@ -80,6 +84,7 @@ final class McpServer {
     static void load(android.content.Context c) {
         android.content.SharedPreferences sp = c.getApplicationContext().getSharedPreferences("runs", android.content.Context.MODE_PRIVATE);
         kept = sp;
+        McpOperationCache.load(c);
         android.content.SharedPreferences.Editor e = sp.edit();
         long now = System.currentTimeMillis();
         for (Map.Entry<String, ?> v : sp.getAll().entrySet()) {
@@ -109,10 +114,12 @@ final class McpServer {
         if (runToken == null) return;
         RUNS.remove(runToken);
         if (kept != null) kept.edit().remove(runToken).apply();
+        McpOperationCache.revokeScope(runToken);
     }
 
     /** Stop All: invalidate every per-run credential both in memory and in persistent storage. */
     static void revokeAllRuns() {
+        for (String runToken : RUNS.keySet()) McpOperationCache.revokeScope(runToken);
         RUNS.clear();
         android.content.SharedPreferences sp = kept;
         if (sp != null) sp.edit().clear().commit();
@@ -151,7 +158,76 @@ final class McpServer {
         }
     }
 
-    private final ExecutorService pool = Executors.newCachedThreadPool();
+    private static final int REQUEST_WORKERS = 8;
+    private static final int REQUEST_QUEUE_CAPACITY = 32;
+    private final ThreadPoolExecutor pool = createRequestPool();
+
+    private static ThreadPoolExecutor createRequestPool() {
+        AtomicInteger sequence = new AtomicInteger();
+        ThreadFactory factory = task -> {
+            Thread thread = new Thread(task, "buddy-mcp-request-" + sequence.incrementAndGet());
+            thread.setDaemon(true);
+            return thread;
+        };
+        ThreadPoolExecutor executor = new ThreadPoolExecutor(
+                REQUEST_WORKERS,
+                REQUEST_WORKERS,
+                60L,
+                TimeUnit.SECONDS,
+                new ArrayBlockingQueue<>(REQUEST_QUEUE_CAPACITY),
+                factory,
+                new ThreadPoolExecutor.AbortPolicy()
+        );
+        executor.allowCoreThreadTimeOut(true);
+        return executor;
+    }
+
+    /**
+     * Bound authenticated and unauthenticated work before it reaches the request handler.
+     * Queued sockets are tracked too, so Stop All can close every accepted connection.
+     */
+    private void submit(Socket client) {
+        clients.add(client);
+        try {
+            client.setSoTimeout(30_000);
+            if (!running) throw new java.util.concurrent.RejectedExecutionException("MCP is stopping");
+            pool.execute(() -> handle(client));
+        } catch (java.util.concurrent.RejectedExecutionException overloaded) {
+            rejectBusy(client);
+        } catch (IOException failed) {
+            clients.remove(client);
+            known(client);
+            try { client.close(); } catch (IOException ignored) { }
+        }
+    }
+
+    private void submit(Socket client, boolean tailnet) {
+        clients.add(client);
+        try {
+            client.setSoTimeout(30_000);
+            if (!running) throw new java.util.concurrent.RejectedExecutionException("MCP is stopping");
+            pool.execute(() -> handle(client, tailnet));
+        } catch (java.util.concurrent.RejectedExecutionException overloaded) {
+            rejectBusy(client);
+        } catch (IOException failed) {
+            clients.remove(client);
+            known(client);
+            try { client.close(); } catch (IOException ignored) { }
+        }
+    }
+
+    /** Tell an authenticated or unauthenticated caller to retry instead of silently dropping overload. */
+    private void rejectBusy(Socket client) {
+        try {
+            send(client.getOutputStream(), 503, "application/json",
+                    "{\"error\":\"server_busy\",\"retry_after_seconds\":1}");
+        } catch (IOException ignored) {
+        } finally {
+            clients.remove(client);
+            known(client);
+            try { client.close(); } catch (IOException ignored) { }
+        }
+    }
     /** Every accepted client, including authenticated long-running requests, so Stop closes them all. */
     private final Set<Socket> clients = ConcurrentHashMap.newKeySet();
     private volatile ServerSocket socket, tailnetSocket;
@@ -221,13 +297,7 @@ final class McpServer {
                 localError = "";
                 while (running) {
                     final Socket s = ss.accept();
-                    clients.add(s);
-                    try {
-                        pool.execute(() -> handle(s));
-                    } catch (java.util.concurrent.RejectedExecutionException stopped) {
-                        clients.remove(s);
-                        try { s.close(); } catch (IOException ignored) { }
-                    }
+                    submit(s);
                 }
             } catch (Exception e) {
                 if (!running) return;
@@ -270,13 +340,7 @@ final class McpServer {
                 while (running && at.equals(Tailnet.address(BuddyApp.context()))) {
                     try {
                         final Socket s = ss.accept();
-                        clients.add(s);
-                        try {
-                            pool.execute(() -> handle(s, true));
-                        } catch (java.util.concurrent.RejectedExecutionException stopped) {
-                            clients.remove(s);
-                            try { s.close(); } catch (IOException ignored) { }
-                        }
+                        submit(s, true);
                     } catch (java.net.SocketTimeoutException again) {
                         // look at the address and the switch again
                     }
@@ -393,6 +457,11 @@ final class McpServer {
                 CALLER_CHAT.set(null);
                 CALLER_KEY.set(Background.OUTSIDE + "-" + dev.id); // each computer has a hidden screen of its own
                 CALLER_REMOTE.set(dev.name);
+                String requestId = safeRequestId(headers.get("x-request-id"));
+                CALLER_TOKEN.set("tailnet:" + dev.id);
+                CALLER_REQUEST_ID.set(requestId);
+                CALLER_CORRELATION.set(correlationId(requestId));
+                Log.i(TAG, "authenticated correlation=" + CALLER_CORRELATION.get() + " source=tailnet");
                 byte[] body;
                 try {
                     body = readBody(in, headers, BODY);
@@ -402,6 +471,7 @@ final class McpServer {
                 }
                 CALLER_GONE.set(() -> gone(s, in));
                 serveMcp(method, body, out, headers.get("accept"));
+                Log.i(TAG, "response-written correlation=" + CALLER_CORRELATION.get() + " source=tailnet");
                 return;
             }
             // the browser coming back from Sign in with OpenRouter: no token (it's the browser), so OpenRouterAuth takes
@@ -425,6 +495,12 @@ final class McpServer {
             CALLER_KEY.set(chat != null ? chat : Background.OUTSIDE);
             if (known) {
                 known(s);
+                String requestId = safeRequestId(headers.get("x-request-id"));
+                CALLER_TOKEN.set(shown);
+                CALLER_REQUEST_ID.set(requestId);
+                CALLER_CORRELATION.set(correlationId(requestId));
+                Log.i(TAG, "authenticated correlation=" + CALLER_CORRELATION.get()
+                        + " source=" + (chat == null ? "buddy" : "run"));
             }
             // an agent's API request carries the chat's pictures every time: tens of MB in a long chat
             String length = headers.get("content-length");
@@ -457,6 +533,7 @@ final class McpServer {
                 send(out, 204, null, null);
             } else if ("/mcp".equals(path)) {
                 serveMcp(method, body, out, headers.get("accept"));
+                Log.i(TAG, "response-written correlation=" + CALLER_CORRELATION.get() + " source=local");
             } else if (path.startsWith("/file/") && "GET".equals(method)) {
                 // an attachment, fetched by the helper before the agent runs
                 java.io.File f = handler.attachment(path.substring(6));
@@ -482,11 +559,36 @@ final class McpServer {
             CALLER_CHAT.remove();
             CALLER_KEY.remove();
             CALLER_REMOTE.remove();
+            CALLER_TOKEN.remove();
+            CALLER_REQUEST_ID.remove();
+            CALLER_CORRELATION.remove();
             try {
                 s.close();
             } catch (IOException ignored) {
             }
         }
+    }
+
+    private static String safeRequestId(String value) {
+        if (value == null) return null;
+        String id = value.trim();
+        if (id.isEmpty() || id.length() > 256) return null;
+        for (int i = 0; i < id.length(); i++) {
+            char ch = id.charAt(i);
+            boolean safe = ch >= 'a' && ch <= 'z'
+                    || ch >= 'A' && ch <= 'Z'
+                    || ch >= '0' && ch <= '9'
+                    || ch == '_' || ch == '-' || ch == '.' || ch == ':';
+            if (!safe) return null;
+        }
+        return id;
+    }
+
+    private static String correlationId(String requestId) {
+        if (requestId == null) {
+            return java.util.UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+        }
+        return McpOperationCache.hash(requestId).substring(0, 12);
     }
 
     /** Returns null for notifications. */
@@ -496,6 +598,12 @@ final class McpServer {
     static final ThreadLocal<String> CALLER_KEY = new ThreadLocal<>();
     /** The paired computer's name for a call over Tailscale (see Tailnet), else null. */
     static final ThreadLocal<String> CALLER_REMOTE = new ThreadLocal<>();
+    /** Authenticated token scope for the current request; never logged or persisted in plaintext. */
+    static final ThreadLocal<String> CALLER_TOKEN = new ThreadLocal<>();
+    /** Original OpenAI request id forwarded by Tunnel Client (when present). */
+    static final ThreadLocal<String> CALLER_REQUEST_ID = new ThreadLocal<>();
+    /** Hashed correlation id shared by MCP and helper-stage diagnostics. */
+    static final ThreadLocal<String> CALLER_CORRELATION = new ThreadLocal<>();
     /** True once the client of the current request (on this thread) has hung up, e.g. its tool call timed out. */
     static final ThreadLocal<java.util.function.BooleanSupplier> CALLER_GONE = new ThreadLocal<>();
 
@@ -516,18 +624,57 @@ final class McpServer {
         }
     }
 
+    private static JSONObject rpcError(Object id, int code, String message) throws JSONException {
+        JSONObject response = new JSONObject()
+                .put("jsonrpc", "2.0")
+                .put("id", id == null ? JSONObject.NULL : id);
+        return response.put("error", new JSONObject().put("code", code).put("message", message));
+    }
+
+    private static boolean validRpcId(Object id) {
+        return id == JSONObject.NULL || id instanceof String || id instanceof Number;
+    }
+
     private JSONObject rpc(JSONObject req) throws JSONException {
+        Object id = req.has("id") ? req.opt("id") : JSONObject.NULL;
+        Object version = req.opt("jsonrpc");
+        Object methodValue = req.opt("method");
+        if (!"2.0".equals(version) || !(methodValue instanceof String)
+                || ((String) methodValue).trim().isEmpty()) {
+            return rpcError(id, -32600, "Invalid Request");
+        }
+        if (req.has("id") && !validRpcId(id)) {
+            return rpcError(JSONObject.NULL, -32600, "Invalid Request");
+        }
+
+        Object rawParams = req.opt("params");
+        if (req.has("params") && !(rawParams instanceof JSONObject)) {
+            return rpcError(id, -32602, "Invalid params: expected an object.");
+        }
+        JSONObject params = rawParams instanceof JSONObject ? (JSONObject) rawParams : new JSONObject();
+
+        String method = (String) methodValue;
+        String correlation = CALLER_CORRELATION.get();
+        if (correlation != null) {
+            Log.i(TAG, "rpc-start correlation=" + correlation + " method=" + method + " id=" + id);
+        }
+
+        // A valid notification has no id and must not receive a response.
         if (!req.has("id")) return null;
-        Object id = req.get("id");
-        String method = req.optString("method");
-        JSONObject params = req.optJSONObject("params");
-        if (params == null) params = new JSONObject();
 
         JSONObject res = new JSONObject().put("jsonrpc", "2.0").put("id", id);
         try {
             switch (method) {
                 case "initialize": {
-                    // a lite chat's tools change when its agent loads more (see Lite): its client is told so
+                    if (params.has("protocolVersion") && !(params.opt("protocolVersion") instanceof String)) {
+                        return rpcError(id, -32602, "Invalid params: protocolVersion must be a string.");
+                    }
+                    if (params.has("capabilities") && !(params.opt("capabilities") instanceof JSONObject)) {
+                        return rpcError(id, -32602, "Invalid params: capabilities must be an object.");
+                    }
+                    if (params.has("clientInfo") && !(params.opt("clientInfo") instanceof JSONObject)) {
+                        return rpcError(id, -32602, "Invalid params: clientInfo must be an object.");
+                    }
                     JSONObject tools = new JSONObject();
                     if (Lite.caller(BuddyApp.context()) != null) tools.put("listChanged", true);
                     JSONObject result = new JSONObject()
@@ -540,28 +687,71 @@ final class McpServer {
                 case "ping":
                     return res.put("result", new JSONObject());
                 case "tools/list":
-                    if (Lite.caller(BuddyApp.context()) != null) Lite.listing(CALLER_CHAT.get()); // (lite chats only)
+                    if (Lite.caller(BuddyApp.context()) != null) Lite.listing(CALLER_CHAT.get());
                     return res.put("result", new JSONObject().put("tools", handler.listTools()));
                 case "tools/call": {
-                    String name = params.optString("name");
-                    JSONObject args = params.optJSONObject("arguments");
-                    if (args == null) args = new JSONObject();
-                    JSONObject result;
-                    try {
-                        result = handler.callTool(name, args);
-                    } catch (Exception e) {
-                        result = new JSONObject()
-                                .put("content", new JSONArray().put(new JSONObject()
-                                        .put("type", "text").put("text", "Error: " + e.getMessage())))
-                                .put("isError", true);
+                    Object nameValue = params.opt("name");
+                    if (!(nameValue instanceof String) || ((String) nameValue).trim().isEmpty()) {
+                        return rpcError(id, -32602, "Invalid params: tools/call requires a non-empty name.");
                     }
-                    return res.put("result", result);
+                    Object argumentsValue = params.opt("arguments");
+                    if (params.has("arguments") && !(argumentsValue instanceof JSONObject)) {
+                        return rpcError(id, -32602, "Invalid params: arguments must be an object.");
+                    }
+                    String name = (String) nameValue;
+                    JSONObject args = argumentsValue instanceof JSONObject ? (JSONObject) argumentsValue : new JSONObject();
+                    String requestId = CALLER_REQUEST_ID.get();
+                    if (id != JSONObject.NULL) {
+                        requestId = requestId == null
+                                ? "jsonrpc:" + id
+                                : requestId + "|jsonrpc:" + id;
+                    } else if (requestId != null) {
+                        requestId = requestId + "|jsonrpc:null";
+                    } else {
+                        return rpcError(id, -32600,
+                                "tools/call requires a non-null JSON-RPC id or an X-Request-Id header.");
+                    }
+                    McpOperationCache.Decision decision = McpOperationCache.begin(
+                            CALLER_TOKEN.get(),
+                            requestId,
+                            McpOperationCache.fingerprint("tools/call", params)
+                    );
+                    if (decision.replay != null) {
+                        Log.i(TAG, "tool-replay correlation=" + correlation + " name=" + name);
+                        return decision.replay;
+                    }
+                    if (!decision.execute) {
+                        Log.w(TAG, "tool-deduplicated correlation=" + correlation
+                                + " name=" + name + " code=" + decision.errorCode);
+                        return rpcError(id, decision.errorCode, decision.errorMessage);
+                    }
+
+                    long startedAt = System.nanoTime();
+                    JSONObject response;
+                    try {
+                        JSONObject result = handler.callTool(name, args);
+                        response = res.put("result", result);
+                    } catch (Exception e) {
+                        Log.w(TAG, "tool-failed correlation=" + correlation + " name=" + name
+                                + " type=" + e.getClass().getSimpleName());
+                        response = rpcError(id, -32603, "Tool execution failed.");
+                    }
+                    McpOperationCache.complete(decision.key, response);
+                    JSONObject toolResult = response.optJSONObject("result");
+                    boolean failed = response.optJSONObject("error") != null
+                            || toolResult != null && toolResult.optBoolean("isError", false);
+                    long durationMs = (System.nanoTime() - startedAt) / 1_000_000L;
+                    Log.i(TAG, "tool-complete correlation=" + correlation + " name=" + name
+                            + " duration_ms=" + durationMs + " error=" + failed);
+                    return response;
                 }
                 default:
-                    return res.put("error", new JSONObject().put("code", -32601).put("message", "Method not found: " + method));
+                    return rpcError(id, -32601, "Method not found");
             }
         } catch (Exception e) {
-            return res.put("error", new JSONObject().put("code", -32603).put("message", String.valueOf(e.getMessage())));
+            Log.w(TAG, "rpc-internal-error correlation=" + correlation
+                    + " method=" + method + " type=" + e.getClass().getSimpleName());
+            return rpcError(id, -32603, "Internal error");
         }
     }
 
@@ -571,6 +761,9 @@ final class McpServer {
         h.append("HTTP/1.1 ").append(code).append(' ').append(reason(code)).append("\r\n");
         if (type != null) h.append("Content-Type: ").append(type).append("; charset=utf-8\r\n");
         h.append("Content-Length: ").append(b.length).append("\r\n");
+        if (code == 503) h.append("Retry-After: 1\r\n");
+        String requestId = CALLER_REQUEST_ID.get();
+        if (requestId != null) h.append("X-Request-Id: ").append(requestId).append("\r\n");
         h.append("Connection: close\r\n\r\n");
         out.write(h.toString().getBytes(StandardCharsets.US_ASCII));
         out.write(b);
@@ -623,6 +816,7 @@ final class McpServer {
             case 403: return "Forbidden";
             case 404: return "Not Found";
             case 405: return "Method Not Allowed";
+            case 503: return "Service Unavailable";
             default: return "Status";
         }
     }
@@ -728,43 +922,59 @@ final class McpServer {
     }
 
     /** An MCP request: JSON-RPC over POST (one or a batch); no server-initiated stream. */
+    /** An MCP request: JSON-RPC over POST (one or a batch); no server-initiated stream. */
     private void serveMcp(String method, byte[] body, OutputStream out, String accept) throws Exception {
+        if (!"POST".equals(method)) {
+            if ("DELETE".equals(method)) send(out, 200, null, null);
+            else send(out, 405, null, null);
+            return;
+        }
+
+        String text = new String(body, StandardCharsets.UTF_8).trim();
+        Object parsed;
+        try {
+            JSONTokener tokener = new JSONTokener(text);
+            parsed = tokener.nextValue();
+            if (tokener.nextClean() != 0) throw new JSONException("Trailing data after JSON value");
+        } catch (JSONException malformed) {
+            Lite.CHANGED.remove();
+            send(out, 200, "application/json", rpcError(JSONObject.NULL, -32700, "Parse error").toString());
+            return;
+        }
+
         boolean changed;
-        if ("POST".equals(method)) {
-            String text = new String(body, StandardCharsets.UTF_8).trim();
-            if (text.startsWith("[")) {
-                JSONArray batch = new JSONArray(text);
+        Lite.CHANGED.remove();
+        try {
+            if (parsed instanceof JSONArray) {
+                JSONArray batch = (JSONArray) parsed;
+                if (batch.length() == 0) {
+                    send(out, 200, "application/json", rpcError(JSONObject.NULL, -32600, "Invalid Request").toString());
+                    return;
+                }
                 JSONArray replies = new JSONArray();
-                Lite.CHANGED.remove();
-                try {
-                    for (int i = 0; i < batch.length(); i++) {
-                        JSONObject r = rpc(batch.getJSONObject(i));
-                        if (r != null) replies.put(r);
-                    }
-                } finally {
-                    changed = Boolean.TRUE.equals(Lite.CHANGED.get());
-                    Lite.CHANGED.remove();
+                for (int i = 0; i < batch.length(); i++) {
+                    Object item = batch.get(i);
+                    JSONObject response = item instanceof JSONObject
+                            ? rpc((JSONObject) item)
+                            : rpcError(JSONObject.NULL, -32600, "Invalid Request");
+                    if (response != null) replies.put(response);
                 }
                 if (replies.length() == 0) send(out, 202, null, null);
-                else if (changed && accept != null && accept.contains("text/event-stream")) toolsChanged(out, replies.toString());
-                else send(out, 200, "application/json", replies.toString());
+                else if (Boolean.TRUE.equals(Lite.CHANGED.get()) && accept != null && accept.contains("text/event-stream")) {
+                    toolsChanged(out, replies.toString());
+                } else send(out, 200, "application/json", replies.toString());
             } else {
-                Lite.CHANGED.remove();
-                JSONObject r;
-                try {
-                    r = rpc(new JSONObject(text));
-                } finally {
-                    changed = Boolean.TRUE.equals(Lite.CHANGED.get());
-                    Lite.CHANGED.remove();
-                }
-                if (r == null) send(out, 202, null, null);
-                else if (changed && accept != null && accept.contains("text/event-stream")) toolsChanged(out, r.toString());
-                else send(out, 200, "application/json", r.toString());
+                JSONObject response = parsed instanceof JSONObject
+                        ? rpc((JSONObject) parsed)
+                        : rpcError(JSONObject.NULL, -32600, "Invalid Request");
+                if (response == null) send(out, 202, null, null);
+                else if (Boolean.TRUE.equals(Lite.CHANGED.get()) && accept != null && accept.contains("text/event-stream")) {
+                    toolsChanged(out, response.toString());
+                } else send(out, 200, "application/json", response.toString());
             }
-        } else if ("DELETE".equals(method)) {
-            send(out, 200, null, null);
-        } else {
-            send(out, 405, null, null);
+        } finally {
+            changed = Boolean.TRUE.equals(Lite.CHANGED.get());
+            Lite.CHANGED.remove();
         }
     }
 

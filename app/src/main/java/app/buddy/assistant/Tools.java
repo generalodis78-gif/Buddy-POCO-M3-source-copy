@@ -2445,6 +2445,10 @@ final class Tools {
      * What the agent should know after an action: a toast that showed, or that the screen still reads the same after
      * waitMs (returning at once when it changes). Empty when the screen simply changed, or when it can't be read.
      */
+    /**
+     * Report what can actually be established after an action. Background actions distinguish an unreadable
+     * screen from a changed screen; the physical-screen route retains its existing behavior.
+     */
     private String afterAction(String before, long waitMs) {
         long end = android.os.SystemClock.elapsedRealtime() + waitMs;
         try {
@@ -2454,20 +2458,33 @@ final class Tools {
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            return "";
+            return background()
+                    ? " RESULT UNVERIFIED: observation was interrupted; do not assume the action succeeded."
+                    : "";
         }
         String toast = svc.takeToast(TOAST_FRESH_MS);
         if (toast != null) return " A toast showed: \"" + clip(toast) + "\".";
-        if (before == null || !before.equals(screenPrint())) return "";
+
+        String after = screenPrint();
+        if (background()) {
+            if (before == null || after == null) {
+                return " RESULT UNVERIFIED: the background screen could not be read before or after this action. "
+                        + "Do not assume it succeeded; call read_screen or screenshot to verify.";
+            }
+            if (!before.equals(after)) {
+                return " SCREEN CHANGED: the target result is not confirmed. Call read_screen to verify the intended state.";
+            }
+            return " " + NOTHING_CHANGED + ": the screen reads the same as before. It may have missed, the app may be slow, or it "
+                    + "draws something Buddy can't read. Look with read_screen or screenshot before trying again, and try "
+                    + "something different rather than repeating this.";
+        }
+
+        if (before == null || !before.equals(after)) return "";
         return " " + NOTHING_CHANGED + ": the screen reads the same as before. It may have missed, the app may be slow, or it "
                 + "draws something Buddy can't read. Look with read_screen or screenshot before trying again, and try "
                 + "something different rather than repeating this.";
     }
 
-    /**
-     * The state of the apps on screen, to compare before and after an action; null when it can't be told (a window
-     * hides its content). Leaves out the bubble (an overlay) and the system bars, whose clock and network speed always move.
-     */
     private String screenPrint() {
         DisplayMetrics dm = svc.getResources().getDisplayMetrics();
         StringBuilder b = new StringBuilder();
@@ -2978,7 +2995,6 @@ final class Tools {
             svc.setBubblePassThrough(false);
         }
     }
-
     private String press(String button) {
         if (background()) {
             if (!"back".equals(button))
