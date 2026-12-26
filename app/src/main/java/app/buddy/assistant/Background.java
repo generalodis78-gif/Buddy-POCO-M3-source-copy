@@ -408,6 +408,26 @@ final class Background {
         return result;
     }
 
+    /** Record the exact physical-display task that Buddy just opened for a later background handoff. */
+    static String trackPhysicalApp(BuddyService svc, String chat, String packageName) throws IOException {
+        if (chat == null || packageName == null || packageName.isEmpty())
+            throw new IOException("missing chat or package for physical task tracking");
+        try {
+            display(svc, chat);
+        } catch (Unavailable e) {
+            throw new IOException("could not prepare the hidden display for task tracking: " + e.getMessage());
+        }
+        String result = call(svc, "track-physical\\t" + chat + "\\t" + packageName);
+        String[] parts = result.trim().split("\\\\s+", 2);
+        if (parts.length < 2) throw new IOException("helper did not confirm the physical task identity: " + result);
+        try {
+            Prefs.setDisplayHandoff(svc, chat, Integer.parseInt(parts[0]), packageName);
+        } catch (RuntimeException e) {
+            throw new IOException("could not persist the physical task identity: " + e.getMessage());
+        }
+        return result;
+    }
+
     /**
      * Restore only the task stack Buddy previously moved to display 0. The stack ID/package are persisted
      * in app preferences so a restarted Shizuku helper can verify and restore the same task.
