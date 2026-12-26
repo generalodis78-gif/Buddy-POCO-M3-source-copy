@@ -10,10 +10,10 @@ public final class DisplayActivityParserTest {
 
     public static void main(String[] args) {
         String twoDisplays =
-                "Display #0 (activities from top to bottom):\\n" +
-                "  ResumedActivity: ActivityRecord{11 u0 com.android.launcher/.Launcher t1}\\n" +
-                "Display #2 (activities from top to bottom):\\n" +
-                "  ResumedActivity: ActivityRecord{22 u0 com.termux/.app.TermuxActivity t2}\\n";
+                "Display #0 (activities from top to bottom):\n" +
+                "  ResumedActivity: ActivityRecord{11 u0 com.android.launcher/.Launcher t1}\n" +
+                "Display #2 (activities from top to bottom):\n" +
+                "  ResumedActivity: ActivityRecord{22 u0 com.termux/.app.TermuxActivity t2}\n";
         expect("exact requested display", "com.termux",
                 DisplayActivityParser.resumedPackage(twoDisplays, 2));
         expect("does not confuse physical display", "com.android.launcher",
@@ -22,25 +22,25 @@ public final class DisplayActivityParserTest {
                 DisplayActivityParser.resumedPackage(twoDisplays, 7));
 
         String misleading =
-                "Display #2:\\n" +
-                "  mFocusedApp=ActivityRecord{1 u0 com.termux/.app.TermuxActivity t3}\\n" +
-                "  ResumedActivity: ActivityRecord{2 u0 com.android.settings/.Settings t4}\\n";
+                "Display #2:\n" +
+                "  mFocusedApp=ActivityRecord{1 u0 com.termux/.app.TermuxActivity t3}\n" +
+                "  ResumedActivity: ActivityRecord{2 u0 com.android.settings/.Settings t4}\n";
         expect("package elsewhere in section is not treated as resumed", "com.android.settings",
                 DisplayActivityParser.resumedPackage(misleading, 2));
 
-        String noResumed = "Display #2:\\n  mFocusedApp=ActivityRecord{1 u0 com.termux/.Main t1}\\n";
+        String noResumed = "Display #2:\n  mFocusedApp=ActivityRecord{1 u0 com.termux/.Main t1}\n";
         expect("missing ResumedActivity is unknown", null,
                 DisplayActivityParser.resumedPackage(noResumed, 2));
         expect("null dump is unknown", null, DisplayActivityParser.resumedPackage(null, 2));
         expect("negative display is unknown", null, DisplayActivityParser.resumedPackage(twoDisplays, -1));
 
         String similarPackage =
-                "Display #3:\\n  ResumedActivity: ActivityRecord{3 u0 com.termux.extra/.Main t5}\\n";
+                "Display #3:\n  ResumedActivity: ActivityRecord{3 u0 com.termux.extra/.Main t5}\n";
         expect("package name is extracted exactly", "com.termux.extra",
                 DisplayActivityParser.resumedPackage(similarPackage, 3));
 
         String malformed =
-                "Display #4:\\n  ResumedActivity: ActivityRecord{broken activity data}\\n";
+                "Display #4:\n  ResumedActivity: ActivityRecord{broken activity data}\n";
         expect("malformed resumed line is unknown", null,
                 DisplayActivityParser.resumedPackage(malformed, 4));
     }
