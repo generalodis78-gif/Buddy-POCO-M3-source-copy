@@ -284,23 +284,64 @@ replay_headers = {
     "Accept": "application/json",
     "X-Request-Id": "buddy-contract-idempotency-persisted",
 }
+# A TCP handshake only proves that a socket was briefly bound. Require a real,
+# authenticated JSON-RPC response before testing the persisted tool replay.
 mcp_ready = False
-for _ in range(30):
+last_probe_error = "no authenticated response"
+ready_body = json.dumps({
+    "jsonrpc": "2.0",
+    "id": "recovery-ready",
+    "method": "ping",
+})
+ready_headers = {
+    "Authorization": "Bearer " + mcp_token,
+    "Content-Type": "application/json",
+    "Accept": "application/json",
+}
+for attempt in range(30):
+    connection = http.client.HTTPConnection("127.0.0.1", 18765, timeout=3)
     try:
-        probe = socket.create_connection(("127.0.0.1", 18765), timeout=1)
-        probe.close()
-        mcp_ready = True
-        break
-    except OSError:
-        time.sleep(1)
+        connection.request("POST", "/mcp", body=ready_body, headers=ready_headers)
+        probe_response = connection.getresponse()
+        probe_body = probe_response.read()
+        if probe_response.status == 200:
+            probe_payload = json.loads(probe_body)
+            if probe_payload.get("id") == "recovery-ready" and isinstance(probe_payload.get("result"), dict):
+                mcp_ready = True
+                break
+            last_probe_error = "unexpected JSON-RPC ping response: " + repr(probe_payload)
+        else:
+            last_probe_error = "authenticated ping returned HTTP " + str(probe_response.status)
+    except (OSError, http.client.HTTPException, json.JSONDecodeError) as error:
+        last_probe_error = type(error).__name__ + ": " + str(error)
+    finally:
+        connection.close()
+    time.sleep(1)
 if not mcp_ready:
-    raise SystemExit("FAIL: MCP listener did not return after Accessibility recovery")
+    print("MCP authenticated-readiness failure: " + last_probe_error)
+    print("MCP listener diagnostics:")
+    print(adb("shell", "cat", "/proc/net/tcp", "/proc/net/tcp6", check=False)[-8000:])
+    print("Buddy process diagnostics:")
+    print(adb("shell", "pidof", PACKAGE, check=False))
+    print(adb("shell", "dumpsys", "activity", "services", PACKAGE, check=False)[-8000:])
+    print("Buddy MCP and lifecycle logs:")
+    print(adb("logcat", "-d", "-s", "BuddyMcp:I", "BuddyMcp:W", "BuddyMcp:E",
+              "BuddyService:I", "BuddyService:W", "BuddyService:E",
+              "BuddyApp:I", "BuddyApp:W", "BuddyApp:E"))
+    raise SystemExit("FAIL: authenticated MCP ping did not return after Accessibility recovery")
 started = time.monotonic()
 connection = http.client.HTTPConnection("127.0.0.1", 18765, timeout=10)
-connection.request("POST", "/mcp", body=replay_body, headers=replay_headers)
-response = connection.getresponse()
-response_body = response.read()
-connection.close()
+try:
+    connection.request("POST", "/mcp", body=replay_body, headers=replay_headers)
+    response = connection.getresponse()
+    response_body = response.read()
+except (OSError, http.client.HTTPException) as error:
+    print("Persistent MCP replay transport failure: " + type(error).__name__ + ": " + str(error))
+    print(adb("logcat", "-d", "-s", "BuddyMcp:I", "BuddyMcp:W", "BuddyMcp:E",
+              "BuddyService:I", "BuddyService:W", "BuddyService:E"))
+    raise SystemExit("FAIL: authenticated MCP was ready but the persisted replay connection closed") from error
+finally:
+    connection.close()
 replay_duration = time.monotonic() - started
 if response.status != 200:
     raise SystemExit("FAIL: persistent MCP replay returned HTTP {}".format(response.status))
