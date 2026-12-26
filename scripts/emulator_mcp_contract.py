@@ -63,6 +63,25 @@ def request(body=None, auth=token, request_id=None, timeout=20):
         raise AssertionError("MCP returned invalid JSON: {!r}".format(payload[:1000])) from error
 
 
+def request_with_response_id(body, request_id):
+    headers = {
+        "Accept": "application/json",
+        "Content-Type": "application/json",
+        "Authorization": "Bearer " + token,
+        "X-Request-Id": request_id,
+    }
+    conn = http.client.HTTPConnection(HOST, PORT, timeout=10)
+    conn.request("POST", "/mcp", body=body, headers=headers)
+    response = conn.getresponse()
+    status = response.status
+    echoed_id = response.getheader("X-Request-Id")
+    payload = response.read()
+    conn.close()
+    if status != 200:
+        raise AssertionError("request-id echo probe returned HTTP {}".format(status))
+    return json.loads(payload), echoed_id
+
+
 def rpc(method, params=None, request_id=1):
     return {
         "jsonrpc": "2.0",
@@ -111,6 +130,13 @@ if initialized["result"].get("protocolVersion") != "2025-06-18":
 status, pong = request(json.dumps(rpc("ping", request_id=2)))
 if pong.get("id") != 2 or "result" not in pong or "error" in pong:
     raise SystemExit("FAIL: ping contract failed: {!r}".format(pong))
+response_id = "buddy-contract-response-id"
+echo_payload, echoed_id = request_with_response_id(
+    json.dumps(rpc("ping", request_id="response-id")), response_id
+)
+if echo_payload.get("id") != "response-id" or echoed_id != response_id:
+    raise SystemExit("FAIL: MCP response did not echo the validated X-Request-Id header")
+print("PASS: MCP request ID is echoed in the HTTP response for Tunnel correlation")
 status, listed = request(json.dumps(rpc("tools/list", request_id=3)))
 tools = listed.get("result", {}).get("tools", [])
 names = [item.get("name") for item in tools]
