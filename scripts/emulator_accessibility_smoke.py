@@ -136,15 +136,15 @@ if "Error" in opened:
     raise SystemExit(f"FAIL: Settings did not open on the physical display: {opened[:1200]}")
 time.sleep(2)
 screen = mcp(token, "read_screen", request_id=6)
-if "com.android.settings" not in screen.lower() or not re.search(r"^\\s*\\[\\d+\\]", screen, re.M):
+if "com.android.settings" not in screen.lower() or not re.search(r"^\s*\[\d+\]", screen, re.M):
     raise SystemExit(f"FAIL: physical read_screen did not return Settings Accessibility elements: {screen[:2500]}")
 print("PASS: physical mode reads the real Settings Accessibility tree")
 
 network_line = next((line for line in screen.splitlines()
-                     if re.search(r"Network\\s*&\\s*internet", line, re.I)), None)
+                     if re.search(r"Network\s*&\s*internet", line, re.I)), None)
 if not network_line:
     raise SystemExit(f"FAIL: Settings Network & internet node was not exposed: {screen[:2500]}")
-network_id = int(re.search(r"\\[(\\d+)\\]", network_line).group(1))
+network_id = int(re.search(r"\[(\d+)\]", network_line).group(1))
 tapped = mcp(token, "tap", {"element": network_id}, request_id=7)
 if "Error" in tapped:
     raise SystemExit(f"FAIL: physical Accessibility tap failed: {tapped[:1200]}")
@@ -164,7 +164,7 @@ search_line = next((line for line in main_settings.splitlines()
                     if re.search(r"Search", line, re.I)), None)
 if not search_line:
     raise SystemExit(f"FAIL: Settings search control was not exposed for physical typing: {main_settings[:2500]}")
-search_id = int(re.search(r"\\[(\\d+)\\]", search_line).group(1))
+search_id = int(re.search(r"\[(\d+)\]", search_line).group(1))
 search_tap = mcp(token, "tap", {"element": search_id}, request_id=12)
 if "Error" in search_tap:
     raise SystemExit(f"FAIL: physical tap on Settings search failed: {search_tap[:1200]}")
