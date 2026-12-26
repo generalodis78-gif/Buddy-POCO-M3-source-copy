@@ -5,6 +5,8 @@ from pathlib import Path
 root = Path("app/src/main/java/app/buddy/assistant")
 tools = (root / "Tools.java").read_text(encoding="utf-8")
 background = (root / "Background.java").read_text(encoding="utf-8")
+service = (root / "BuddyService.java").read_text(encoding="utf-8")
+lite = (root / "Lite.java").read_text(encoding="utf-8")
 shell = (root / "Shell.java").read_text(encoding="utf-8")
 prefs = (root / "Prefs.java").read_text(encoding="utf-8")
 parser = (root / "DisplayStackParser.java").read_text(encoding="utf-8")
@@ -19,6 +21,9 @@ assert 'Prefs.setDisplayMode(svc, key, "physical")' in tools
 assert 'Prefs.setDisplayMode(svc, key, target)' in tools
 assert 'static String displayMode(Context c, String key)' in prefs
 assert 'static void setDisplayMode(Context c, String key, String mode)' in prefs
+assert '"physical".equals(Prefs.displayMode(this, s.id))' in service
+assert 'Background.outsideOnRealScreenWithin(this, 10 * 60_000)' in service
+assert '"display_control"' in lite.split("private static final Set<String> CORE", 1)[1].split(";", 1)[0]
 
 # The existing Accessibility route remains the physical implementation:
 # default-display windows, Accessibility actions and gestures are not replaced.
