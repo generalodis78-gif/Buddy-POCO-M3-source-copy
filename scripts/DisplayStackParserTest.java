@@ -24,7 +24,7 @@ public final class DisplayStackParserTest {
         check(DisplayStackParser.stackForPackage(dump + "Stack id=44 bounds=[0,0][1,1] displayId=7\n"
                 + " taskId=92: com.android.settings/.Settings\n", 7, "com.android.settings") == -1,
                 "rejects ambiguous duplicate stacks");
-        String finalStack = "Stack id=77 bounds=[0,0][480,800] displayId=9\\n"
+        String finalStack = "Stack id=77 bounds=[0,0][480,800] displayId=9\n"
                 + " taskId=101: com.example.final/.Main";
         check(DisplayStackParser.stackForPackage(finalStack, 9, "com.example.final") == 77,
                 "reads the final stack through end of dump without trailing newline");
