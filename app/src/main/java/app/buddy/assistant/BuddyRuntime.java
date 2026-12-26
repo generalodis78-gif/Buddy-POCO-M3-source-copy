@@ -59,22 +59,27 @@ final class BuddyRuntime {
         return mcp == null ? "" : mcp.tailnetError();
     }
 
-    /** Explicit Stop All: stop every managed service, including the Shizuku shell helper. */
+    /** Explicit Stop All: stop every managed service and revoke every per-run credential. */
     void stop() {
-        stop(true);
+        stop(true, true);
     }
 
     /**
      * Accessibility was unexpectedly destroyed while the user's Background mode was enabled.
-     * Stop this runtime's MCP-bound services, but leave the independent shell helper alive during
-     * its bounded MCP-owner grace period so a quick Accessibility rebind can reuse it.
+     * Stop this runtime's MCP-bound services, but preserve per-run credentials and leave the
+     * independent shell helper alive during its bounded MCP-owner grace period. A newly bound
+     * BuddyService loads the retained credentials before starting its new MCP runtime.
      */
     void stopForAccessibilityRestart() {
-        stop(false);
+        stop(false, false);
     }
 
-    /** Idempotent shutdown. Delayed starts are cancelled before child services are stopped. */
-    private synchronized void stop(boolean stopBackgroundHelper) {
+    /**
+     * Idempotent shutdown. Delayed starts are cancelled before child services are stopped.
+     * Credential revocation is deliberately independent of helper shutdown: a transient
+     * Accessibility restart must not invalidate a helper that is still inside its grace period.
+     */
+    private synchronized void stop(boolean stopBackgroundHelper, boolean revokeRuns) {
         if (stopped) return;
         stopped = true;
 
@@ -88,7 +93,7 @@ final class BuddyRuntime {
         OnPhone.stopLater();
         RemoteSession.stop();
         CodexRemote.stop();
-        McpServer.revokeAllRuns();
+        if (revokeRuns) McpServer.revokeAllRuns();
 
         if (mcp != null) {
             mcp.stop();
