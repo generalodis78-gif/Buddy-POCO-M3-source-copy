@@ -119,8 +119,8 @@ final class McpServer {
 
     /** Stop All: invalidate every per-run credential both in memory and in persistent storage. */
     static void revokeAllRuns() {
+        for (String runToken : RUNS.keySet()) McpOperationCache.revokeScope(runToken);
         RUNS.clear();
-        McpOperationCache.clear();
         android.content.SharedPreferences sp = kept;
         if (sp != null) sp.edit().clear().commit();
     }
