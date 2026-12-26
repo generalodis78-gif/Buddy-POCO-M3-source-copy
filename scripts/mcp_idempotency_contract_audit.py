@@ -19,6 +19,7 @@ assert "forward_request_id: mcp" in tunnel, (
 )
 assert "COMPLETED_TTL_MS = 5 * 60_000L" in cache
 assert "UNKNOWN_TTL_MS = 24 * 60 * 60_000L" in cache
+assert "&& !ACTIVE.containsKey(key)" in cache
 assert "MAX_ENTRIES = 32" in cache
 assert "MAX_RESPONSE_BYTES = 64 * 1024" in cache
 assert '"state", "running"' in cache
