@@ -51,7 +51,7 @@ assert 'static String moveToBackground(BuddyService svc, String chat)' in backgr
 assert 'case "move-to-user":' in shell and 'case "move-to-background":' in shell
 assert 'am("display", "move-stack"' in shell
 assert 'awaitStack(stackId, 0, packageName)' in shell
-assert 'awaitStack(s.movedStackId, s.id, s.movedPackage)' in shell
+assert 'awaitStack(stackId, s.id, packageName)' in shell
 assert 'DisplayStackParser.stackForPackage' in shell
 assert 'DisplayStackParser.containsStack' in shell
 
