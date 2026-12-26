@@ -37,6 +37,8 @@ final class AutoPause {
     private boolean watching, inCall, pausedForCall;
     /** Until then (uptime ms) Buddy's own gesture may be touching the screen. */
     private volatile long ownUntil;
+    /** Last observed user touch on the real screen; prevents dispatchGesture from cancelling an active touch. */
+    private volatile long userTouchAt;
     private final Runnable poll = this::check;
 
     AutoPause(BuddyService svc) {
@@ -87,6 +89,12 @@ final class AutoPause {
         return uptime <= ownUntil;
     }
 
+    /** True for a short quiet window after a real user touch was observed by the outside-touch watcher. */
+    boolean recentUserTouch(long windowMs) {
+        long at = userTouchAt;
+        return at > 0 && SystemClock.uptimeMillis() - at < windowMs;
+    }
+
     // ---------------------------------------------------------------- touches
 
     private void addWatcher() {
@@ -115,6 +123,7 @@ final class AutoPause {
         // Android only says where a touch landed when it's on one of Buddy's own windows (the bubble, a card): that's
         // the user talking to Buddy, not taking the phone. Elsewhere every axis reads 0, the pressure too.
         if (e.getPressure() != 0f || e.getTouchMajor() != 0f) return;
+        userTouchAt = SystemClock.uptimeMillis();
         svc.mainHandler().post(svc::onScreenTouched); // not from inside the watcher's own event: pausing removes it
     }
 

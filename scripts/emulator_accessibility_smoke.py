@@ -123,6 +123,63 @@ if "Pressed" not in back:
     raise SystemExit(f"FAIL: accessibility Back action did not complete: {back[:1200]}")
 print("PASS: stepped phone action loads StepLog without Android 11 class-linkage errors")
 
+# Explicit physical mode must use the real display's Accessibility tree and actions,
+# even though the same Buddy installation also supports hidden-display control.
+route = mcp(token, "display_control", {"action": "set", "mode": "physical"}, request_id=3)
+if "Switched to physical" not in route:
+    raise SystemExit(f"FAIL: explicit physical route was not selected: {route[:1200]}")
+status = mcp(token, "display_control", {"action": "status"}, request_id=4)
+if "Display route: physical" not in status:
+    raise SystemExit(f"FAIL: physical route status is incorrect: {status[:1200]}")
+opened = mcp(token, "open_app", {"app": "com.android.settings"}, request_id=5)
+if "Error" in opened:
+    raise SystemExit(f"FAIL: Settings did not open on the physical display: {opened[:1200]}")
+time.sleep(2)
+screen = mcp(token, "read_screen", request_id=6)
+if not re.search(r"^Screen \d+x\d+", screen) or not re.search(r"^\s*\[\d+\]", screen, re.M):
+    raise SystemExit(f"FAIL: physical read_screen did not return Settings Accessibility elements: {screen[:2500]}")
+print("PASS: physical mode reads the real Settings Accessibility tree")
+
+network_line = next((line for line in screen.splitlines()
+                     if re.search(r"Network\s*&\s*internet", line, re.I)), None)
+if not network_line:
+    raise SystemExit(f"FAIL: Settings Network & internet node was not exposed: {screen[:2500]}")
+network_id = int(re.search(r"\[(\d+)\]", network_line).group(1))
+tapped = mcp(token, "tap", {"element": network_id}, request_id=7)
+if "Error" in tapped:
+    raise SystemExit(f"FAIL: physical Accessibility tap failed: {tapped[:1200]}")
+network_screen = mcp(token, "read_screen", request_id=8)
+if not re.search(r"Wi-?Fi|Internet", network_screen, re.I):
+    raise SystemExit(f"FAIL: physical tap did not open Network settings: {network_screen[:2500]}")
+print("PASS: physical Accessibility element tap opened Network settings")
+
+scrolled = mcp(token, "scroll", {"direction": "down"}, request_id=9)
+if "Scrolled" not in scrolled:
+    raise SystemExit(f"FAIL: physical display scroll was not accepted: {scrolled[:1200]}")
+print("PASS: physical display scroll was accepted")
+
+mcp(token, "press", {"button": "back"}, request_id=10)
+main_settings = mcp(token, "read_screen", request_id=11)
+search_line = next((line for line in main_settings.splitlines()
+                    if re.search(r"Search", line, re.I)), None)
+if not search_line:
+    raise SystemExit(f"FAIL: Settings search control was not exposed for physical typing: {main_settings[:2500]}")
+search_id = int(re.search(r"\[(\d+)\]", search_line).group(1))
+search_tap = mcp(token, "tap", {"element": search_id}, request_id=12)
+if "Error" in search_tap:
+    raise SystemExit(f"FAIL: physical tap on Settings search failed: {search_tap[:1200]}")
+search_screen = mcp(token, "read_screen", request_id=13)
+if "Search" not in search_screen and "search" not in search_screen.lower():
+    raise SystemExit(f"FAIL: physical search field did not open: {search_screen[:2500]}")
+typed = mcp(token, "type_text", {"text": "Wi-Fi"}, request_id=14)
+if "Error" in typed:
+    raise SystemExit(f"FAIL: physical Accessibility text entry failed: {typed[:1200]}")
+typed_screen = mcp(token, "read_screen", request_id=15)
+if "Wi-Fi" not in typed_screen and "wifi" not in typed_screen.lower():
+    raise SystemExit(f"FAIL: physical text entry was not visible in Settings search: {typed_screen[:2500]}")
+print("PASS: physical Accessibility text entry reached the Settings search field")
+mcp(token, "press", {"button": "back"}, request_id=16)
+
 time.sleep(2)
 logs = adb("logcat", "-d", "-s", "AndroidRuntime:E")
 bad = [

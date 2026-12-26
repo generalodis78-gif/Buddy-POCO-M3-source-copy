@@ -172,11 +172,14 @@ final class Background {
      * An outside session that used the phone on the real screen within ms (and wasn't stopped): it may tap there again
      * after thinking a while, so the user's touch still pauses it (see BuddyService.onScreenTouched).
      */
-    static boolean outsideOnRealScreenWithin(long ms) {
+    static boolean outsideOnRealScreenWithin(Context c, long ms) {
         long now = System.currentTimeMillis();
         for (java.util.Map.Entry<String, Long> e : outsideUsed.entrySet()) {
-            Long stop = outsideStopped.get(e.getKey());
-            if (now - e.getValue() < ms && !outsideHidden(e.getKey()) && (stop == null || stop <= now)) return true;
+            String key = e.getKey();
+            Long stop = outsideStopped.get(key);
+            boolean physicalRoute = "physical".equals(Prefs.displayMode(c, key));
+            if (now - e.getValue() < ms && (!outsideHidden(key) || physicalRoute)
+                    && (stop == null || stop <= now)) return true;
         }
         return false;
     }
@@ -385,6 +388,65 @@ final class Background {
         } catch (IOException e) {
             return false;
         }
+    }
+
+    /**
+     * Move the existing Activity stack from this chat's hidden display to the physical display.
+     * The helper verifies package ownership and confirms the stack's destination before returning.
+     */
+    static String moveToUser(Context c, String chat, String packageName) throws IOException {
+        if (chat == null || packageName == null || packageName.isEmpty())
+            throw new IOException("missing chat or package for display handoff");
+        String result = call(c, "move-to-user\t" + chat + "\t" + packageName);
+        String[] parts = result.trim().split("\\s+", 2);
+        if (parts.length < 2) throw new IOException("helper did not return a verified task stack identity: " + result);
+        try {
+            Prefs.setDisplayHandoff(c, chat, Integer.parseInt(parts[0]), packageName);
+        } catch (RuntimeException e) {
+            throw new IOException("could not persist the verified task stack identity: " + e.getMessage());
+        }
+        return result;
+    }
+
+    /** Record the exact physical-display task that Buddy just opened for a later background handoff. */
+    static String trackPhysicalApp(BuddyService svc, String chat, String packageName) throws IOException {
+        if (chat == null || packageName == null || packageName.isEmpty())
+            throw new IOException("missing chat or package for physical task tracking");
+        try {
+            display(svc, chat);
+        } catch (Unavailable e) {
+            throw new IOException("could not prepare the hidden display for task tracking: " + e.getMessage());
+        }
+        String result = call(svc, "track-physical\t" + chat + "\t" + packageName);
+        String[] parts = result.trim().split("\\s+", 2);
+        if (parts.length < 2) throw new IOException("helper did not confirm the physical task identity: " + result);
+        try {
+            Prefs.setDisplayHandoff(svc, chat, Integer.parseInt(parts[0]), packageName);
+        } catch (RuntimeException e) {
+            throw new IOException("could not persist the physical task identity: " + e.getMessage());
+        }
+        return result;
+    }
+
+    /**
+     * Restore only the task stack Buddy previously moved to display 0. The stack ID/package are persisted
+     * in app preferences so a restarted Shizuku helper can verify and restore the same task.
+     * Returns NO_HANDOFF when this chat has no tracked task to restore.
+     */
+    static String moveToBackground(BuddyService svc, String chat) throws IOException {
+        if (chat == null) throw new IOException("missing chat for display handoff");
+        try {
+            display(svc, chat); // recreate the hidden display after a helper restart, without losing task identity
+        } catch (Unavailable e) {
+            throw new IOException("could not prepare the hidden display: " + e.getMessage());
+        }
+        int stackId = Prefs.displayHandoffStack(svc, chat);
+        String packageName = Prefs.displayHandoffPackage(svc, chat);
+        String command = "move-to-background\t" + chat + "\t" + stackId + "\t"
+                + (packageName == null ? "" : packageName);
+        String result = call(svc, command);
+        if (result != null && !result.startsWith("NO_HANDOFF")) Prefs.clearDisplayHandoff(svc, chat);
+        return result;
     }
 
     /** The app in front on the chat's display (its package), or null. */

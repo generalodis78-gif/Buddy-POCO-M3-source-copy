@@ -2,6 +2,7 @@
 """Exercise the real Shizuku shell helper's hidden-display control path on API 29."""
 import atexit
 import socket
+import re
 import subprocess
 import time
 import xml.etree.ElementTree as ET
@@ -121,7 +122,7 @@ ready = False
 for _ in range(45):
     try:
         answer = helper("ping")
-        if answer.startswith("15 "):
+        if answer.startswith("16 "):
             fields = answer.split()
             if len(fields) > 1 and fields[1].isdigit():
                 helper_pid = int(fields[1])
@@ -235,6 +236,35 @@ if not window_ready:
         + "\\n--- WINDOW DISPLAYS ---\\n" + window_snapshot[-12000:]
     )
 print(f"PASS: Settings is resumed on hidden display {display_id} and its application window is fully drawn")
+
+# Move the existing Activity stack to the physical display and back. The same stack ID
+# must survive both moves; launching a second copy of Settings is not an acceptable pass.
+handoff = helper(f"move-to-user\t{CHAT}\tcom.android.settings")
+try:
+    stack_id = int(handoff.split()[0])
+except Exception:
+    raise SystemExit(f"FAIL: helper did not return a verified stack id for physical handoff: {handoff!r}")
+stack_dump = adb("shell", "cmd", "activity", "stack", "list", check=False)
+stack_header = re.search(rf"(?m)^Stack id={stack_id}\b[^\r\n]*\bdisplayId=0\b", stack_dump)
+stack_task = re.search(r"(?m)^\s+taskId=\d+:\s+com\.android\.settings/", stack_dump)
+if not stack_header or not stack_task:
+    raise SystemExit("FAIL: existing Settings stack was not verified on physical display 0")
+tracked = helper(f"track-physical\t{CHAT}\tcom.android.settings")
+if not tracked.startswith(str(stack_id) + " "):
+    raise SystemExit(f"FAIL: helper did not persist the physical Settings task identity: {tracked!r}")
+if f"{CHAT}={display_id}" not in helper("list"):
+    raise SystemExit("FAIL: hidden display was destroyed during physical handoff")
+print(f"PASS: existing Settings stack {stack_id} moved to physical display 0; hidden display {display_id} remained allocated")
+
+restored = helper(f"move-to-background\t{CHAT}")
+if not restored.startswith(str(stack_id) + " "):
+    raise SystemExit(f"FAIL: helper did not restore the same task stack: {restored!r}")
+stack_dump = adb("shell", "cmd", "activity", "stack", "list", check=False)
+stack_header = re.search(rf"(?m)^Stack id={stack_id}\b[^\r\n]*\bdisplayId={display_id}\b", stack_dump)
+stack_task = re.search(r"(?m)^\s+taskId=\d+:\s+com\.android\.settings/", stack_dump)
+if not stack_header or not stack_task:
+    raise SystemExit("FAIL: the same Settings stack was not verified back on its original hidden display")
+print(f"PASS: same Settings stack {stack_id} returned to hidden display {display_id} without relaunch")
 
 frame = b""
 for _ in range(12):

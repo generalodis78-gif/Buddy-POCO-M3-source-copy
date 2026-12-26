@@ -99,10 +99,10 @@ jobs:
           assert "elapsedRealtime() + 35_000" in shell, (
               "Shell must allow the MCP listener to bind during Accessibility recovery"
           )
-          assert '.version(3).tag("buddy-shell-v3")' in shizuku, (
+          assert '.version(4).tag("buddy-shell-v4")' in shizuku, (
               "A changed helper protocol must force Shizuku to restart the old UserService after update"
           )
-          assert "static final int VERSION = 15;" in shell, (
+          assert "static final int VERSION = 16;" in shell, (
               "The helper protocol version must change when new commands are added"
           )
           assert "bindUserService" in shizuku and "ShellUserService.class" in shizuku, (
@@ -193,8 +193,8 @@ jobs:
           build = Path(".github/workflows/build.yml").read_text(encoding="utf-8")
           mcp = (root / "McpServer.java").read_text(encoding="utf-8")
           build_info = (root / "BuildInfo.java").read_text(encoding="utf-8")
-          assert 'VERSION = "2.4.16"' in build_info
-          assert "VERSION_CODE = 281" in build_info
+          assert 'VERSION = "2.4.18"' in build_info
+          assert "VERSION_CODE = 283" in build_info
           assert 'tunnel_6b1e8f3a94748191bcb64b262e90c0ec' in tunnel
           assert 'McpServer.PORT + "/mcp\\n"' in tunnel and "static final int PORT = 8765" in mcp
           assert "file:/run/buddy-secrets/runtime.key" in tunnel
@@ -503,6 +503,7 @@ jobs:
           disable-animations: true
           script: |
             set -euo pipefail
+            python3 scripts/dual_display_control_audit.py
             # This smoke test exercises Java/UI/MCP lifecycle on x86_64. The production APK remains ARM64;
             # native proot libraries are omitted only from this temporary emulator copy.
             mkdir -p /tmp/buddy-smoke-apk
@@ -522,6 +523,12 @@ jobs:
             # out of the navigation phase avoids an emulator System UI ANR during cold startup.
             adb shell monkey -p app.buddy.assistant 1
             sleep 8
+
+            # Validate strict Android 10 display-stack parsing before the device-level handoff smoke test.
+            mkdir -p /tmp/buddy-display-stack-tests
+            javac -d /tmp/buddy-display-stack-tests app/src/main/java/app/buddy/assistant/DisplayStackParser.java scripts/DisplayStackParserTest.java app/src/main/java/app/buddy/assistant/DisplayActivityParser.java scripts/DisplayActivityParserTest.java
+            java -cp /tmp/buddy-display-stack-tests DisplayStackParserTest
+            java -cp /tmp/buddy-display-stack-tests DisplayActivityParserTest
 
             # Exercise the actual Settings navigation with a standalone Python script.
             adb logcat -c
