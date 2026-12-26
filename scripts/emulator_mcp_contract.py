@@ -188,10 +188,20 @@ status, completed_replay = request(completed_body, request_id="buddy-contract-id
 replay_duration = time.monotonic() - started
 if completed_replay != completed_first or replay_duration > 0.5:
     raise SystemExit("FAIL: completed MCP operation was not replayed from cache")
+completed_retry_body = json.dumps(rpc("tools/call", {
+    "name": "wait",
+    "arguments": {"ms": 700},
+}, "idem-completed-retry"))
+started = time.monotonic()
+status, completed_retry = request(
+    completed_retry_body, request_id="buddy-contract-idempotency-completed"
+)
+if status != 200 or completed_retry.get("id") != "idem-completed-retry" or time.monotonic() - started > 0.5:
+    raise SystemExit("FAIL: stable HTTP request ID did not replay under a new JSON-RPC id")
 conflicting_body = json.dumps(rpc("tools/call", {
     "name": "wait",
     "arguments": {"ms": 900},
-}, "idem-completed-1"))
+}, "idem-conflict"))
 status, conflicting_retry = request(
     conflicting_body, request_id="buddy-contract-idempotency-completed"
 )
