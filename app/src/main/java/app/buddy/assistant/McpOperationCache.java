@@ -18,11 +18,12 @@ import java.util.Map;
  *
  * The cache stores only a hash of the caller scope and request key. Completed JSON-RPC
  * responses are retained for five minutes and at most 64 KiB each. An interrupted operation
- * remains marked as running so a retry is rejected rather than executing the action twice.
+ * remains as an outcome-unknown tombstone for 24 hours so a retry cannot execute it twice.
  */
 final class McpOperationCache {
     private static final Object LOCK = new Object();
-    private static final long TTL_MS = 5 * 60_000L;
+    private static final long COMPLETED_TTL_MS = 5 * 60_000L;
+    private static final long UNKNOWN_TTL_MS = 24 * 60 * 60_000L;
     private static final int MAX_ENTRIES = 32;
     private static final int MAX_RESPONSE_BYTES = 64 * 1024;
     private static final Map<String, Boolean> ACTIVE = new HashMap<>();
@@ -85,7 +86,9 @@ final class McpOperationCache {
                 try {
                     JSONObject previous = new JSONObject(raw);
                     long updatedAt = previous.optLong("updated_at", previous.optLong("created_at", 0L));
-                    if (updatedAt > 0L && System.currentTimeMillis() - updatedAt > TTL_MS) {
+                    String previousState = previous.optString("state", "");
+                    long ttl = "running".equals(previousState) ? UNKNOWN_TTL_MS : COMPLETED_TTL_MS;
+                    if (updatedAt > 0L && System.currentTimeMillis() - updatedAt > ttl) {
                         store.edit().remove(key).commit();
                     } else {
                         if (!fingerprint.equals(previous.optString("fingerprint", ""))) {
@@ -127,6 +130,11 @@ final class McpOperationCache {
             if (ACTIVE.containsKey(key)) {
                 return Decision.error(-32002, "This operation is already in progress. It was not started again.");
             }
+            pruneLocked(store);
+            if (store.getAll().size() >= MAX_ENTRIES) {
+                return Decision.error(-32004,
+                        "The operation replay cache is full; the action was not started. Retry after older results expire.");
+            }
             ACTIVE.put(key, Boolean.TRUE);
             long now = System.currentTimeMillis();
             JSONObject record = new JSONObject();
@@ -144,7 +152,6 @@ final class McpOperationCache {
                 ACTIVE.remove(key);
                 return Decision.error(-32004, "Could not persist the operation safely; the action was not started.");
             }
-            pruneLocked(store);
             return Decision.execute(key);
         }
     }
@@ -230,13 +237,15 @@ final class McpOperationCache {
             try {
                 JSONObject record = new JSONObject((String) entry.getValue());
                 long updatedAt = record.optLong("updated_at", record.optLong("created_at", 0L));
-                if (updatedAt <= 0L || now - updatedAt > TTL_MS) {
+                boolean running = "running".equals(record.optString("state", ""));
+                long ttl = running ? UNKNOWN_TTL_MS : COMPLETED_TTL_MS;
+                if (updatedAt <= 0L || now - updatedAt > ttl) {
                     if (!ACTIVE.containsKey(entry.getKey())) {
                         editor.remove(entry.getKey());
                         changed = true;
                     }
                 } else {
-                    retained.add(new CacheEntry(entry.getKey(), updatedAt));
+                    retained.add(new CacheEntry(entry.getKey(), updatedAt, running));
                 }
             } catch (JSONException malformed) {
                 editor.remove(entry.getKey());
@@ -244,11 +253,15 @@ final class McpOperationCache {
             }
         }
         if (retained.size() > MAX_ENTRIES) {
-            retained.sort(Comparator.comparingLong(value -> value.updatedAt));
+            retained.sort((left, right) -> {
+                if (left.running != right.running) return left.running ? 1 : -1;
+                return Long.compare(left.updatedAt, right.updatedAt);
+            });
             int remove = retained.size() - MAX_ENTRIES;
             for (CacheEntry entry : retained) {
                 if (remove <= 0) break;
-                if (ACTIVE.containsKey(entry.key)) continue;
+                // Never evict an unresolved operation marker merely to make room for a new action.
+                if (entry.running || ACTIVE.containsKey(entry.key)) continue;
                 editor.remove(entry.key);
                 changed = true;
                 remove--;
@@ -279,10 +292,12 @@ final class McpOperationCache {
     private static final class CacheEntry {
         final String key;
         final long updatedAt;
+        final boolean running;
 
-        CacheEntry(String key, long updatedAt) {
+        CacheEntry(String key, long updatedAt, boolean running) {
             this.key = key;
             this.updatedAt = updatedAt;
+            this.running = running;
         }
     }
 }
