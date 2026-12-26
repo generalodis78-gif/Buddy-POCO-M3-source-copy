@@ -1182,7 +1182,7 @@ final class Tools {
             return "Invalid display mode. Use physical, background or auto.";
         if ("background".equals(target) && !backgroundEnabled)
             return "Not switched: background mode is not enabled for this chat. Enable it in Chat options first.";
-        if (svc.paused()) return "Not switched: Buddy is paused because the user is interacting with the phone. Retry after the user finishes.";
+        if (svc.paused() || svc.autoPauser().recentUserTouch(1000)) return "Not switched: Buddy detected recent physical user input. Retry after the user finishes.";
         if ("physical".equals(target)) {
             if ("physical".equals(selected)) return "Already using physical display control.";
             int hiddenDisplay = Background.displayOf(key);
@@ -1206,7 +1206,7 @@ final class Tools {
                 Prefs.setDisplayMode(svc, key, selected);
                 return "Not switched: the physical handoff was interrupted before the task moved.";
             }
-            if (svc.paused()) {
+            if (svc.paused() || svc.autoPauser().recentUserTouch(1000)) {
                 Prefs.setDisplayMode(svc, key, selected);
                 return "Not switched: the user touched the physical screen during handoff preparation. "
                         + "The original route and hidden task remain unchanged; retry after the user finishes.";
@@ -1223,7 +1223,7 @@ final class Tools {
                     return "Not switched: could not move the existing app task to the physical display: " + e.getMessage()
                             + ". The background route remains selected.";
                 }
-                if (svc.paused())
+                if (svc.paused() || svc.autoPauser().recentUserTouch(1000))
                     return "The existing app task was moved to the physical display and the route is physical, "
                             + "but Buddy paused because the user interacted with the phone. Do not send further actions "
                             + "until the user resumes the task.";
