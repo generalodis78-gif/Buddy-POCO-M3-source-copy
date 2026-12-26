@@ -17,7 +17,8 @@ assert "CALLER_CORRELATION.remove()" in server
 assert "forward_request_id: mcp" in tunnel, (
     "Tunnel Client must forward the original OpenAI X-Request-Id to MCP"
 )
-assert "TTL_MS = 5 * 60_000L" in cache
+assert "COMPLETED_TTL_MS = 5 * 60_000L" in cache
+assert "UNKNOWN_TTL_MS = 24 * 60 * 60_000L" in cache
 assert "MAX_ENTRIES = 32" in cache
 assert "MAX_RESPONSE_BYTES = 64 * 1024" in cache
 assert '"state", "running"' in cache
@@ -25,6 +26,8 @@ assert '"state", "completed"' in cache
 assert '"state", "completed_unreplayable"' in cache
 assert "The previous execution was interrupted or its outcome is unknown" in cache
 assert "It was not repeated" in cache
+assert "Never evict an unresolved operation marker" in cache
+assert "operation replay cache is full; the action was not started" in cache
 assert 'MessageDigest.getInstance("SHA-256")' in cache
 assert "BUDDY_CORRELATION_ID" in helper
 assert "helper-start correlation=" in helper
