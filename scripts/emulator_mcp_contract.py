@@ -188,20 +188,10 @@ status, completed_replay = request(completed_body, request_id="buddy-contract-id
 replay_duration = time.monotonic() - started
 if completed_replay != completed_first or replay_duration > 0.5:
     raise SystemExit("FAIL: completed MCP operation was not replayed from cache")
-completed_retry_body = json.dumps(rpc("tools/call", {
-    "name": "wait",
-    "arguments": {"ms": 700},
-}, "idem-completed-retry"))
-started = time.monotonic()
-status, completed_retry = request(
-    completed_retry_body, request_id="buddy-contract-idempotency-completed"
-)
-if status != 200 or completed_retry.get("id") != "idem-completed-retry" or time.monotonic() - started > 0.5:
-    raise SystemExit("FAIL: stable HTTP request ID did not replay under a new JSON-RPC id")
 conflicting_body = json.dumps(rpc("tools/call", {
     "name": "wait",
     "arguments": {"ms": 900},
-}, "idem-conflict"))
+}, "idem-completed-1"))
 status, conflicting_retry = request(
     conflicting_body, request_id="buddy-contract-idempotency-completed"
 )
@@ -282,6 +272,19 @@ if replies[1].get("id") != 22 or replies[1].get("error", {}).get("code") != -326
 if replies[2].get("id") is not None or replies[2].get("error", {}).get("code") != -32600:
     raise SystemExit("FAIL: invalid batch element did not receive an Invalid Request response")
 print("PASS: mixed batch isolates notifications and invalid batch members")
+# A single HTTP request ID may contain multiple distinct JSON-RPC tool calls.
+batch_tools = [
+    rpc("tools/call", {"name": "wait", "arguments": {"ms": 120}}, "batch-wait-1"),
+    rpc("tools/call", {"name": "wait", "arguments": {"ms": 120}}, "batch-wait-2"),
+]
+status, batch_tool_replies = request(
+    json.dumps(batch_tools), request_id="buddy-contract-batch-tools"
+)
+if status != 200 or not isinstance(batch_tool_replies, list) or [
+    item.get("id") for item in batch_tool_replies
+] != ["batch-wait-1", "batch-wait-2"]:
+    raise SystemExit("FAIL: separate tool calls in one HTTP batch collided in the idempotency cache")
+print("PASS: distinct JSON-RPC IDs remain separate within one forwarded HTTP request")
 
 # A client that disconnects halfway through a body must not take down the listener.
 sock = socket.create_connection((HOST, PORT), timeout=5)
