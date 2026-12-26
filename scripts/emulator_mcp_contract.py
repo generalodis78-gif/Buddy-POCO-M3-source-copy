@@ -147,6 +147,15 @@ status, completed_replay = request(completed_body, request_id="buddy-contract-id
 replay_duration = time.monotonic() - started
 if completed_replay != completed_first or replay_duration > 0.5:
     raise SystemExit("FAIL: completed MCP operation was not replayed from cache")
+conflicting_body = json.dumps(rpc("tools/call", {
+    "name": "wait",
+    "arguments": {"ms": 900},
+}, "idem-completed-1"))
+status, conflicting_retry = request(
+    conflicting_body, request_id="buddy-contract-idempotency-completed"
+)
+if status != 200 or conflicting_retry.get("error", {}).get("code") != -32600:
+    raise SystemExit("FAIL: reusing an operation id with different arguments was not rejected")
 
 # Concurrent retries must be rejected while the original operation is still executing.
 inflight_body = json.dumps(rpc("tools/call", {
