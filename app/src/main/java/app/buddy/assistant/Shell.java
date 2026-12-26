@@ -862,7 +862,7 @@ public final class Shell {
         if ("app.buddy.assistant".equals(packageName))
             throw new IllegalStateException("refusing to move Buddy's own task");
         synchronized (s) {
-            String dump = am("stack", "list");
+            String dump = am("stack", "list").replace(" | ", "\n");
             if (s.movedStackId >= 0 && packageName.equals(s.movedPackage)
                     && DisplayStackParser.containsStack(dump, s.movedStackId, 0, packageName)) {
                 return s.movedStackId + " " + packageName + " already on display 0";
@@ -886,7 +886,7 @@ public final class Shell {
         Screen s = awake(chat);
         synchronized (s) {
             if (s.movedStackId < 0 || s.movedPackage == null) return "NO_HANDOFF";
-            String dump = am("stack", "list");
+            String dump = am("stack", "list").replace(" | ", "\n");
             if (!DisplayStackParser.containsStack(dump, s.movedStackId, 0, s.movedPackage))
                 throw new IllegalStateException("the previously handed-off app stack is no longer on display 0; "
                         + "it was not moved and the current mode must be kept");
@@ -904,7 +904,7 @@ public final class Shell {
     private static boolean awaitStack(int stackId, int displayId, String packageName) throws Exception {
         long end = SystemClock.elapsedRealtime() + 5000;
         do {
-            String dump = am("stack", "list");
+            String dump = am("stack", "list").replace(" | ", "\n");
             if (DisplayStackParser.containsStack(dump, stackId, displayId, packageName)) return true;
             Thread.sleep(150);
         } while (SystemClock.elapsedRealtime() < end);
