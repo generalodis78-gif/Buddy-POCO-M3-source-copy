@@ -496,6 +496,7 @@ jobs:
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
         env:
           ANDROID_I_WANT_MY_TCG: "yes"
+          BUDDY_DISPLAY_PARSER_CLASSPATH: /tmp/buddy-display-parser-tests
         with:
           api-level: 29
           target: default
@@ -543,7 +544,6 @@ jobs:
             mkdir -p /tmp/buddy-display-parser-tests
             javac -d /tmp/buddy-display-parser-tests app/src/main/java/app/buddy/assistant/DisplayActivityParser.java scripts/DisplayActivityParserTest.java
             java -cp /tmp/buddy-display-parser-tests DisplayActivityParserTest
-            export BUDDY_DISPLAY_PARSER_CLASSPATH=/tmp/buddy-display-parser-tests
             python3 scripts/emulator_hidden_display_control_smoke.py
             python3 scripts/emulator_accessibility_recovery_smoke.py
 
