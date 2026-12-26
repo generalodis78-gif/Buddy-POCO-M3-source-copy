@@ -1173,7 +1173,7 @@ final class Tools {
             int hiddenDisplay = Background.displayOf(key);
             String packageName = null;
             if (backgroundEnabled && hiddenDisplay != Display.DEFAULT_DISPLAY) {
-                packageName = frontPkg(); // inspect the hidden task before changing the route preference
+                packageName = frontPkgFresh(); // bypass the short display-detection cache for an exact task handoff
                 if (packageName == null)
                     return "Not switched: Android 10 did not provide a verifiable active app on hidden display "
                             + hiddenDisplay + ". The background route and task were left unchanged.";
@@ -2745,6 +2745,11 @@ final class Tools {
      * the phone's screen. Never the user's own app for a background chat: its name stood on approval cards (a shop's
      * button "in" the game the user was playing), and its Trust setting decided what the agent's app may do.
      */
+    private synchronized String frontPkgFresh() {
+        backgroundPackageCacheValid = false;
+        return frontPkg();
+    }
+
     private synchronized String frontPkg() {
         if (!ownDisplay()) return svc.foregroundPkg();
         if (Build.VERSION.SDK_INT >= 30) return Background.appOn(svc, screenKey());
