@@ -29,7 +29,7 @@ assert '"state", "completed"' in cache
 assert '"state", "completed_unreplayable"' in cache
 assert "The previous execution was interrupted or its outcome is unknown" in cache
 assert "It was not repeated" in cache
-assert 'requestId + "|jsonrpc:" + id' in cache
+assert 'requestId + "|jsonrpc:" + id' in server
 assert "Never evict an unresolved operation marker" in cache
 assert "operation replay cache is full; the action was not started" in cache
 assert 'MessageDigest.getInstance("SHA-256")' in cache
