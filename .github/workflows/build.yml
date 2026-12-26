@@ -298,6 +298,8 @@ jobs:
         run: python3 scripts/runtime_lifecycle_contract_audit.py
       - name: Verify background action results without changing physical control
         run: python3 scripts/android10_action_result_verification_audit.py
+      - name: Verify MCP idempotency and correlation contracts
+        run: python3 scripts/mcp_idempotency_contract_audit.py
 
   apk:
     runs-on: ubuntu-latest
