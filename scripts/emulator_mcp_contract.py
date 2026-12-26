@@ -143,6 +143,8 @@ names = [item.get("name") for item in tools]
 if not names or "read_screen" not in names or len(names) != len(set(names)):
     raise SystemExit("FAIL: tools/list returned an empty, incomplete or duplicate catalog")
 print("PASS: initialize, ping and tools/list; {} unique tools".format(len(names)))
+print("MCP_TOOL_COUNT={}".format(len(names)))
+print("MCP_TOOL_NAMES={}".format(",".join(sorted(names))))
 
 # A harmless Android read proves tools/call returns a real tool result, not only an accepted command.
 status, read_result = request(json.dumps(rpc("tools/call", {
