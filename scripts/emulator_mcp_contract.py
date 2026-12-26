@@ -247,6 +247,12 @@ expect_error(json.dumps(rpc("method/does-not-exist", request_id=14)), -32601, 14
 expect_error(json.dumps(rpc("tools/call", {"arguments": {}}, 15)), -32602, 15)
 expect_error(json.dumps(rpc("tools/call", {"name": "read_screen", "arguments": "wrong"}, 16)), -32602, 16)
 expect_error(json.dumps({"jsonrpc": "2.0", "id": {"bad": "id"}, "method": "ping"}), -32600, None)
+expect_error(json.dumps({
+    "jsonrpc": "2.0",
+    "id": None,
+    "method": "tools/call",
+    "params": {"name": "wait", "arguments": {"ms": 10}},
+}), -32600, None)
 print("PASS: parse errors, invalid requests, invalid params and unknown methods return structured JSON-RPC errors")
 
 # A valid notification receives no response; an empty batch is an invalid request.
