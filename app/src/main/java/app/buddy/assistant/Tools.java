@@ -1182,6 +1182,7 @@ final class Tools {
             // Start the existing AutoPause watcher before moving a live task onto the user's display.
             // If the user takes control during this short handoff window, abort before moving the stack.
             Prefs.setDisplayMode(svc, key, "physical");
+            if (Background.outside(key)) Background.outsideUsed(key);
             svc.onToolActivity("display_control", false);
             try {
                 Thread.sleep(150);
@@ -1223,6 +1224,7 @@ final class Tools {
                         // No task was transferred to display 0 by Buddy; selecting background is safe,
                         // but no application-state restoration can be claimed.
                         Prefs.setDisplayMode(svc, key, target);
+                        if (Background.outside(key)) Background.outsideUsed(key);
                         return "Switched to " + target + " route. No Buddy-tracked task stack was available to restore; "
                                 + "the hidden display remains active and an app may need to be opened there again.";
                     }
@@ -1232,6 +1234,7 @@ final class Tools {
                 }
             }
             Prefs.setDisplayMode(svc, key, target);
+            if (Background.outside(key)) Background.outsideUsed(key);
             String effectiveAfter = "auto".equals(target) ? (backgroundEnabled ? "background" : "physical") : target;
             return "Switched to " + effectiveAfter + " display control (selection: " + target + "). "
                     + "The background session setting and hidden display were not disabled.";
