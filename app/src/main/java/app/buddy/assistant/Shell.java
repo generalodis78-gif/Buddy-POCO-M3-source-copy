@@ -418,7 +418,8 @@ public final class Shell {
             case "move-to-user": // move the existing app stack from this chat's hidden display to display 0
                 return moveToUser(a[1], a[2]);
             case "move-to-background": // restore the same stack to this chat's hidden display
-                return moveToBackground(a[1]);
+                return moveToBackground(a[1], a.length > 2 ? Integer.parseInt(a[2]) : -1,
+                        a.length > 3 && !a[3].isEmpty() ? a[3] : null);
             case "gesture": { // gesture <chat> <ms> x,y x,y …: one finger along the points in that time (a tap: one point)
                 Screen s = awake(a[1]);
                 long ms = Long.parseLong(a[2]);
@@ -882,19 +883,30 @@ public final class Shell {
     }
 
     /** Move back only the stack Buddy itself previously handed to display 0; never move the user's other app. */
-    private static String moveToBackground(String chat) throws Exception {
+    /** Restore only the task stack Buddy previously moved to display 0; never move an unrelated user app. */
+    private static String moveToBackground(String chat, int expectedStackId, String expectedPackage) throws Exception {
         Screen s = awake(chat);
         synchronized (s) {
-            if (s.movedStackId < 0 || s.movedPackage == null) return "NO_HANDOFF";
-            String dump = am("stack", "list").replace(" | ", "\n");
-            if (!DisplayStackParser.containsStack(dump, s.movedStackId, 0, s.movedPackage))
-                throw new IllegalStateException("the previously handed-off app stack is no longer on display 0; "
-                        + "it was not moved and the current mode must be kept");
-            am("display", "move-stack", String.valueOf(s.movedStackId), String.valueOf(s.id));
-            if (!awaitStack(s.movedStackId, s.id, s.movedPackage))
-                throw new IllegalStateException("ActivityManager did not verify stack " + s.movedStackId
+            int stackId = s.movedStackId >= 0 ? s.movedStackId : expectedStackId;
+            String packageName = s.movedPackage != null ? s.movedPackage : expectedPackage;
+            if (stackId < 0 && (packageName == null || packageName.isEmpty())) return "NO_HANDOFF";
+            if (packageName == null || packageName.isEmpty())
+                throw new IllegalStateException("task package is missing; refusing an unverified restore");
+            String dump = am("stack", "list").replace(" | ", "\\n");
+            if (stackId < 0) {
+                stackId = DisplayStackParser.stackForPackage(dump, 0, packageName);
+                if (stackId < 0)
+                    throw new IllegalStateException("no unique stack for " + packageName
+                            + " on physical display 0; refusing to move an unverified task");
+            }
+            if (!DisplayStackParser.containsStack(dump, stackId, 0, packageName))
+                throw new IllegalStateException("the previously handed-off app stack " + stackId
+                        + " is no longer on display 0; it was not moved and the physical mode must be kept");
+            am("display", "move-stack", String.valueOf(stackId), String.valueOf(s.id));
+            if (!awaitStack(stackId, s.id, packageName))
+                throw new IllegalStateException("ActivityManager did not verify stack " + stackId
                         + " back on hidden display " + s.id);
-            String result = s.movedStackId + " " + s.movedPackage;
+            String result = stackId + " " + packageName;
             s.movedStackId = -1;
             s.movedPackage = null;
             return result;
