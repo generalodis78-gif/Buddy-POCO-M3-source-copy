@@ -10,6 +10,8 @@ helper = (root / "Helper.java").read_text(encoding="utf-8")
 
 assert 'headers.get("x-request-id")' in server
 assert "CALLER_REQUEST_ID.set(requestId)" in server
+assert "CALLER_REQUEST_ID.remove()" in server
+assert 'h.append("X-Request-Id: ").append(requestId)' in server
 assert "CALLER_TOKEN.set(shown)" in server
 assert "McpOperationCache.begin(" in server
 assert "McpOperationCache.complete(decision.key, response)" in server
@@ -46,5 +48,5 @@ assert "for (String runToken : RUNS.keySet()) McpOperationCache.revokeScope(runT
 
 print("PASS: Tunnel request ids scope idempotency and correlation without exposing credentials")
 print("PASS: completed responses replay; interrupted/oversized operations are never silently re-executed")
-print("PASS: result cache has bounded size and five-minute retention")
+print("PASS: completed results retain five-minute TTL; unresolved outcomes retain a 24-hour tombstone")
 print("PASS: helper and MCP stages emit correlation-only diagnostics")
