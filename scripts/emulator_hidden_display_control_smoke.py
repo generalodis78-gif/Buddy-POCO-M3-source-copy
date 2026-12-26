@@ -2,6 +2,7 @@
 """Exercise the real Shizuku shell helper's hidden-display control path on API 29."""
 import atexit
 import socket
+import re
 import subprocess
 import time
 import xml.etree.ElementTree as ET
