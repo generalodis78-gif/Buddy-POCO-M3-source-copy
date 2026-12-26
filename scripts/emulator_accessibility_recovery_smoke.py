@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Exercise API 29 Accessibility recovery through a persistent shell-UID helper."""
 import atexit
+import http.client
+import json
 import socket
 import shlex
 import subprocess
@@ -226,3 +228,46 @@ if SERVICE not in enabled or sentinel not in enabled or "hasBound=true" not in s
 
 print("PASS: shell-UID helper rebound an already-listed Android 10 Accessibility service and preserved the other entry")
 print("PASS: shell-UID helper restored Android 10 Accessibility; BuddyService hasBound=true")
+
+# The MCP result cache must survive both the app-process crash and force-stop/rebind above.
+replay_body = json.dumps({
+    "jsonrpc": "2.0",
+    "id": "idem-persisted-1",
+    "method": "tools/call",
+    "params": {"name": "wait", "arguments": {"ms": 350}},
+})
+replay_headers = {
+    "Authorization": "Bearer " + mcp_token,
+    "Content-Type": "application/json",
+    "Accept": "application/json",
+    "X-Request-Id": "buddy-contract-idempotency-persisted",
+}
+mcp_ready = False
+for _ in range(30):
+    try:
+        probe = socket.create_connection(("127.0.0.1", 18765), timeout=1)
+        probe.close()
+        mcp_ready = True
+        break
+    except OSError:
+        time.sleep(1)
+if not mcp_ready:
+    raise SystemExit("FAIL: MCP listener did not return after Accessibility recovery")
+started = time.monotonic()
+connection = http.client.HTTPConnection("127.0.0.1", 18765, timeout=10)
+connection.request("POST", "/mcp", body=replay_body, headers=replay_headers)
+response = connection.getresponse()
+response_body = response.read()
+connection.close()
+replay_duration = time.monotonic() - started
+if response.status != 200:
+    raise SystemExit("FAIL: persistent MCP replay returned HTTP {}".format(response.status))
+try:
+    replay = json.loads(response_body)
+except json.JSONDecodeError as error:
+    raise SystemExit("FAIL: persistent MCP replay returned invalid JSON: {}".format(error))
+if replay.get("id") != "idem-persisted-1" or "result" not in replay:
+    raise SystemExit("FAIL: MCP did not replay the completed operation after process restart: {!r}".format(replay))
+if replay_duration > 0.5:
+    raise SystemExit("FAIL: MCP re-executed the persisted operation instead of replaying it ({:.2f}s)".format(replay_duration))
+print("PASS: completed MCP operation was replayed after Buddy process crash and force-stop without re-execution")
