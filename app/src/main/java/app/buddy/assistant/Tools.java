@@ -553,7 +553,7 @@ final class Tools {
         // do sessions outside Buddy when the user switched that on
         // a background chat may look at the user's real screen (read only): no hidden screen, no helper, no adb
         String selectedMode = Prefs.displayMode(svc, screenKey());
-        if ("background".equals(selectedMode) && !Background.onFor(svc, screenKey()))
+        if ("background".equals(selectedMode) && !Background.onFor(svc, screenKey()) && SCREEN.contains(name))
             return text("Background route is selected, but background mode is not enabled for this chat. Enable it in Chat options before switching to background control.");
         boolean useBackground = "background".equals(selectedMode)
                 || (!"physical".equals(selectedMode) && Background.onFor(svc, screenKey()));
