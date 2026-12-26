@@ -457,6 +457,11 @@ final class McpServer {
                 CALLER_CHAT.set(null);
                 CALLER_KEY.set(Background.OUTSIDE + "-" + dev.id); // each computer has a hidden screen of its own
                 CALLER_REMOTE.set(dev.name);
+                String requestId = safeRequestId(headers.get("x-request-id"));
+                CALLER_TOKEN.set("tailnet:" + dev.id);
+                CALLER_REQUEST_ID.set(requestId);
+                CALLER_CORRELATION.set(correlationId(requestId));
+                Log.i(TAG, "authenticated correlation=" + CALLER_CORRELATION.get() + " source=tailnet");
                 byte[] body;
                 try {
                     body = readBody(in, headers, BODY);
@@ -466,6 +471,7 @@ final class McpServer {
                 }
                 CALLER_GONE.set(() -> gone(s, in));
                 serveMcp(method, body, out, headers.get("accept"));
+                Log.i(TAG, "response-written correlation=" + CALLER_CORRELATION.get() + " source=tailnet");
                 return;
             }
             // the browser coming back from Sign in with OpenRouter: no token (it's the browser), so OpenRouterAuth takes
@@ -489,6 +495,12 @@ final class McpServer {
             CALLER_KEY.set(chat != null ? chat : Background.OUTSIDE);
             if (known) {
                 known(s);
+                String requestId = safeRequestId(headers.get("x-request-id"));
+                CALLER_TOKEN.set(shown);
+                CALLER_REQUEST_ID.set(requestId);
+                CALLER_CORRELATION.set(correlationId(requestId));
+                Log.i(TAG, "authenticated correlation=" + CALLER_CORRELATION.get()
+                        + " source=" + (chat == null ? "buddy" : "run"));
             }
             // an agent's API request carries the chat's pictures every time: tens of MB in a long chat
             String length = headers.get("content-length");
@@ -521,6 +533,7 @@ final class McpServer {
                 send(out, 204, null, null);
             } else if ("/mcp".equals(path)) {
                 serveMcp(method, body, out, headers.get("accept"));
+                Log.i(TAG, "response-written correlation=" + CALLER_CORRELATION.get() + " source=local");
             } else if (path.startsWith("/file/") && "GET".equals(method)) {
                 // an attachment, fetched by the helper before the agent runs
                 java.io.File f = handler.attachment(path.substring(6));
@@ -554,6 +567,24 @@ final class McpServer {
             } catch (IOException ignored) {
             }
         }
+    }
+
+    private static String safeRequestId(String value) {
+        if (value == null) return null;
+        String id = value.trim();
+        if (id.isEmpty() || id.length() > 256) return null;
+        for (int i = 0; i < id.length(); i++) {
+            char ch = id.charAt(i);
+            if (ch < 33 || ch > 126) return null;
+        }
+        return id;
+    }
+
+    private static String correlationId(String requestId) {
+        if (requestId == null) {
+            return java.util.UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+        }
+        return McpOperationCache.hash(requestId).substring(0, 12);
     }
 
     /** Returns null for notifications. */
