@@ -66,7 +66,9 @@ final class OpenAiTunnel {
     static String state(Context context) {
         if (running()) return state;
         synchronized (LOCK) {
-            if (recoveryScheduled) return "Recovering Tunnel";
+            if (recoveryScheduled || "Starting".equals(state) || "Recovering Tunnel".equals(state)) {
+                return state;
+            }
         }
         return configured(context.getApplicationContext()) ? (lastError.isEmpty() ? "Stopped" : "Error: " + lastError) : "Runtime API key required";
     }
