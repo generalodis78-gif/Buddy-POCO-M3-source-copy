@@ -52,6 +52,10 @@ final class Tools {
     private final BrowserTools browser;
     private final PhoneTools phone;
     private String lastBackgroundApp;
+    private static final long BACKGROUND_PACKAGE_CACHE_MS = 750L;
+    private String cachedBackgroundPackage;
+    private long backgroundPackageCacheAt;
+    private boolean backgroundPackageCacheValid;
 
     Tools(BuddyService svc) {
         this.svc = svc;
@@ -2640,8 +2644,24 @@ final class Tools {
      * the phone's screen. Never the user's own app for a background chat: its name stood on approval cards (a shop's
      * button "in" the game the user was playing), and its Trust setting decided what the agent's app may do.
      */
-    private String frontPkg() {
-        return ownDisplay() ? Background.appOn(svc, screenKey()) : svc.foregroundPkg();
+    private synchronized String frontPkg() {
+        if (!ownDisplay()) return svc.foregroundPkg();
+        if (Build.VERSION.SDK_INT >= 30) return Background.appOn(svc, screenKey());
+
+        // API 29 cannot inspect Accessibility windows on a hidden display. Read the
+        // ActivityManager state through an already-running helper; never start it here.
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) return null;
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (backgroundPackageCacheValid && now - backgroundPackageCacheAt < BACKGROUND_PACKAGE_CACHE_MS)
+            return cachedBackgroundPackage;
+
+        String[] result = Background.execIfRunning(svc, "dumpsys activity activities", 2);
+        cachedBackgroundPackage = result != null && "0".equals(result[0].trim())
+                ? DisplayActivityParser.resumedPackage(result[1], Background.displayOf(screenKey()))
+                : null;
+        backgroundPackageCacheAt = android.os.SystemClock.elapsedRealtime();
+        backgroundPackageCacheValid = true;
+        return cachedBackgroundPackage;
     }
 
     /**
@@ -2650,7 +2670,8 @@ final class Tools {
      * has a display, the app it works in is unknown (null), never the user's.
      */
     private boolean ownDisplay() {
-        return background() || Background.onFor(svc, screenKey());
+        return background() || (!"physical".equals(Prefs.displayMode(svc, screenKey()))
+                && Background.onFor(svc, screenKey()));
     }
 
     private String frontName() {
