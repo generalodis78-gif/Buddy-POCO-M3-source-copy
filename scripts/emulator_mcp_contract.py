@@ -193,7 +193,7 @@ def buddy_thread_count():
     if not pid:
         raise AssertionError("Buddy MCP process PID is unavailable during the load test")
     status = adb("shell", "cat", "/proc/{}/status".format(pid.split()[0]))
-    match = re.search(r"^Threads:\\s+(\\d+)$", status, re.MULTILINE)
+    match = re.search(r"^Threads:\s+(\d+)$", status, re.MULTILINE)
     if not match:
         raise AssertionError("Could not read Buddy process thread count")
     return int(match.group(1))
@@ -205,9 +205,9 @@ for _ in range(48):
     connection = socket.create_connection((HOST, PORT), timeout=5)
     connection.setblocking(False)
     connection.sendall((
-        "POST /mcp HTTP/1.1\\r\\nHost: localhost\\r\\n"
-        "Authorization: Bearer {}\\r\\nContent-Type: application/json\\r\\n"
-        "Content-Length: 100\\r\\nConnection: close\\r\\n\\r\\n{{"
+        "POST /mcp HTTP/1.1\r\nHost: localhost\r\n"
+        "Authorization: Bearer {}\r\nContent-Type: application/json\r\n"
+        "Content-Length: 100\r\nConnection: close\r\n\r\n{{"
     ).format(token).encode("ascii"))
     held.append(connection)
 time.sleep(1.0)
