@@ -3294,6 +3294,17 @@ final class Tools {
         launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
         svc.startActivity(launch);
         Thread.sleep(1500);
+        if (Background.onFor(svc, screenKey())) {
+            try {
+                String tracked = Background.trackPhysicalApp(svc, screenKey(), best);
+                return "Opened " + bestLabel + " (" + best + ") on the physical display. Task stack "
+                        + tracked + " is tracked for a later background handoff. Call read_screen to see it.";
+            } catch (java.io.IOException e) {
+                return "Opened " + bestLabel + " (" + best + ") on the physical display, but Buddy could not verify "
+                        + "its task stack for a later background handoff: " + e.getMessage()
+                        + ". Physical control remains selected; do not assume the app will move back to background.";
+            }
+        }
         return "Opened " + bestLabel + " (" + best + "). Call read_screen to see it.";
     }
 
