@@ -14,14 +14,15 @@ assert "Do not assume it succeeded" in method
 assert "if (before == null || !before.equals(after)) return \"\";" in method, (
     "The existing physical-screen result behavior must remain unchanged"
 )
-assert "awaitBackgroundApp(pkg, 12_000L)" in tools, (
-    "Background app launch must wait for the target package to become active"
-)
-assert "Thread.sleep(1500)" in tools, (
+open_app = tools.split("private String openApp(", 1)[1].split(
+    "private long installedVersion(", 1
+)[0]
+assert "awaitBackgroundApp(best, targetDisplay, 12000)" in open_app
+assert "Launch was requested but not verified" in open_app
+assert "DisplayActivityParser.resumedPackage(result[1], displayId)" in tools
+assert "Background.execIfRunning(svc, \\"dumpsys activity activities\\" , 3)" not in tools
+assert "svc.startActivity(launch);" in open_app and "Thread.sleep(1500);" in open_app, (
     "The legacy physical open-app route must remain untouched in this task"
-)
-assert "Background.foreground(display)" in tools, (
-    "Background app verification must use the foreground package on the target display"
 )
 
 print("PASS: unreadable background results are explicitly unverified")
