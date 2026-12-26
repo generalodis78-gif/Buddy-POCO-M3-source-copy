@@ -700,11 +700,16 @@ final class McpServer {
                     }
                     String name = (String) nameValue;
                     JSONObject args = argumentsValue instanceof JSONObject ? (JSONObject) argumentsValue : new JSONObject();
-                    String requestId = id == JSONObject.NULL ? null : CALLER_REQUEST_ID.get();
+                    String requestId = CALLER_REQUEST_ID.get();
                     if (id != JSONObject.NULL) {
                         requestId = requestId == null
                                 ? "jsonrpc:" + id
                                 : requestId + "|jsonrpc:" + id;
+                    } else if (requestId != null) {
+                        requestId = requestId + "|jsonrpc:null";
+                    } else {
+                        return rpcError(id, -32600,
+                                "tools/call requires a non-null JSON-RPC id or an X-Request-Id header.");
                     }
                     McpOperationCache.Decision decision = McpOperationCache.begin(
                             CALLER_TOKEN.get(),
