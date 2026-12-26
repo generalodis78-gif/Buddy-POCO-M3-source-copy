@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise the real Shizuku shell helper's hidden-display control path on API 29."""
 import atexit
+import os
 import socket
 import subprocess
 import time
@@ -235,6 +236,23 @@ if not window_ready:
         + "\\n--- WINDOW DISPLAYS ---\\n" + window_snapshot[-12000:]
     )
 print(f"PASS: Settings is resumed on hidden display {display_id} and its application window is fully drawn")
+
+# Exercise the exact production parser against Android 10's live dumpsys output.
+parser_classpath = os.environ.get("BUDDY_DISPLAY_PARSER_CLASSPATH")
+if not parser_classpath:
+    raise SystemExit("FAIL: production display parser classpath was not supplied")
+parsed = subprocess.run(
+    ["java", "-cp", parser_classpath, "DisplayActivityParserTest", "--stdin", str(display_id)],
+    input=activity_snapshot, text=True, capture_output=True, timeout=10, check=False,
+)
+if parsed.returncode or parsed.stdout.strip() != "com.android.settings":
+    raise SystemExit(
+        "FAIL: production parser did not identify Settings on the requested display"
+        + "\\nparser exit=" + str(parsed.returncode)
+        + ", stdout=" + repr(parsed.stdout)
+        + ", stderr=" + repr(parsed.stderr[-2000:])
+    )
+print("PASS: production parser extracted com.android.settings from the live API 29 display dump")
 
 frame = b""
 for _ in range(12):
