@@ -6,6 +6,7 @@ root = Path("app/src/main/java/app/buddy/assistant")
 tools = (root / "Tools.java").read_text(encoding="utf-8")
 background = (root / "Background.java").read_text(encoding="utf-8")
 service = (root / "BuddyService.java").read_text(encoding="utf-8")
+autopause = (root / "AutoPause.java").read_text(encoding="utf-8")
 lite = (root / "Lite.java").read_text(encoding="utf-8")
 shell = (root / "Shell.java").read_text(encoding="utf-8")
 prefs = (root / "Prefs.java").read_text(encoding="utf-8")
@@ -33,6 +34,10 @@ assert '"display_control"' in lite.split("private static final Set<String> CORE"
 assert 'if (d == Display.DEFAULT_DISPLAY) return svc.getWindows();' in tools
 assert 'svc.performGlobalAction(action)' in tools
 assert 'svc.dispatchGesture(g,' in tools
+assert "boolean physicalScreen = SCREEN.contains(name) && !background();" in tools
+assert "svc.autoPauser().recentUserTouch(1000)" in tools
+assert "boolean recentUserTouch(long windowMs)" in autopause
+assert "userTouchAt = SystemClock.uptimeMillis();" in autopause
 assert 'AccessibilityNodeInfo.ACTION_SET_TEXT' in tools
 assert 'if (background()) {' in tools and 'Background.gesture(svc, screenKey()' in tools
 
