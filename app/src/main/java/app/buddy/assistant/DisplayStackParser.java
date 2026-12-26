@@ -11,7 +11,7 @@ public final class DisplayStackParser {
     private static final Pattern STACK = Pattern.compile(
             "(?m)^Stack id=(\\d+)\\b[^\\r\\n]*\\bdisplayId=(\\d+)\\b[^\\r\\n]*");
     private static final Pattern TASK = Pattern.compile(
-            "(?m)^\\s+taskId=(\\d+):\\s+([^\\s]+)");
+            "(?m)^\\s*taskId=(\\d+):\\s+([^\\s]+)");
 
     private DisplayStackParser() {
     }
