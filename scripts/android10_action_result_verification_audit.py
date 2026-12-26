@@ -19,8 +19,11 @@ open_app = tools.split("private String openApp(", 1)[1].split(
 )[0]
 assert "awaitBackgroundApp(best, targetDisplay, 12000)" in open_app
 assert "Launch was requested but not verified" in open_app
-assert "DisplayActivityParser.resumedPackage(result[1], displayId)" in tools
-assert "Background.execIfRunning(svc, \\"dumpsys activity activities\\" , 3)" not in tools
+await_app = tools.split("private String awaitBackgroundApp(", 1)[1].split(
+    "private String openApp(", 1
+)[0]
+assert "DisplayActivityParser.resumedPackage(result[1], displayId)" in await_app
+assert 'Background.execIfRunning(svc, "dumpsys activity activities", 3)' in await_app
 assert "svc.startActivity(launch);" in open_app and "Thread.sleep(1500);" in open_app, (
     "The legacy physical open-app route must remain untouched in this task"
 )
