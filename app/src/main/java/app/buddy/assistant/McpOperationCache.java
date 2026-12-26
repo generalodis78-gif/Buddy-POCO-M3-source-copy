@@ -88,7 +88,8 @@ final class McpOperationCache {
                     long updatedAt = previous.optLong("updated_at", previous.optLong("created_at", 0L));
                     String previousState = previous.optString("state", "");
                     long ttl = "running".equals(previousState) ? UNKNOWN_TTL_MS : COMPLETED_TTL_MS;
-                    if (updatedAt > 0L && System.currentTimeMillis() - updatedAt > ttl) {
+                    if (updatedAt > 0L && System.currentTimeMillis() - updatedAt > ttl
+                            && !ACTIVE.containsKey(key)) {
                         store.edit().remove(key).commit();
                     } else {
                         if (!fingerprint.equals(previous.optString("fingerprint", ""))) {
