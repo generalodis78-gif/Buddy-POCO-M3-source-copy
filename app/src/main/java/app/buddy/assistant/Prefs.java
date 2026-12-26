@@ -59,6 +59,22 @@ final class Prefs {
         sp(c).edit().putBoolean("bg_default", on).apply();
     }
 
+    /** Per-chat phone action route. "auto" preserves the original background-mode preference. */
+    static String displayMode(Context c, String key) {
+        if (key == null || !key.matches("[A-Za-z0-9._-]{1,128}")) return "auto";
+        String mode = sp(c).getString("display_mode_" + key, "auto");
+        return "physical".equals(mode) || "background".equals(mode) ? mode : "auto";
+    }
+
+    static void setDisplayMode(Context c, String key, String mode) {
+        if (key == null || !key.matches("[A-Za-z0-9._-]{1,128}"))
+            throw new IllegalArgumentException("invalid chat key for display mode");
+        if ("auto".equals(mode)) sp(c).edit().remove("display_mode_" + key).apply();
+        else if ("physical".equals(mode) || "background".equals(mode))
+            sp(c).edit().putString("display_mode_" + key, mode).apply();
+        else throw new IllegalArgumentException("display mode must be auto, physical or background");
+    }
+
     /** The bubble's live picture is tiny, inside the pill (the user dragged it off a side, issue #36), until they tap it. */
     static boolean thumbMini(Context c) {
         return sp(c).getBoolean("thumb_mini", false);
