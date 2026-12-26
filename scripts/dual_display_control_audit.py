@@ -40,7 +40,7 @@ assert 'if (background()) {' in tools and 'Background.gesture(svc, screenKey()' 
 assert 'Background.moveToUser(svc, key, packageName)' in tools
 assert 'Background.moveToBackground(svc, key)' in tools
 assert 'static String moveToUser(Context c, String chat, String packageName)' in background
-assert 'static String moveToBackground(Context c, String chat)' in background
+assert 'static String moveToBackground(BuddyService svc, String chat)' in background
 assert 'case "move-to-user":' in shell and 'case "move-to-background":' in shell
 assert 'am("display", "move-stack"' in shell
 assert 'awaitStack(stackId, 0, packageName)' in shell
