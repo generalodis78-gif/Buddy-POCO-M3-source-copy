@@ -14,7 +14,7 @@ assert "Do not assume it succeeded" in method
 assert "if (before == null || !before.equals(after)) return \"\";" in method, (
     "The existing physical-screen result behavior must remain unchanged"
 )
-assert "awaitBackgroundApp(packageName, 12_000L)" in tools, (
+assert "awaitBackgroundApp(pkg, 12_000L)" in tools, (
     "Background app launch must wait for the target package to become active"
 )
 assert "Thread.sleep(1500)" in tools, (
