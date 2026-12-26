@@ -757,6 +757,8 @@ final class McpServer {
         if (type != null) h.append("Content-Type: ").append(type).append("; charset=utf-8\r\n");
         h.append("Content-Length: ").append(b.length).append("\r\n");
         if (code == 503) h.append("Retry-After: 1\r\n");
+        String requestId = CALLER_REQUEST_ID.get();
+        if (requestId != null) h.append("X-Request-Id: ").append(requestId).append("\r\n");
         h.append("Connection: close\r\n\r\n");
         out.write(h.toString().getBytes(StandardCharsets.US_ASCII));
         out.write(b);
