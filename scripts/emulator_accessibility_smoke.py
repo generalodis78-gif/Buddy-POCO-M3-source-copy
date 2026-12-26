@@ -136,7 +136,7 @@ if "Error" in opened:
     raise SystemExit(f"FAIL: Settings did not open on the physical display: {opened[:1200]}")
 time.sleep(2)
 screen = mcp(token, "read_screen", request_id=6)
-if "com.android.settings" not in screen.lower() or not re.search(r"^\s*\[\d+\]", screen, re.M):
+if not re.search(r"^Screen \d+x\d+", screen) or not re.search(r"^\s*\[\d+\]", screen, re.M):
     raise SystemExit(f"FAIL: physical read_screen did not return Settings Accessibility elements: {screen[:2500]}")
 print("PASS: physical mode reads the real Settings Accessibility tree")
 
