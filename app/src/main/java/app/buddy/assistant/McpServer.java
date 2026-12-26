@@ -575,7 +575,11 @@ final class McpServer {
         if (id.isEmpty() || id.length() > 256) return null;
         for (int i = 0; i < id.length(); i++) {
             char ch = id.charAt(i);
-            if (ch < 33 || ch > 126) return null;
+            boolean safe = ch >= 'a' && ch <= 'z'
+                    || ch >= 'A' && ch <= 'Z'
+                    || ch >= '0' && ch <= '9'
+                    || ch == '_' || ch == '-' || ch == '.' || ch == ':';
+            if (!safe) return null;
         }
         return id;
     }
