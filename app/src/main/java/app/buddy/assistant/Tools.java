@@ -1182,6 +1182,15 @@ final class Tools {
             return "Invalid display mode. Use physical, background or auto.";
         if ("background".equals(target) && !backgroundEnabled)
             return "Not switched: background mode is not enabled for this chat. Enable it in Chat options first.";
+        if ("physical".equals(selected) && !"physical".equals(target)) {
+            svc.onToolActivity("display_control", false);
+            try {
+                Thread.sleep(150);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return "Not switched: background handoff was interrupted before the task moved.";
+            }
+        }
         if (svc.paused() || svc.autoPauser().recentUserTouch(1000)) return "Not switched: Buddy detected recent physical user input. Retry after the user finishes.";
         if ("physical".equals(target)) {
             if ("physical".equals(selected)) return "Already using physical display control.";
