@@ -78,12 +78,12 @@ final class Tools {
         t.put(tool("read_screen",
                 "Read what is on the phone screen as a list of UI elements with ids, text, and tap coordinates. "
                         + "Call this first and after every action to see the result. Element ids are only valid until the next read_screen. "
-                        + "On Android 10 hidden background displays, read_screen returns a live screenshot because Android does not expose their Accessibility window tree; use image coordinates, not element ids."
+                        + "In physical mode, read_screen returns the real display Accessibility tree and screen actions target that same display. On Android 10 hidden background displays, read_screen returns a live screenshot because Android does not expose their Accessibility window tree; use image coordinates, not element ids."
                         + "Elements can also show a field's error, its hint, a heading, a tooltip or a pane title; \"(covered by ...)\" means "
                         + "a tap there would land on something else. A toast that just showed is listed at the end.",
                 props().put("screen", strProp("Only in background mode, where you work on a hidden screen of your own: "
                         + "\"own\" (the default) reads that screen; \"user\" reads the user's real screen instead, read only, "
-                        + "e.g. when they ask about what they're looking at. Taps and typing always go to your own screen."))));
+                        + "e.g. when they ask about what they're looking at. In physical mode, omit this parameter to read the actionable physical screen."))));
         t.put(tool("tap",
                 "Tap an element (by id from the last read_screen) or a screen coordinate in pixels. The result says NOTHING CHANGED "
                         + "when the screen reads the same afterwards, and an element under another window isn't tapped.",
@@ -1155,6 +1155,8 @@ final class Tools {
                 : "background".equals(selected) ? "background"
                 : backgroundEnabled ? "background" : "physical";
         if ("status".equals(action)) {
+            if ("background".equals(selected) && !backgroundEnabled)
+                return "Display route unavailable: background was selected, but background mode is no longer enabled in Chat options.";
             return "Display route: " + effective + " (selection: " + selected + "). "
                     + (backgroundEnabled ? "Background mode is enabled for this chat; its hidden display remains managed separately."
                     : "Background mode is not enabled for this chat.");
