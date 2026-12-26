@@ -88,7 +88,6 @@
     <!-- Same as onboarding_agents_done, when both Claude Code and Codex are set up. -->
     <string name="onboarding_agents_done_both">Claude Code dan Codex sudah terinstal dan login.</string>
     <!-- %1$s = the agent's name (Claude Code, Codex, OpenCode) or onboarding_agent_names_both. -->
-    <string name="onboarding_agents_text">Buddy menginstal %1$s di dalam aplikasi, lalu Anda cukup login sekali. Tidak perlu Termux.</string>
     <!-- Both agents together, inserted as %1$s into onboarding_agents_text. -->
     <string name="onboarding_agent_names_both">Claude Code dan Codex</string>
     <!-- Agent card status lines: small lowercase mono text, one line. -->
@@ -1125,8 +1124,6 @@
     <string name="codex_pair_failed">Tidak dapat mengambil kode penyambungan: %1$s</string>
     <string name="codex_keeps_stopping">Sesi Codex terus berhenti: %1$s</string>
     <string name="ssh_keeps_stopping">Server SSH terus berhenti: %1$s</string>
-    <string name="ssh_key_added">Selesai. Untuk membuka Linux Buddy dari Termux, ketik ssh buddy.</string>
-    <string name="ssh_code_expired">Perintah ini sudah dipakai atau sudah lebih dari 10 menit. Salin lagi di Setelan Buddy.</string>
 
     <!-- ===== Settings, the built-in Linux, terminal and sessions (SetupActivity, Linux, Terminal*, MonitorActivity) ===== -->
 
@@ -1264,10 +1261,7 @@
 
     <!-- Settings screen: Phone tools in your own sessions (MCP server). -->
     <string name="setup_phone_tools">Alat ponsel di sesi Anda sendiri</string>
-    <string name="setup_phone_tools_info">Alat ponsel Buddy adalah server MCP biasa di ponsel ini. Jalankan perintah ini sekali di terminal ponsel (misalnya Termux), dan agen tersebut akan mendapatkan alat ponsel di setiap sesi, bahkan tanpa balon.</string>
     <!-- Button. -->
-    <string name="setup_copy_command">Salin perintah</string>
-    <string name="setup_command_copied">Disalin. Tempel di terminal Anda.</string>
     <string name="setup_outside_background">Bekerja di latar belakang</string>
     <string name="setup_outside_background_info">Agen di sesi Anda sendiri bekerja di layar tersembunyi, seperti chat dalam mode latar belakang: Anda tetap memakai ponsel, dan mereka terus berjalan saat ponsel terkunci. Kartu dan pertanyaan tetap datang kepada Anda. Langkah yang perlu mata Anda, seperti masuk akun, membawa aplikasinya ke layar Anda. Perlu mode latar belakang yang sudah disiapkan.</string>
     <string name="setup_tailnet">Alat ponsel di Tailscale</string>
@@ -1330,13 +1324,7 @@
     <string name="setup_codex_session_info">Codex dengan alat ponsel, berjalan di dalam Buddy. Gunakan dari aplikasi ChatGPT (Codex) di ponsel ini atau di komputer. Sandbox Codex tidak bisa berjalan di sini, jadi dengan izin default Codex bertanya sebelum setiap perintah.</string>
     <string name="setup_codex_active">berjalan · “localhost” di ChatGPT</string>
     <string name="setup_codex_pair">Sambungkan perangkat</string>
-    <string name="setup_ssh">SSH dari Termux</string>
-    <string name="setup_ssh_info">Gunakan Linux Buddy dari Termux, lewat SSH. Hanya aplikasi di ponsel ini yang bisa terhubung, dan hanya dengan kunci.</string>
-    <string name="setup_ssh_active">berjalan · port %1$d</string>
-    <string name="setup_ssh_how">Salin perintah ini dan jalankan sekali di Termux, dalam 10 menit. Setelah itu, ketik ssh buddy di Termux untuk membuka Linux Buddy.</string>
 
-    <!-- Settings screen: chats left over from when Buddy ran its agents in Termux. -->
-    <string name="setup_old_chats_title">Hapus chat Termux lama</string>
     <plurals name="setup_old_chats_body">
         <item quantity="other">%1$d chat dari sebelum Buddy memiliki Linux sendiri. Agen tidak dapat melanjutkannya.</item>
     </plurals>
@@ -1403,7 +1391,6 @@
     <string name="setup_dev_mode_info">Dengan alat Linux, agen dapat menjalankan perintah, menginstal paket, dan mengedit file di ~/.buddy/work, sehingga bisa membuat aplikasi. Chat baru dimulai dengan setelan ini; setiap chat bisa mengubahnya di bawah judulnya.</string>
     <string name="setup_agents_tap">Izinkan agen mengetuk layar Buddy</string>
     <!-- "App permissions" is the name of a screen in Buddy. -->
-    <string name="setup_agents_tap_info">Untuk menguji Buddy dengan agen (misalnya Claude Code di Termux dengan alat ponsel). Agen kemudian dapat memakai daftar chat, sebuah chat, dan layar Setelan ini. Semua yang menentukan apa yang boleh mereka lakukan tetap milik Anda: gelembung, kartu persetujuan, alat Linux, opsi chat dan jadwal, serta layar izin aplikasi, kunci, aturan, skill, mode latar belakang, dan cadangan.</string>
     <string name="setup_ask_new_apps">Tanyakan untuk setiap aplikasi baru</string>
     <string name="setup_ask_new_apps_info">Saat pertama kali agen bekerja di aplikasi yang belum Anda atur di %1$s, Buddy bertanya apakah agen boleh bekerja sendiri di sana atau harus bertanya dulu, dan menyimpan jawaban Anda untuk aplikasi itu. Hanya di chat dengan mode Tanya, dan tidak pernah untuk aplikasi perbankan dan pembayaran, Setelan, dan toko aplikasi, yang selalu bertanya.</string>
     <string name="first_app_question">Ini pertama kalinya agen bekerja di %1$s. Bolehkah ia bekerja sendiri di sana, atau harus bertanya dulu? Anda bisa mengubahnya nanti di %2$s.</string>

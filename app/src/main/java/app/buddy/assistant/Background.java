@@ -41,7 +41,7 @@ final class Background {
     static final int PORT = 8771;
     /** Where the helper's own output goes (the shell user's folder): read back when it doesn't start. */
     private static final String LOG = "/data/local/tmp/buddy-helper.log";
-    /** Buddy's adb keeps a server of its own: another app's (Termux's) on the usual port has other keys. */
+    /** Buddy's adb keeps a server of its own: another ADB client on the usual port may have different keys. */
     private static final String ADB = "export HOME=/root ANDROID_ADB_SERVER_PORT=5138; ";
     private static final String SECURE = "android.permission.WRITE_SECURE_SETTINGS";
 
@@ -73,7 +73,7 @@ final class Background {
     }
 
     /**
-     * The hidden screen of sessions outside Buddy (an agent in Termux, or on a PC over Tailscale): they have no chat,
+     * The hidden screen of sessions outside Buddy (an agent running outside Buddy, or on a PC over Tailscale): they have no chat,
      * so they share this one, when the user switched it on (Prefs.outsideBackground). It closes after OUTSIDE_IDLE_MS
      * without a call. A step for the user's own eyes brings its app to the real screen, and the session then works
      * there until it has been idle that long.
@@ -346,6 +346,34 @@ final class Background {
         }
     }
 
+    /**
+     * Physical-screen capture for Android 10. API 29 has no Accessibility screenshot API;
+     * the authorized shell-UID helper uses screencap. This never starts Shizuku or opens a UI.
+     */
+    static byte[] physicalFrame(Context c) throws IOException {
+        if (!alive(c)) {
+            throw new IOException("Shizuku helper is not running. Start Shizuku from USB ADB, then start Buddy's background module.");
+        }
+        byte[] image = request(c, "physical-frame", 25_000);
+        if (image.length == 0) throw new IOException("The shell helper returned an empty physical screenshot.");
+        return image;
+    }
+
+    /** The chat's hidden display size in pixels; never substitute the phone's real-screen metrics. */
+    static int[] size(Context c, String chat) throws IOException {
+        String answer = call(c, "size\t" + chat).trim();
+        String[] dimensions = answer.split("\\s+");
+        if (dimensions.length != 2) throw new IOException("invalid hidden display size: " + answer);
+        try {
+            int width = Integer.parseInt(dimensions[0]);
+            int height = Integer.parseInt(dimensions[1]);
+            if (width < 1 || height < 1) throw new NumberFormatException("non-positive size");
+            return new int[]{width, height};
+        } catch (NumberFormatException e) {
+            throw new IOException("invalid hidden display size: " + answer, e);
+        }
+    }
+
     /** One finger along the points on the chat's display, in that time (a tap or a long press: one point). */
     static boolean gesture(Context c, String chat, List<float[]> points, long ms) {
         if (points.isEmpty()) return false;
@@ -363,6 +391,10 @@ final class Background {
     static String appOn(BuddyService svc, String chat) {
         int d = displayOf(chat);
         if (d == Display.DEFAULT_DISPLAY) return null;
+        // getWindowsOnAllDisplays() was added in API 30. On Android 10 the
+        // hidden display cannot be inspected through AccessibilityService; return
+        // no app rather than crashing the entire Buddy process.
+        if (android.os.Build.VERSION.SDK_INT < 30) return null;
         List<AccessibilityWindowInfo> ws = svc.getWindowsOnAllDisplays().get(d);
         AccessibilityWindowInfo top = null;
         if (ws != null) for (AccessibilityWindowInfo w : ws)
@@ -453,7 +485,8 @@ final class Background {
             String line = new String(head.toByteArray(), StandardCharsets.UTF_8);
             if (!line.startsWith("OK")) throw new IOException(line.startsWith("ERR ") ? line.substring(4) : "no answer");
             String rest = line.length() > 3 ? line.substring(3) : "";
-            if (!command.startsWith("frame\t") && !command.startsWith("exec\t")) return rest.getBytes(StandardCharsets.UTF_8);
+            if (!command.startsWith("frame\t") && !command.startsWith("exec\t")
+                    && !command.startsWith("physical-frame")) return rest.getBytes(StandardCharsets.UTF_8);
             int n = Integer.parseInt(rest.trim());
             byte[] body = new byte[n];
             for (int at = 0, r; at < n; at += r) {
@@ -520,7 +553,9 @@ final class Background {
     static boolean alive(Context c) {
         try {
             return call(c, "ping").trim().startsWith(Shell.VERSION + " ");
-        } catch (IOException e) {
+        } catch (Throwable e) {
+            // A missing/stopped Shizuku helper is a normal setup state, not a reason to crash Settings.
+            android.util.Log.w("BuddyBackground", "Helper health check failed", e);
             return false;
         }
     }
@@ -533,77 +568,31 @@ final class Background {
         return start(c, false);
     }
 
-    /**
-     * asked: the user tapped Start now, so where Wireless debugging is off Buddy may switch it on itself by walking
-     * Settings (a phone that lets Buddy's adb grant it the right needs no walk).
-     */
+    /** Starts the helper through Shizuku's UserService. Caller must be off the main thread. */
     static String start(Context c, boolean asked) {
-        String why = startNow(c, asked);
-        if (why == null) restartNote = null; // (it runs: why it didn't after the restart is history)
-        return why;
-    }
-
-    private static String startNow(Context c, boolean asked) {
-        synchronized (starting) {
-            if (alive(c)) return null;
-            if (!setUp(c)) return "background mode isn't set up (Settings → Background mode)";
-            if (!Linux.installed(c)) return "background mode needs Buddy's Linux, which isn't installed";
-            int known = Prefs.backgroundAdbPort(c);
-            if (known > 0 && listening(known)) { // the port it had last time, or the one Settings just showed
-                launch(c, Collections.singletonList(known));
-                for (int i = 0; i < 12; i++) {
-                    if (alive(c)) {
-                        stay(c);
-                        return null;
-                    }
-                    sleep(300);
-                }
-            }
-            List<Integer> ports = adbPorts(c);
-            if (ports.isEmpty() && wirelessDebugging(c, true)) {
-                for (int i = 0; i < 12 && ports.isEmpty(); i++) {
-                    sleep(700);
-                    ports = adbPorts(c);
-                }
-            }
-            BuddyService svc = BuddyService.get();
-            if (ports.isEmpty() && asked && svc != null) {
-                walking = true;
-                int port;
-                try {
-                    port = openWireless(svc, false);
-                } finally {
-                    walking = false;
-                }
-                for (int i = 0; i < 10 && port > 0 && !listening(port); i++) sleep(300);
-                if (port > 0 && listening(port)) ports = Collections.singletonList(port);
-                else ports = adbPorts(c);
-            }
-            if (ports.isEmpty()) {
-                return "Wireless debugging is off, and background mode needs it once after a restart of the phone: the "
-                        + "user opens Buddy → Settings → Background mode and taps Start now (Wi-Fi must be connected)";
-            }
-            String out = "";
-            for (int attempt = 0; attempt < 2; attempt++) { // once more with a fresh adb server: a stale one can fail
-                out = launch(c, ports);
-                for (int i = 0; i < 20; i++) {
-                    if (alive(c)) {
-                        stay(c);
-                        return null;
-                    }
-                    sleep(300);
-                }
-                if (out.contains("PORT=")) break; // adb worked: the helper itself didn't start
-            }
-            if (out.contains("PORT=")) return "its helper didn't start" + said(out);
-            String tried = tried(out);
-            // only what adb itself says means the pairing is gone; anything else is shown as adb said it
-            if (out.contains("unauthorized") || out.contains("failed to authenticate")) {
-                return "Buddy isn't paired with this phone's Wireless debugging any more (Settings → Background mode → "
-                        + "Set up). adb said: " + tried;
-            }
-            return "adb couldn't connect to this phone's Wireless debugging. adb said: " + tried;
+        if (alive(c)) return null;
+        if (!Prefs.backgroundPaired(c)) {
+            return "Background mode is not authorized yet. Open Settings → Background mode, connect Shizuku, and grant Buddy permission.";
         }
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+            return "Start request must run off the main thread.";
+        }
+        final java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+        final String[] result = new String[1];
+        ShizukuBridge.start(c, error -> {
+            result[0] = error;
+            done.countDown();
+        });
+        try {
+            if (!done.await(45, java.util.concurrent.TimeUnit.SECONDS)) {
+                return "Timed out waiting 45 seconds for Shizuku to start the helper.";
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return "Start was interrupted.";
+        }
+        if (result[0] == null) restartNote = null;
+        return result[0];
     }
 
     /** adb's answers per port from launch's output (its TRIED lines), or the whole output when it had none. */
@@ -633,14 +622,6 @@ final class Background {
         }
     }
 
-    /** The helper switches USB debugging on, so it outlives Wireless debugging going off (see Shell's "stay"). */
-    private static void stay(Context c) {
-        try {
-            call(c, "stay");
-        } catch (IOException ignored) {
-        }
-    }
-
     /** adb in Buddy's Linux: connect to the first port that is this phone's adb, and start the helper there. */
     private static String launch(Context c, List<Integer> ports) {
         StringBuilder list = new StringBuilder();
@@ -649,7 +630,7 @@ final class Background {
         // line (which names the helper further on), and killed it before the new helper started
         String helper = "pkill -f '^app_process.*assistant.Shell'; CLASSPATH=" + c.getPackageCodePath()
                 + " setsid app_process / " + Shell.class.getName() + " " + PORT + " " + Prefs.backgroundToken(c)
-                + " >" + LOG + " 2>&1 </dev/null &";
+                + " " + Prefs.token(c) + " >" + LOG + " 2>&1 </dev/null &";
         // the port Wireless debugging announces on the Wi-Fi first (adb's own discovery): it moves now and then, and a
         // scan can miss it while finding other apps' ports, which adb only calls "offline"
         // each port on the phone's own address first, then on its Wi-Fi address: a Pixel on Android 17 answered
@@ -855,10 +836,10 @@ final class Background {
      * The switch "Start again after a restart". Turned on, it is for the restarts to come: the boot the phone is in
      * counts as done, so a helper that isn't running now is still the user's to start.
      */
+    /** Automatic restart is intentionally disabled: Android 10 Shizuku must be restarted from USB ADB after reboot. */
     static void setRestart(Context c, boolean on) {
-        Prefs.setBackgroundRestart(c, on);
+        Prefs.setBackgroundRestart(c, false);
         restartNote = null;
-        if (on) Prefs.setBackgroundRestartTries(c, boot(c), RESTART_TRIES);
     }
 
     /** Why the helper wasn't started again after this restart, for the Background mode screen, or null. */
@@ -877,27 +858,9 @@ final class Background {
      * user instead), or the pairing is gone. Nothing is said to the user; the Background mode screen shows why.
      */
     static void afterRestart(final BuddyService svc) {
-        if (BuddyService.get() != svc || !Prefs.backgroundRestart(svc) || !setUp(svc) || restarting) return;
-        final int boot = boot(svc);
-        if (boot < 0) return;
-        if (Prefs.backgroundRestartBoot(svc) != boot) Prefs.setBackgroundRestartTries(svc, boot, 0);
-        if (Prefs.backgroundRestartTries(svc) >= RESTART_TRIES) return;
-        if (android.os.SystemClock.elapsedRealtime() < restartNotBefore) return; // (its turn comes: see below)
-        if (svc.getSystemService(android.app.KeyguardManager.class).isKeyguardLocked()) return; // again when it's unlocked
-        restarting = true;
-        new Thread(() -> {
-            long again = 0;
-            try {
-                again = restartTry(svc, boot);
-            } catch (Exception ignored) {
-            } finally {
-                restarting = false;
-            }
-            if (again > 0) {
-                restartNotBefore = android.os.SystemClock.elapsedRealtime() + again;
-                svc.mainHandler().postDelayed(() -> afterRestart(svc), again + 500);
-            }
-        }, "background-restart").start();
+        // Shizuku's ADB-launched server does not survive a reboot on a non-rooted Android 10 device.
+        // Do not fall back to the removed Wireless debugging automation.
+        if (svc != null && Prefs.backgroundRestart(svc)) Prefs.setBackgroundRestart(svc, false);
     }
 
     /** One try. When to try again (ms from now), or 0: it runs, it waits for Wi-Fi, or it's given up for this boot. */
@@ -1057,99 +1020,43 @@ final class Background {
      * off that dialog, pairs, and starts the helper. Only this flow reads that dialog, and only while it waits.
      */
     static void beginSetup(final BuddyService svc) {
-        if (step == Step.INSTALLING || step == Step.WAITING || step == Step.PAIRING || step == Step.STARTING) return;
-        set(Step.INSTALLING, "");
-        new Thread(() -> {
-            try {
-                if (!Linux.installed(svc)) {
-                    set(Step.FAILED, svc.getString(R.string.background_needs_linux));
-                    return;
-                }
-                String out = Linux.exec(svc, "command -v adb >/dev/null && echo ADB_OK && exit 0; "
-                        + "grep -q '^@edge .*/edge/community' /etc/apk/repositories || "
-                        + "echo '@edge " + Mirrors.alpine(svc) + "/edge/community' >>/etc/apk/repositories; "
-                        + "grep -q '^@edge .*/edge/main' /etc/apk/repositories || "
-                        + "echo '@edge " + Mirrors.alpine(svc) + "/edge/main' >>/etc/apk/repositories; "
-                        + "apk update -q 2>&1 | tail -2; apk add -q android-tools-adb@edge 2>&1 | tail -3; "
-                        + "command -v adb >/dev/null && echo ADB_OK", 600);
-                if (!out.contains("ADB_OK")) {
-                    set(Step.FAILED, out.trim());
-                    return;
-                }
-                // (Settings.Global.DEVELOPMENT_SETTINGS_ENABLED isn't asked: a Pixel on Android 17 answers 0 with
-                // Developer options on, issue #29. Whether they're on shows when Buddy opens them.)
-                waitUntil = System.currentTimeMillis() + 5 * 60_000;
-                set(Step.WAITING, "");
-                // Buddy goes there itself; wherever that stops short, the user does the step and it carries on
-                new Thread(() -> {
-                    try {
-                        openWireless(svc, true);
-                    } catch (Exception ignored) {
-                    }
-                }).start();
-                String[] found = null;
-                while (step == Step.WAITING && System.currentTimeMillis() < waitUntil && found == null) {
-                    sleep(700);
-                    found = pairingDialog(svc);
-                }
-                if (step != Step.WAITING) return; // cancelled
-                if (found == null) { // the likeliest reason comes along when the phone says Developer options are off
-                    set(Step.FAILED, svc.getString(R.string.background_no_dialog)
-                            + (walkStopped.isEmpty() ? "" : "\n(" + walkStopped + ")"));
-                    return;
-                }
-                set(Step.PAIRING, "");
-                StringBuilder tryPorts = new StringBuilder();
-                for (int port : pairingPorts(svc, found[1])) tryPorts.append(' ').append(port);
-                if (tryPorts.length() == 0) {
-                    set(Step.FAILED, svc.getString(R.string.background_no_dialog) + "\n(no pairing port found)");
-                    return;
-                }
-                // (on the phone's own address, then its Wi-Fi one, as for connecting: issue #79)
-                String paired = Linux.exec(svc, ADB + "adb start-server >/dev/null 2>&1; ok=''; for p in" + tryPorts + "; do "
-                        + "for h in " + hosts() + "; do "
-                        + "r=$(timeout 15 adb pair $h:$p " + found[0] + " 2>&1 | tail -2); echo \"$h:$p: $r\"; "
-                        + "case \"$r\" in *'Successfully paired'*) ok=1; break;; esac; done; [ -n \"$ok\" ] && break; done; "
-                        + "adb kill-server >/dev/null 2>&1", 150);
-                if (!paired.contains("Successfully paired")) {
-                    set(Step.FAILED, paired.trim());
-                    return;
-                }
-                Prefs.setBackgroundPaired(svc, true);
-                set(Step.STARTING, "");
-                sleep(1500); // the dialog closes and Wireless debugging lists the new device
-                String why = start(svc);
-                if (why != null) {
-                    set(Step.FAILED, why);
-                    return;
-                }
-                set(Step.READY, "");
-            } catch (Exception e) {
-                set(Step.FAILED, String.valueOf(e.getMessage()));
-            }
-        }).start();
+        if (svc == null) {
+            set(Step.FAILED, "Buddy's accessibility service is not running.");
+            return;
+        }
+        set(Step.WAITING, "Start Shizuku through USB ADB, then grant Buddy permission in the dialog.");
+        ShizukuBridge.register();
+        if (ShizukuBridge.available()) {
+            if (!ShizukuBridge.hasPermission()) ShizukuBridge.requestPermission();
+            else set(Step.READY, "");
+        } else {
+            set(Step.FAILED, "Shizuku is not running. Install Shizuku and start it from a computer over USB ADB.");
+        }
     }
 
     static void cancelSetup() {
         if (step == Step.WAITING) set(Step.IDLE, "");
     }
 
-    /** Forget the pairing and stop the helper (its displays go with it). */
-    static void remove(final Context c) {
-        Prefs.setBackgroundPaired(c, false);
+    /** Stop the shell-user helper and remove its Shizuku UserService process. */
+    static void stopHelper(final Context c) {
         displays.clear();
         set(Step.IDLE, "");
         new Thread(() -> {
-            HiddenMute.restoreAllNow(c); // while the helper still runs: what Buddy silenced is heard again
+            HiddenMute.restoreAllNow(c);
             try {
                 call(c, "quit");
             } catch (IOException ignored) {
             }
-            try {
-                Linux.exec(c, "rm -f /root/.android/adbkey /root/.android/adbkey.pub", 30);
-            } catch (Exception ignored) {
-            }
-        }).start();
+            ShizukuBridge.stop(c);
+        }, "buddy-shizuku-stop").start();
+    }
+
+    /** Revoke Buddy's local setup state and stop the helper. */
+    static void remove(final Context c) {
+        Prefs.setBackgroundPaired(c, false);
+        Prefs.setBackgroundRestart(c, false);
+        stopHelper(c);
     }
 
     // ------------------------------------------------------------------ Settings, walked by Buddy itself
