@@ -4,6 +4,7 @@ import concurrent.futures
 import http.client
 import json
 import re
+import select
 import socket
 import subprocess
 import time
@@ -177,6 +178,62 @@ status, pong = request(json.dumps(rpc("ping", request_id=30)))
 if pong.get("id") != 30 or "result" not in pong:
     raise SystemExit("FAIL: MCP did not recover after a disconnected request")
 print("PASS: MCP remains available after a client disconnects mid-request")
+
+# Measure worker growth under authenticated slow-body pressure before changing the executor policy.
+def buddy_thread_count():
+    pid = subprocess.run(
+        ["adb", "shell", "pidof", PACKAGE + ":buddy"],
+        text=True, capture_output=True, timeout=15, check=False
+    ).stdout.strip()
+    if not pid:
+        pid = subprocess.run(
+            ["adb", "shell", "pidof", PACKAGE],
+            text=True, capture_output=True, timeout=15, check=False
+        ).stdout.strip()
+    if not pid:
+        raise AssertionError("Buddy MCP process PID is unavailable during the load test")
+    status = adb("shell", "cat", "/proc/{}/status".format(pid.split()[0]))
+    match = re.search(r"^Threads:\\s+(\\d+)$", status, re.MULTILINE)
+    if not match:
+        raise AssertionError("Could not read Buddy process thread count")
+    return int(match.group(1))
+
+
+baseline_threads = buddy_thread_count()
+held = []
+for _ in range(48):
+    connection = socket.create_connection((HOST, PORT), timeout=5)
+    connection.setblocking(False)
+    connection.sendall((
+        "POST /mcp HTTP/1.1\\r\\nHost: localhost\\r\\n"
+        "Authorization: Bearer {}\\r\\nContent-Type: application/json\\r\\n"
+        "Content-Length: 100\\r\\nConnection: close\\r\\n\\r\\n{{"
+    ).format(token).encode("ascii"))
+    held.append(connection)
+time.sleep(1.0)
+readable, _, _ = select.select(held, [], [], 0.1)
+busy_responses = 0
+for connection in readable:
+    try:
+        if b"503" in connection.recv(4096):
+            busy_responses += 1
+    except BlockingIOError:
+        pass
+loaded_threads = buddy_thread_count()
+for connection in held:
+    try:
+        connection.close()
+    except OSError:
+        pass
+thread_growth = loaded_threads - baseline_threads
+if thread_growth > 16 or busy_responses < 1:
+    raise SystemExit(
+        "FAIL: authenticated connection pressure was not bounded: "
+        "thread growth={}, overload 503 responses={}".format(thread_growth, busy_responses)
+    )
+print("PASS: authenticated connection pressure is bounded (thread growth {}, 503 responses {})".format(
+    thread_growth, busy_responses
+))
 
 # Sequential and concurrent request/response cycles exercise connection reuse and worker contention.
 for request_id in range(100, 120):
