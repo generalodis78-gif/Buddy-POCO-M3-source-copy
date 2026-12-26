@@ -249,6 +249,9 @@ stack_header = re.search(rf"(?m)^Stack id={stack_id}\\b[^\\r\\n]*\\bdisplayId=0\
 stack_task = re.search(r"(?m)^\\s+taskId=\\d+:\\s+com\\.android\\.settings/", stack_dump)
 if not stack_header or not stack_task:
     raise SystemExit("FAIL: existing Settings stack was not verified on physical display 0")
+tracked = helper(f"track-physical\\t{CHAT}\\tcom.android.settings")
+if not tracked.startswith(str(stack_id) + " "):
+    raise SystemExit(f"FAIL: helper did not persist the physical Settings task identity: {tracked!r}")
 if f"{CHAT}={display_id}" not in helper("list"):
     raise SystemExit("FAIL: hidden display was destroyed during physical handoff")
 print(f"PASS: existing Settings stack {stack_id} moved to physical display 0; hidden display {display_id} remained allocated")
