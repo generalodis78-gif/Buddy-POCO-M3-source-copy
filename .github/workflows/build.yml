@@ -523,6 +523,11 @@ jobs:
             adb shell monkey -p app.buddy.assistant 1
             sleep 8
 
+            # Validate strict Android 10 display-stack parsing before the device-level handoff smoke test.
+            mkdir -p /tmp/buddy-display-stack-tests
+            javac -d /tmp/buddy-display-stack-tests app/src/main/java/app/buddy/assistant/DisplayStackParser.java scripts/DisplayStackParserTest.java
+            java -cp /tmp/buddy-display-stack-tests DisplayStackParserTest
+
             # Exercise the actual Settings navigation with a standalone Python script.
             adb logcat -c
             python3 scripts/emulator_navigation_smoke.py
