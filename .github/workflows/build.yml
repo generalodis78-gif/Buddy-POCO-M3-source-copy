@@ -503,6 +503,7 @@ jobs:
           disable-animations: true
           script: |
             set -euo pipefail
+            python3 scripts/dual_display_control_audit.py
             # This smoke test exercises Java/UI/MCP lifecycle on x86_64. The production APK remains ARM64;
             # native proot libraries are omitted only from this temporary emulator copy.
             mkdir -p /tmp/buddy-smoke-apk
