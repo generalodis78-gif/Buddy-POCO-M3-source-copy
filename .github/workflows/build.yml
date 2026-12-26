@@ -222,6 +222,8 @@ jobs:
           assert "rebuild-check/app/src/main/assets" in build and "cp app/src/main/assets/tunnel-client-runtime-linux-arm64" in build
           print("PASS: tunnel ID, local MCP 8765, file-backed credentials, PRoot bind, lifecycle, Control Center and verified ARM64 runtime")
           PY
+      - name: Verify truthful Tunnel health-state reporting
+        run: python3 scripts/openai_tunnel_health_contract_audit.py
 
   shizuku-contract:
     runs-on: ubuntu-latest
