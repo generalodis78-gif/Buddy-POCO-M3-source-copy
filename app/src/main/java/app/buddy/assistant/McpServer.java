@@ -5,6 +5,7 @@ import android.util.Log;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
+import org.json.JSONTokener;
 
 import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
@@ -516,18 +517,52 @@ final class McpServer {
         }
     }
 
-    private JSONObject rpc(JSONObject req) throws JSONException {
-        if (!req.has("id")) return null;
-        Object id = req.get("id");
-        String method = req.optString("method");
-        JSONObject params = req.optJSONObject("params");
-        if (params == null) params = new JSONObject();
+    private static JSONObject rpcError(Object id, int code, String message) throws JSONException {
+        JSONObject response = new JSONObject()
+                .put("jsonrpc", "2.0")
+                .put("id", id == null ? JSONObject.NULL : id);
+        return response.put("error", new JSONObject().put("code", code).put("message", message));
+    }
 
+    private static boolean validRpcId(Object id) {
+        return id == JSONObject.NULL || id instanceof String || id instanceof Number;
+    }
+
+    private JSONObject rpc(JSONObject req) throws JSONException {
+        Object id = req.has("id") ? req.opt("id") : JSONObject.NULL;
+        Object version = req.opt("jsonrpc");
+        Object methodValue = req.opt("method");
+        if (!"2.0".equals(version) || !(methodValue instanceof String)
+                || ((String) methodValue).trim().isEmpty()) {
+            return rpcError(id, -32600, "Invalid Request");
+        }
+        if (req.has("id") && !validRpcId(id)) {
+            return rpcError(JSONObject.NULL, -32600, "Invalid Request");
+        }
+
+        Object rawParams = req.opt("params");
+        if (req.has("params") && !(rawParams instanceof JSONObject)) {
+            return rpcError(id, -32602, "Invalid params: expected an object.");
+        }
+        JSONObject params = rawParams instanceof JSONObject ? (JSONObject) rawParams : new JSONObject();
+
+        // A valid notification has no id and must not receive a response.
+        if (!req.has("id")) return null;
+
+        String method = (String) methodValue;
         JSONObject res = new JSONObject().put("jsonrpc", "2.0").put("id", id);
         try {
             switch (method) {
                 case "initialize": {
-                    // a lite chat's tools change when its agent loads more (see Lite): its client is told so
+                    if (params.has("protocolVersion") && !(params.opt("protocolVersion") instanceof String)) {
+                        return rpcError(id, -32602, "Invalid params: protocolVersion must be a string.");
+                    }
+                    if (params.has("capabilities") && !(params.opt("capabilities") instanceof JSONObject)) {
+                        return rpcError(id, -32602, "Invalid params: capabilities must be an object.");
+                    }
+                    if (params.has("clientInfo") && !(params.opt("clientInfo") instanceof JSONObject)) {
+                        return rpcError(id, -32602, "Invalid params: clientInfo must be an object.");
+                    }
                     JSONObject tools = new JSONObject();
                     if (Lite.caller(BuddyApp.context()) != null) tools.put("listChanged", true);
                     JSONObject result = new JSONObject()
@@ -540,28 +575,39 @@ final class McpServer {
                 case "ping":
                     return res.put("result", new JSONObject());
                 case "tools/list":
-                    if (Lite.caller(BuddyApp.context()) != null) Lite.listing(CALLER_CHAT.get()); // (lite chats only)
+                    if (Lite.caller(BuddyApp.context()) != null) Lite.listing(CALLER_CHAT.get());
                     return res.put("result", new JSONObject().put("tools", handler.listTools()));
                 case "tools/call": {
-                    String name = params.optString("name");
-                    JSONObject args = params.optJSONObject("arguments");
-                    if (args == null) args = new JSONObject();
+                    Object nameValue = params.opt("name");
+                    if (!(nameValue instanceof String) || ((String) nameValue).trim().isEmpty()) {
+                        return rpcError(id, -32602, "Invalid params: tools/call requires a non-empty name.");
+                    }
+                    Object argumentsValue = params.opt("arguments");
+                    if (params.has("arguments") && !(argumentsValue instanceof JSONObject)) {
+                        return rpcError(id, -32602, "Invalid params: arguments must be an object.");
+                    }
+                    String name = (String) nameValue;
+                    JSONObject args = argumentsValue instanceof JSONObject ? (JSONObject) argumentsValue : new JSONObject();
                     JSONObject result;
                     try {
                         result = handler.callTool(name, args);
                     } catch (Exception e) {
+                        String detail = e.getMessage();
+                        if (detail == null || detail.trim().isEmpty()) detail = e.getClass().getSimpleName();
                         result = new JSONObject()
                                 .put("content", new JSONArray().put(new JSONObject()
-                                        .put("type", "text").put("text", "Error: " + e.getMessage())))
+                                        .put("type", "text").put("text", "Error: " + detail)))
                                 .put("isError", true);
                     }
                     return res.put("result", result);
                 }
                 default:
-                    return res.put("error", new JSONObject().put("code", -32601).put("message", "Method not found: " + method));
+                    return rpcError(id, -32601, "Method not found: " + method);
             }
         } catch (Exception e) {
-            return res.put("error", new JSONObject().put("code", -32603).put("message", String.valueOf(e.getMessage())));
+            String detail = e.getMessage();
+            if (detail == null || detail.trim().isEmpty()) detail = e.getClass().getSimpleName();
+            return rpcError(id, -32603, detail);
         }
     }
 
@@ -728,43 +774,59 @@ final class McpServer {
     }
 
     /** An MCP request: JSON-RPC over POST (one or a batch); no server-initiated stream. */
+    /** An MCP request: JSON-RPC over POST (one or a batch); no server-initiated stream. */
     private void serveMcp(String method, byte[] body, OutputStream out, String accept) throws Exception {
+        if (!"POST".equals(method)) {
+            if ("DELETE".equals(method)) send(out, 200, null, null);
+            else send(out, 405, null, null);
+            return;
+        }
+
+        String text = new String(body, StandardCharsets.UTF_8).trim();
+        Object parsed;
+        try {
+            JSONTokener tokener = new JSONTokener(text);
+            parsed = tokener.nextValue();
+            if (tokener.nextClean() != 0) throw new JSONException("Trailing data after JSON value");
+        } catch (JSONException malformed) {
+            Lite.CHANGED.remove();
+            send(out, 200, "application/json", rpcError(JSONObject.NULL, -32700, "Parse error").toString());
+            return;
+        }
+
         boolean changed;
-        if ("POST".equals(method)) {
-            String text = new String(body, StandardCharsets.UTF_8).trim();
-            if (text.startsWith("[")) {
-                JSONArray batch = new JSONArray(text);
+        Lite.CHANGED.remove();
+        try {
+            if (parsed instanceof JSONArray) {
+                JSONArray batch = (JSONArray) parsed;
+                if (batch.length() == 0) {
+                    send(out, 200, "application/json", rpcError(JSONObject.NULL, -32600, "Invalid Request").toString());
+                    return;
+                }
                 JSONArray replies = new JSONArray();
-                Lite.CHANGED.remove();
-                try {
-                    for (int i = 0; i < batch.length(); i++) {
-                        JSONObject r = rpc(batch.getJSONObject(i));
-                        if (r != null) replies.put(r);
-                    }
-                } finally {
-                    changed = Boolean.TRUE.equals(Lite.CHANGED.get());
-                    Lite.CHANGED.remove();
+                for (int i = 0; i < batch.length(); i++) {
+                    Object item = batch.get(i);
+                    JSONObject response = item instanceof JSONObject
+                            ? rpc((JSONObject) item)
+                            : rpcError(JSONObject.NULL, -32600, "Invalid Request");
+                    if (response != null) replies.put(response);
                 }
                 if (replies.length() == 0) send(out, 202, null, null);
-                else if (changed && accept != null && accept.contains("text/event-stream")) toolsChanged(out, replies.toString());
-                else send(out, 200, "application/json", replies.toString());
+                else if (Boolean.TRUE.equals(Lite.CHANGED.get()) && accept != null && accept.contains("text/event-stream")) {
+                    toolsChanged(out, replies.toString());
+                } else send(out, 200, "application/json", replies.toString());
             } else {
-                Lite.CHANGED.remove();
-                JSONObject r;
-                try {
-                    r = rpc(new JSONObject(text));
-                } finally {
-                    changed = Boolean.TRUE.equals(Lite.CHANGED.get());
-                    Lite.CHANGED.remove();
-                }
-                if (r == null) send(out, 202, null, null);
-                else if (changed && accept != null && accept.contains("text/event-stream")) toolsChanged(out, r.toString());
-                else send(out, 200, "application/json", r.toString());
+                JSONObject response = parsed instanceof JSONObject
+                        ? rpc((JSONObject) parsed)
+                        : rpcError(JSONObject.NULL, -32600, "Invalid Request");
+                if (response == null) send(out, 202, null, null);
+                else if (Boolean.TRUE.equals(Lite.CHANGED.get()) && accept != null && accept.contains("text/event-stream")) {
+                    toolsChanged(out, response.toString());
+                } else send(out, 200, "application/json", response.toString());
             }
-        } else if ("DELETE".equals(method)) {
-            send(out, 200, null, null);
-        } else {
-            send(out, 405, null, null);
+        } finally {
+            changed = Boolean.TRUE.equals(Lite.CHANGED.get());
+            Lite.CHANGED.remove();
         }
     }
 
