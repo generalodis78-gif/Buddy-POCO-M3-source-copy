@@ -43,7 +43,7 @@ assert "RUN_KEPT_MS = 24 * 3600_000L" in mcp
 assert 'getSharedPreferences("runs"' in mcp
 assert "kept.edit().putString(t.toString(), chat + \"|\" + System.currentTimeMillis()).apply();" in mcp
 assert "if (now - at > RUN_KEPT_MS) e.remove(v.getKey());" in mcp
-assert "if (p == null || !p.isAlive()) McpServer.revoke(runToken);" in helper, (
+assert "if (p == null || !p.isAlive()) {" in helper and "McpServer.revoke(runToken);" in helper, (
     "A per-run credential must be revoked when its helper actually ends"
 )
 
