@@ -172,11 +172,14 @@ final class Background {
      * An outside session that used the phone on the real screen within ms (and wasn't stopped): it may tap there again
      * after thinking a while, so the user's touch still pauses it (see BuddyService.onScreenTouched).
      */
-    static boolean outsideOnRealScreenWithin(long ms) {
+    static boolean outsideOnRealScreenWithin(Context c, long ms) {
         long now = System.currentTimeMillis();
         for (java.util.Map.Entry<String, Long> e : outsideUsed.entrySet()) {
-            Long stop = outsideStopped.get(e.getKey());
-            if (now - e.getValue() < ms && !outsideHidden(e.getKey()) && (stop == null || stop <= now)) return true;
+            String key = e.getKey();
+            Long stop = outsideStopped.get(key);
+            boolean physicalRoute = "physical".equals(Prefs.displayMode(c, key));
+            if (now - e.getValue() < ms && (!outsideHidden(key) || physicalRoute)
+                    && (stop == null || stop <= now)) return true;
         }
         return false;
     }
