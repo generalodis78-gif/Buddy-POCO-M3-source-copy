@@ -84,6 +84,7 @@ final class McpServer {
     static void load(android.content.Context c) {
         android.content.SharedPreferences sp = c.getApplicationContext().getSharedPreferences("runs", android.content.Context.MODE_PRIVATE);
         kept = sp;
+        McpOperationCache.load(c);
         android.content.SharedPreferences.Editor e = sp.edit();
         long now = System.currentTimeMillis();
         for (Map.Entry<String, ?> v : sp.getAll().entrySet()) {
@@ -113,11 +114,13 @@ final class McpServer {
         if (runToken == null) return;
         RUNS.remove(runToken);
         if (kept != null) kept.edit().remove(runToken).apply();
+        McpOperationCache.revokeScope(runToken);
     }
 
     /** Stop All: invalidate every per-run credential both in memory and in persistent storage. */
     static void revokeAllRuns() {
         RUNS.clear();
+        McpOperationCache.clear();
         android.content.SharedPreferences sp = kept;
         if (sp != null) sp.edit().clear().commit();
     }
@@ -543,6 +546,9 @@ final class McpServer {
             CALLER_CHAT.remove();
             CALLER_KEY.remove();
             CALLER_REMOTE.remove();
+            CALLER_TOKEN.remove();
+            CALLER_REQUEST_ID.remove();
+            CALLER_CORRELATION.remove();
             try {
                 s.close();
             } catch (IOException ignored) {
@@ -557,6 +563,12 @@ final class McpServer {
     static final ThreadLocal<String> CALLER_KEY = new ThreadLocal<>();
     /** The paired computer's name for a call over Tailscale (see Tailnet), else null. */
     static final ThreadLocal<String> CALLER_REMOTE = new ThreadLocal<>();
+    /** Authenticated token scope for the current request; never logged or persisted in plaintext. */
+    static final ThreadLocal<String> CALLER_TOKEN = new ThreadLocal<>();
+    /** Original OpenAI request id forwarded by Tunnel Client (when present). */
+    static final ThreadLocal<String> CALLER_REQUEST_ID = new ThreadLocal<>();
+    /** Hashed correlation id shared by MCP and helper-stage diagnostics. */
+    static final ThreadLocal<String> CALLER_CORRELATION = new ThreadLocal<>();
     /** True once the client of the current request (on this thread) has hung up, e.g. its tool call timed out. */
     static final ThreadLocal<java.util.function.BooleanSupplier> CALLER_GONE = new ThreadLocal<>();
 
