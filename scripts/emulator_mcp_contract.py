@@ -145,6 +145,17 @@ if not names or "read_screen" not in names or len(names) != len(set(names)):
 print("PASS: initialize, ping and tools/list; {} unique tools".format(len(names)))
 print("MCP_TOOL_COUNT={}".format(len(names)))
 print("MCP_TOOL_NAMES={}".format(",".join(sorted(names))))
+invalid_tools = [
+    item.get("name", "<unnamed>")
+    for item in tools
+    if not isinstance(item.get("description"), str)
+    or not item.get("description", "").strip()
+    or not isinstance(item.get("inputSchema"), dict)
+    or item["inputSchema"].get("type") != "object"
+]
+if invalid_tools:
+    raise SystemExit("FAIL: tools/list has incomplete descriptions or schemas: {!r}".format(invalid_tools))
+print("PASS: every listed tool has a description and object input schema")
 
 # A harmless Android read proves tools/call returns a real tool result, not only an accepted command.
 status, read_result = request(json.dumps(rpc("tools/call", {
