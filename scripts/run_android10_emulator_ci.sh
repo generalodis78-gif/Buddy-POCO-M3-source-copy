@@ -5,6 +5,10 @@ SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
 DIAG=/tmp/buddy-emulator-diagnostics
 SERIAL=emulator-5554
 EMULATOR_PID=""
+export PATH="$SDK_ROOT/platform-tools:$SDK_ROOT/cmdline-tools/latest/bin:$SDK_ROOT/emulator:$PATH"
+SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+AVDMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/avdmanager"
+ADB="$SDK_ROOT/platform-tools/adb"
 mkdir -p "$DIAG"
 exec > >(tee -a "$DIAG/orchestrator.log") 2>&1
 
@@ -13,11 +17,11 @@ finish() {
   trap - EXIT
   set +e
   echo "EMULATOR_CI_EXIT_CODE=$rc"
-  timeout 10s adb devices -l > "$DIAG/adb-devices-final.txt" 2>&1
-  timeout 10s adb -s "$SERIAL" logcat -d -t 3000 > "$DIAG/bootstrap-logcat.txt" 2>&1
-  timeout 10s adb -s "$SERIAL" shell getprop > "$DIAG/bootstrap-getprop.txt" 2>&1
+  timeout 10s "$ADB" devices -l > "$DIAG/adb-devices-final.txt" 2>&1
+  timeout 10s "$ADB" -s "$SERIAL" logcat -d -t 3000 > "$DIAG/bootstrap-logcat.txt" 2>&1
+  timeout 10s "$ADB" -s "$SERIAL" shell getprop > "$DIAG/bootstrap-getprop.txt" 2>&1
   if [[ -n "$EMULATOR_PID" ]] && kill -0 "$EMULATOR_PID" 2>/dev/null; then
-    timeout 10s adb -s "$SERIAL" emu kill >/dev/null 2>&1
+    timeout 10s "$ADB" -s "$SERIAL" emu kill >/dev/null 2>&1
     sleep 2
     kill "$EMULATOR_PID" 2>/dev/null
   fi
@@ -27,8 +31,10 @@ finish() {
 trap finish EXIT
 
 echo "=== Install pinned Android 10 CI SDK components ==="
-yes | timeout 120s sdkmanager --sdk_root="$SDK_ROOT" --licenses >/dev/null
-timeout 600s sdkmanager --sdk_root="$SDK_ROOT" --install \
+set +o pipefail
+yes | timeout 120s "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null
+set -o pipefail
+timeout 600s "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install \
   "platform-tools" \
   "platforms;android-29" \
   "build-tools;35.0.0" \
@@ -36,13 +42,13 @@ timeout 600s sdkmanager --sdk_root="$SDK_ROOT" --install \
   "system-images;android-29;default;x86_64"
 
 echo "=== Create clean Android 10 API 29 x86_64 AVD ==="
-echo no | timeout 120s avdmanager create avd --force -n buddy-api29 \
+echo no | timeout 120s "$AVDMANAGER" create avd --force -n buddy-api29 \
   --package "system-images;android-29;default;x86_64" --device "pixel_2"
 printf 'hw.cpu.ncore=4\nhw.ramSize=4096\nhw.heapSize=512\n' >> \
   "$HOME/.android/avd/buddy-api29.avd/config.ini"
 
 echo "=== Start emulator with bounded ADB readiness polling ==="
-adb start-server
+"$ADB" start-server
 nohup "$SDK_ROOT/emulator/emulator" -port 5554 -avd buddy-api29 \
   -no-window -no-audio -no-boot-anim -no-snapshot \
   -gpu swiftshader_indirect -accel off \
@@ -53,9 +59,11 @@ echo "EMULATOR_PID=$EMULATOR_PID"
 boot_deadline=$((SECONDS + 720))
 booted=0
 while (( SECONDS < boot_deadline )); do
-  state="$(timeout 10s adb -s "$SERIAL" get-state 2>/dev/null || true)"
+  state=""
+  completed=""
+  state="$(timeout 10s "$ADB" -s "$SERIAL" get-state 2>/dev/null || true)"
   if [[ "$state" == "device" ]]; then
-    completed="$(timeout 10s adb -s "$SERIAL" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)"
+    completed="$(timeout 10s "$ADB" -s "$SERIAL" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)"
     if [[ "$completed" == "1" ]]; then
       booted=1
       break
@@ -63,7 +71,7 @@ while (( SECONDS < boot_deadline )); do
   fi
   printf 'BOOT_WAIT elapsed=%ss adb_state=%s sys_boot_completed=%s\n' \
     "$SECONDS" "${state:-unavailable}" "${completed:-unavailable}"
-  timeout 10s adb devices -l > "$DIAG/adb-devices-last.txt" 2>&1 || true
+  timeout 10s "$ADB" devices -l > "$DIAG/adb-devices-last.txt" 2>&1 || true
   sleep 5
 done
 
@@ -73,10 +81,10 @@ if (( booted != 1 )); then
 fi
 
 echo "PASS: Android 10 emulator reports sys.boot_completed=1"
-timeout 20s adb -s "$SERIAL" shell input keyevent 82
-timeout 20s adb -s "$SERIAL" shell settings put global window_animation_scale 0.0
-timeout 20s adb -s "$SERIAL" shell settings put global transition_animation_scale 0.0
-timeout 20s adb -s "$SERIAL" shell settings put global animator_duration_scale 0.0
+timeout 20s "$ADB" -s "$SERIAL" shell input keyevent 82
+timeout 20s "$ADB" -s "$SERIAL" shell settings put global window_animation_scale 0.0
+timeout 20s "$ADB" -s "$SERIAL" shell settings put global transition_animation_scale 0.0
+timeout 20s "$ADB" -s "$SERIAL" shell settings put global animator_duration_scale 0.0
 
 echo "=== Run Buddy Android 10 smoke suite ==="
 export ANDROID_SERIAL="$SERIAL"
