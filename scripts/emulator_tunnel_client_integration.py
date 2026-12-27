@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise the real Tunnel Client 0.0.23 forwarding path against Buddy's API-29 MCP listener."""
+"""Exercise Tunnel Client 0.0.23 local dev-proxy forwarding against Buddy API-29; no hosted control plane."""
 from __future__ import annotations
 
 import http.client
@@ -178,7 +178,7 @@ def main() -> None:
     try:
         mcp_url = info["mcp_url"]
         health_url = info.get("health_url")
-        print("PASS: Tunnel Client 0.0.23 dev proxy started with Buddy MCP as its backend")
+        print("PASS: Tunnel Client 0.0.23 local in-memory dev proxy started with Buddy MCP as its backend")
 
         # Exercise the forwarded MCP handshake and its returned JSON-RPC response.
         status, initialized = post(mcp_url, rpc("initialize", {
@@ -254,7 +254,7 @@ def main() -> None:
         delivery_details = delivery.get("details", {})
         if delivery.get("status") != "ok" or delivery.get("state") != "accepted" or delivery_details.get("accepted", 0) < 1:
             raise RuntimeError("Tunnel Client response upload was not accepted: {!r}".format(delivery))
-        print("PASS: control-plane poll, MCP discovery and accepted response delivery are confirmed")
+        print("PASS: local proxy poll, MCP startup initialize probe and local response delivery are confirmed (hosted OpenAI control plane not exercised)")
     finally:
         stop_proxy(process, log)
 
