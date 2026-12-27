@@ -189,9 +189,7 @@ explicit_retry_body = json.dumps(rpc("tools/call", {
     "name": "wait",
     "arguments": {"ms": 700},
 }, "explicit-retry-id"))
-started = time.monotonic()
 status, explicit_retry = request(explicit_retry_body, request_id=explicit_header)
-retry_elapsed = time.monotonic() - started
 if status != 200:
     raise SystemExit("FAIL: explicit X-Request-Id retry returned HTTP {}".format(status))
 assert_replayed_once(explicit_header)
@@ -274,9 +272,7 @@ if completed_first.get("error") or completed_first.get("result", {}).get("isErro
     raise SystemExit("FAIL: initial idempotency wait call failed: {!r}".format(completed_first))
 if first_duration < 0.55:
     raise SystemExit("FAIL: initial wait tool did not execute for the expected duration")
-started = time.monotonic()
 status, completed_replay = request(completed_body, request_id="buddy-contract-idempotency-completed")
-replay_duration = time.monotonic() - started
 if completed_replay != completed_first:
     raise SystemExit("FAIL: completed MCP operation response changed during replay")
 assert_replayed_once("buddy-contract-idempotency-completed")
@@ -301,11 +297,9 @@ with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
         request, inflight_body, token, "buddy-contract-idempotency-inflight", 10
     )
     time.sleep(0.25)
-    started = time.monotonic()
     status, inflight_duplicate = request(
         inflight_body, request_id="buddy-contract-idempotency-inflight"
     )
-    duplicate_duration = time.monotonic() - started
     if status != 200 or inflight_duplicate.get("error", {}).get("code") != -32002:
         raise SystemExit("FAIL: in-flight duplicate was not rejected safely: {!r}".format(inflight_duplicate))
     status, inflight_first = original.result(timeout=5)
