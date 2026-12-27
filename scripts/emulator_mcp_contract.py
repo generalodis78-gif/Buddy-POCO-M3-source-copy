@@ -130,47 +130,6 @@ if initialized["result"].get("protocolVersion") != "2025-06-18":
 status, pong = request(json.dumps(rpc("ping", request_id=2)))
 if pong.get("id") != 2 or "result" not in pong or "error" in pong:
     raise SystemExit("FAIL: ping contract failed: {!r}".format(pong))
-response_id = "buddy-contract-response-id"
-echo_payload, echoed_id = request_with_response_id(
-    json.dumps(rpc("ping", request_id="response-id")), response_id
-)
-if echo_payload.get("id") != "response-id" or echoed_id != response_id:
-    raise SystemExit("FAIL: MCP response did not echo the validated X-Request-Id header")
-print("PASS: MCP request ID is echoed in the HTTP response for Tunnel correlation")
-status, listed = request(json.dumps(rpc("tools/list", request_id=3)))
-tools = listed.get("result", {}).get("tools", [])
-names = [item.get("name") for item in tools]
-if not names or "read_screen" not in names or len(names) != len(set(names)):
-    raise SystemExit("FAIL: tools/list returned an empty, incomplete or duplicate catalog")
-print("PASS: initialize, ping and tools/list; {} unique tools".format(len(names)))
-print("MCP_TOOL_COUNT={}".format(len(names)))
-print("MCP_TOOL_NAMES={}".format(",".join(sorted(names))))
-invalid_tools = [
-    item.get("name", "<unnamed>")
-    for item in tools
-    if not isinstance(item.get("description"), str)
-    or not item.get("description", "").strip()
-    or not isinstance(item.get("inputSchema"), dict)
-    or item["inputSchema"].get("type") != "object"
-]
-if invalid_tools:
-    raise SystemExit("FAIL: tools/list has incomplete descriptions or schemas: {!r}".format(invalid_tools))
-print("PASS: every listed tool has a description and object input schema")
-for item in sorted(tools, key=lambda value: value["name"]):
-    print("MCP_TOOL_REGISTRY_ITEM=" + json.dumps(item, ensure_ascii=False, sort_keys=True))
-
-# A harmless Android read proves tools/call returns a real tool result, not only an accepted command.
-status, read_result = request(json.dumps(rpc("tools/call", {
-    "name": "read_screen",
-    "arguments": {},
-}, 4)))
-result = read_result.get("result", {})
-if "error" in read_result or result.get("isError"):
-    raise SystemExit("FAIL: safe read_screen tools/call failed: {!r}".format(read_result))
-if not result.get("content"):
-    raise SystemExit("FAIL: read_screen returned no result content")
-print("PASS: tools/call executes read_screen and returns result content")
-
 # Reusing a JSON-RPC id alone is correlation, not an idempotency instruction.
 # With no explicit X-Request-Id, two identical calls must each execute.
 reused_id_body = json.dumps(rpc("tools/call", {
@@ -213,6 +172,49 @@ if explicit_retry.get("id") != "explicit-retry-id":
 if explicit_retry.get("result") != explicit_first.get("result"):
     raise SystemExit("FAIL: replayed MCP result changed across JSON-RPC ids")
 print("PASS: explicit X-Request-Id replays across JSON-RPC ids and rewrites the response id")
+
+response_id = "buddy-contract-response-id"
+echo_payload, echoed_id = request_with_response_id(
+    json.dumps(rpc("ping", request_id="response-id")), response_id
+)
+if echo_payload.get("id") != "response-id" or echoed_id != response_id:
+    raise SystemExit("FAIL: MCP response did not echo the validated X-Request-Id header")
+print("PASS: MCP request ID is echoed in the HTTP response for Tunnel correlation")
+status, listed = request(json.dumps(rpc("tools/list", request_id=3)))
+tools = listed.get("result", {}).get("tools", [])
+names = [item.get("name") for item in tools]
+if not names or "read_screen" not in names or len(names) != len(set(names)):
+    raise SystemExit("FAIL: tools/list returned an empty, incomplete or duplicate catalog")
+print("PASS: initialize, ping and tools/list; {} unique tools".format(len(names)))
+print("MCP_TOOL_COUNT={}".format(len(names)))
+print("MCP_TOOL_NAMES={}".format(",".join(sorted(names))))
+invalid_tools = [
+    item.get("name", "<unnamed>")
+    for item in tools
+    if not isinstance(item.get("description"), str)
+    or not item.get("description", "").strip()
+    or not isinstance(item.get("inputSchema"), dict)
+    or item["inputSchema"].get("type") != "object"
+]
+if invalid_tools:
+    raise SystemExit("FAIL: tools/list has incomplete descriptions or schemas: {!r}".format(invalid_tools))
+print("PASS: every listed tool has a description and object input schema")
+for item in sorted(tools, key=lambda value: value["name"]):
+    print("MCP_TOOL_REGISTRY_ITEM=" + json.dumps(item, ensure_ascii=False, sort_keys=True))
+
+# A harmless Android read proves tools/call returns a real tool result, not only an accepted command.
+status, read_result = request(json.dumps(rpc("tools/call", {
+    "name": "read_screen",
+    "arguments": {},
+}, 4)))
+result = read_result.get("result", {})
+if "error" in read_result or result.get("isError"):
+    raise SystemExit("FAIL: safe read_screen tools/call failed: {!r}".format(read_result))
+if not result.get("content"):
+    raise SystemExit("FAIL: read_screen returned no result content")
+print("PASS: tools/call executes read_screen and returns result content")
+
+
 
 # A tool execution exception is a tools/call result with isError=true,
 # not a top-level JSON-RPC protocol error.
