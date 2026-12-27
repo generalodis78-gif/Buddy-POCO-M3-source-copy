@@ -211,7 +211,7 @@ def main() -> None:
         }, "tunnel-tool-call"), request_id="buddy-tunnel-client-tool-call")
         elapsed = time.monotonic() - started
         result = called.get("result", {}) if isinstance(called, dict) else {}
-        if status != 200 or called.get("id") != "tunnel-tool-call" or "error" in called:
+        if status != 200 or not isinstance(called, dict) or called.get("id") != "tunnel-tool-call" or "error" in called:
             raise RuntimeError("Forwarded tools/call failed: {!r}".format(called))
         if result.get("isError") or not result.get("content"):
             raise RuntimeError("Forwarded tool result was empty or isError: {!r}".format(result))
@@ -227,7 +227,7 @@ def main() -> None:
             item.get("text", "") for item in screen_result.get("content", [])
             if isinstance(item, dict)
         )
-        if status != 200 or screen.get("id") != "tunnel-read-screen" or screen_result.get("isError") or not screen_text.strip():
+        if status != 200 or not isinstance(screen, dict) or screen.get("id") != "tunnel-read-screen" or screen_result.get("isError") or not screen_text.strip():
             raise RuntimeError("Tunnel Client read_screen did not return a real device result: {!r}".format(screen))
         print("PASS: Tunnel Client executed read_screen on the Android device and returned screen content")
 
