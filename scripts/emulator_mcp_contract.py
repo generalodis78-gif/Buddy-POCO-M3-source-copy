@@ -441,6 +441,32 @@ print("PASS: authenticated connection pressure is bounded (thread growth {}, 503
     thread_growth, busy_responses
 ))
 
+# Unauthenticated peers must not hold every MCP worker for the normal request timeout.
+# Send a complete request line followed by an unterminated header on each worker.
+stalled_headers = []
+try:
+    for _ in range(8):
+        sock = socket.create_connection((HOST, PORT), timeout=5)
+        sock.sendall(b"POST /mcp HTTP/1.1\\r\\nHost: localhost\\r\\nX-Stall: ")
+        stalled_headers.append(sock)
+    time.sleep(0.2)
+    started = time.monotonic()
+    status, recovered_ping = request(
+        json.dumps(rpc("ping", request_id=88)), timeout=9
+    )
+    elapsed = time.monotonic() - started
+    if status != 200 or recovered_ping.get("id") != 88 or "result" not in recovered_ping:
+        raise SystemExit("FAIL: valid MCP request could not pass unauthenticated header stalls")
+    if elapsed > 7.5:
+        raise SystemExit("FAIL: unauthenticated header stalls held workers too long ({:.2f}s)".format(elapsed))
+    print("PASS: valid MCP request recovers from eight stalled unauthenticated headers ({:.2f}s)".format(elapsed))
+finally:
+    for sock in stalled_headers:
+        try:
+            sock.close()
+        except OSError:
+            pass
+
 # Sequential and concurrent request/response cycles exercise connection reuse and worker contention.
 for request_id in range(100, 120):
     status, pong = request(json.dumps(rpc("ping", request_id=request_id)))
