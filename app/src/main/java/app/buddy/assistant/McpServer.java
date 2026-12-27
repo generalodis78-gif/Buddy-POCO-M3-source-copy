@@ -747,11 +747,16 @@ final class McpServer {
                                 "tools/call requires a non-null JSON-RPC id or an X-Request-Id header.");
                     }
                     // MCP _meta carries client/protocol context, not action semantics.
-                    // Exclude it from the durable idempotency fingerprint so a retry
-                    // with refreshed metadata still replays the same tool operation.
-                    JSONObject actionParams = new JSONObject()
-                            .put("name", name)
-                            .put("arguments", args);
+                    // Exclude only _meta, preserving the legacy parameter serialization
+                    // so completed operation fingerprints survive an in-place app upgrade.
+                    JSONObject actionParams = new JSONObject();
+                    java.util.Iterator<String> actionParamKeys = params.keys();
+                    while (actionParamKeys.hasNext()) {
+                        String actionParamKey = actionParamKeys.next();
+                        if (!"_meta".equals(actionParamKey)) {
+                            actionParams.put(actionParamKey, params.opt(actionParamKey));
+                        }
+                    }
                     McpOperationCache.Decision decision = requestId == null ? null
                             : McpOperationCache.begin(
                                     CALLER_TOKEN.get(),
