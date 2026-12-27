@@ -88,4 +88,6 @@ timeout 20s "$ADB" -s "$SERIAL" shell settings put global animator_duration_scal
 
 echo "=== Run Buddy Android 10 smoke suite ==="
 export ANDROID_SERIAL="$SERIAL"
+export BUDDY_DISPLAY_PARSER_CLASSPATH=/tmp/buddy-display-parser-tests
+export ANDROID_I_WANT_MY_TCG=yes
 bash scripts/run_android10_emulator_smoke.sh
