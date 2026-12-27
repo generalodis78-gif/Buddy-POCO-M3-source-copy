@@ -112,6 +112,7 @@ def start_proxy(token: str):
         str(binary), "dev", "proxy",
         "--mcp-server-url", "http://127.0.0.1:{}/mcp".format(PORT),
         "--health-listen-addr", "127.0.0.1:0",
+        "--readiness-timeout", "30s",
         "--print-json",
     ]
     log = LOG.open("w", encoding="utf-8")
@@ -240,8 +241,12 @@ def main() -> None:
         if control.get("status") != "ok" or control.get("state") not in ("idle", "polling") or not control_details.get("last_success"):
             raise RuntimeError("Tunnel Client control-plane poll was not confirmed: {!r}".format(control))
         mcp = get_json(health_base + "/health/mcp")
-        if mcp.get("status") != "ok" or mcp.get("state") in ("", "not_observed"):
-            raise RuntimeError("Tunnel Client MCP discovery was not confirmed: {!r}".format(mcp))
+        mcp_details = mcp.get("details", {})
+        startup_probe = mcp_details.get("startup_probe", {})
+        # For HTTP Streamable transport, same-child protocol observation is intentionally
+        # unsupported; successful startup initialize is exposed separately in startup_probe.
+        if startup_probe.get("state") != "succeeded":
+            raise RuntimeError("Tunnel Client HTTP MCP initialize probe was not confirmed: {!r}".format(mcp))
         delivery = get_json(health_base + "/health/response-delivery")
         delivery_details = delivery.get("details", {})
         if delivery.get("status") != "ok" or delivery.get("state") != "accepted" or delivery_details.get("accepted", 0) < 1:
