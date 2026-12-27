@@ -6,6 +6,7 @@ DIAG=/tmp/buddy-emulator-diagnostics
 SERIAL=emulator-5554
 EMULATOR_PID=""
 export PATH="$SDK_ROOT/platform-tools:$SDK_ROOT/cmdline-tools/latest/bin:$SDK_ROOT/emulator:$PATH"
+export ANDROID_I_WANT_MY_TCG=yes
 SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
 AVDMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/avdmanager"
 ADB="$SDK_ROOT/platform-tools/adb"
@@ -89,5 +90,4 @@ timeout 20s "$ADB" -s "$SERIAL" shell settings put global animator_duration_scal
 echo "=== Run Buddy Android 10 smoke suite ==="
 export ANDROID_SERIAL="$SERIAL"
 export BUDDY_DISPLAY_PARSER_CLASSPATH=/tmp/buddy-display-parser-tests
-export ANDROID_I_WANT_MY_TCG=yes
 bash scripts/run_android10_emulator_smoke.sh
