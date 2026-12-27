@@ -746,11 +746,17 @@ final class McpServer {
                         return rpcError(id, -32600,
                                 "tools/call requires a non-null JSON-RPC id or an X-Request-Id header.");
                     }
+                    // MCP _meta carries client/protocol context, not action semantics.
+                    // Exclude it from the durable idempotency fingerprint so a retry
+                    // with refreshed metadata still replays the same tool operation.
+                    JSONObject actionParams = new JSONObject()
+                            .put("name", name)
+                            .put("arguments", args);
                     McpOperationCache.Decision decision = requestId == null ? null
                             : McpOperationCache.begin(
                                     CALLER_TOKEN.get(),
                                     requestId,
-                                    McpOperationCache.fingerprint("tools/call", params)
+                                    McpOperationCache.fingerprint("tools/call", actionParams)
                             );
                     if (decision != null && decision.replay != null) {
                         Log.i(TAG, "tool-replay correlation=" + correlation + " name=" + name);
