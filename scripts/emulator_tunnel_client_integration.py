@@ -120,33 +120,42 @@ def start_proxy(token: str):
     ]
     log = LOG.open("w", encoding="utf-8")
     process = subprocess.Popen(
-        command, stdout=subprocess.PIPE, stderr=log, text=True, bufsize=1, env=env
+        command, stdout=subprocess.PIPE, stderr=log, bufsize=0, env=env
     )
-    output = ""
-    deadline = time.monotonic() + 45
+    output = bytearray()
+    deadline = time.monotonic() + 60
     try:
         if process.stdout is None:
             raise RuntimeError("Tunnel Client stdout was not created")
+        stdout_fd = process.stdout.fileno()
+        # Read the pipe at the file-descriptor level. select() on a buffered
+        # TextIOWrapper can miss additional pretty-printed JSON lines already
+        # held in Python's internal buffer after the first readline().
+        os.set_blocking(stdout_fd, False)
         while time.monotonic() < deadline:
             if process.poll() is not None:
-                raise RuntimeError("Tunnel Client exited during startup ({}); {}".format(
-                    process.returncode, LOG.read_text(encoding="utf-8")[-5000:]
+                raise RuntimeError("Tunnel Client exited during startup ({}); stdout={!r}; stderr={}".format(
+                    process.returncode,
+                    output.decode("utf-8", errors="replace"),
+                    LOG.read_text(encoding="utf-8")[-5000:]
                 ))
-            ready, _, _ = select.select([process.stdout], [], [], 0.5)
+            ready, _, _ = select.select([stdout_fd], [], [], 0.5)
             if not ready:
                 continue
-            line = process.stdout.readline()
-            if not line:
+            chunk = os.read(stdout_fd, 4096)
+            if not chunk:
                 continue
-            output += line
+            output.extend(chunk)
             try:
-                info = json.loads(output)
-            except json.JSONDecodeError:
+                info = json.loads(output.decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError):
                 continue
             if not isinstance(info, dict) or not info.get("mcp_url"):
                 raise RuntimeError("Tunnel Client printed incomplete proxy information: {!r}".format(info))
+            process.stdout.close()
             return process, log, info
-        raise RuntimeError("Timed out waiting for Tunnel Client dev proxy readiness; {}".format(
+        raise RuntimeError("Timed out waiting for Tunnel Client dev proxy readiness; stdout={!r}; stderr={}".format(
+            output.decode("utf-8", errors="replace"),
             LOG.read_text(encoding="utf-8")[-5000:]
         ))
     except Exception:
@@ -157,6 +166,8 @@ def start_proxy(token: str):
             except subprocess.TimeoutExpired:
                 process.kill()
                 process.wait(timeout=5)
+        if process.stdout is not None and not process.stdout.closed:
+            process.stdout.close()
         log.close()
         raise
 
