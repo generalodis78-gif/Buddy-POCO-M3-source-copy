@@ -98,7 +98,7 @@ def journal_for(request_id, tool_name="wait"):
     return [
         line for line in lines
         if "correlation={} ".format(correlation) in line
-        and "name={} ".format(tool_name) in line
+        and re.search(r"\\bname={}($|\\s)".format(re.escape(tool_name)), line)
     ]
 
 
