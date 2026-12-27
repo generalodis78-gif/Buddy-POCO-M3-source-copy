@@ -180,7 +180,52 @@ def main() -> None:
         health_url = info.get("health_url")
         print("PASS: Tunnel Client 0.0.23 local in-memory dev proxy started with Buddy MCP as its backend")
 
-        # Exercise the forwarded MCP handshake and its returned JSON-RPC response.
+        # The 2026-07-28 self-contained path must work without initialize.
+        modern_params = {"_meta": {
+            "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+            "io.modelcontextprotocol/clientInfo": {
+                "name": "buddy-tunnel-client-modern-itest", "version": "0.0.23",
+            },
+            "io.modelcontextprotocol/clientCapabilities": {},
+        }}
+        status, discovered = post(
+            mcp_url, rpc("server/discover", modern_params, "modern-server-discover")
+        )
+        discovery = discovered.get("result", {}) if isinstance(discovered, dict) else {}
+        server_meta = discovery.get("_meta", {}).get("io.modelcontextprotocol/serverInfo", {})
+        if status != 200 or not isinstance(discovered, dict) or discovered.get("error"):
+            raise RuntimeError("Modern server/discover failed: {!r}".format(discovered))
+        if discovery.get("resultType") != "complete" or "2026-07-28" not in discovery.get("supportedVersions", []):
+            raise RuntimeError("Modern server/discover returned an incomplete version contract: {!r}".format(discovery))
+        if server_meta.get("name") != "buddy-phone" or server_meta.get("version") != "2.4.20":
+            raise RuntimeError("Modern server/discover returned incorrect Buddy serverInfo: {!r}".format(server_meta))
+        print("PASS: modern server/discover works without initialize and advertises 2026-07-28")
+
+        status, modern_listed = post(
+            mcp_url, rpc("tools/list", modern_params, "modern-tools-list")
+        )
+        modern_tools = modern_listed.get("result", {}) if isinstance(modern_listed, dict) else {}
+        modern_names = [item.get("name") for item in modern_tools.get("tools", [])]
+        if status != 200 or modern_listed.get("error") or modern_tools.get("resultType") != "complete":
+            raise RuntimeError("Modern tools/list did not return a complete catalog: {!r}".format(modern_listed))
+        if "read_screen" not in modern_names or "wait" not in modern_names:
+            raise RuntimeError("Modern tools/list omitted required Buddy tools: {!r}".format(modern_names))
+        print("PASS: modern tools/list returns the complete Buddy catalog ({} tools)".format(len(modern_names)))
+
+        modern_call_params = dict(modern_params)
+        modern_call_params.update({"name": "wait", "arguments": {"ms": 250}})
+        status, modern_called = post(
+            mcp_url, rpc("tools/call", modern_call_params, "modern-tool-call"),
+            request_id="buddy-modern-tool-call",
+        )
+        modern_result = modern_called.get("result", {}) if isinstance(modern_called, dict) else {}
+        if status != 200 or modern_called.get("error") or modern_result.get("resultType") != "complete":
+            raise RuntimeError("Modern tools/call failed: {!r}".format(modern_called))
+        if modern_result.get("isError") or not modern_result.get("content"):
+            raise RuntimeError("Modern tools/call returned an empty/error result: {!r}".format(modern_result))
+        print("PASS: modern tools/call executes Buddy wait and returns a complete result")
+
+        # Keep the original 2025-06-18 initialize/initialized path unchanged.
         status, initialized = post(mcp_url, rpc("initialize", {
             "protocolVersion": "2025-06-18",
             "capabilities": {},
@@ -192,30 +237,7 @@ def main() -> None:
             raise RuntimeError("Forwarded initialize lost its id or result: {!r}".format(initialized))
         if initialized["result"].get("protocolVersion") != "2025-06-18":
             raise RuntimeError("Forwarded initialize negotiated an unexpected protocol version")
-        print("PASS: Tunnel Client forwarded initialize and returned Buddy's response")
-
-        # Audit the newer self-contained MCP discovery path separately. The
-        # verified 2.4.17 backend implements the legacy initialize contract;
-        # absence of server/discover is recorded as a compatibility warning,
-        # not silently mistaken for a failed legacy tunnel handshake.
-        modern_params = {"_meta": {
-            "io.modelcontextprotocol/protocolVersion": "2026-07-28",
-            "io.modelcontextprotocol/clientCapabilities": {},
-        }}
-        modern_status, modern = post(
-            mcp_url, rpc("server/discover", modern_params, "modern-server-discover")
-        )
-        modern_error = modern.get("error", {}) if isinstance(modern, dict) else {}
-        modern_result = modern.get("result", {}) if isinstance(modern, dict) else {}
-        if modern_status != 200 or not isinstance(modern, dict):
-            raise RuntimeError("Modern server/discover transport failed: {!r}".format(modern))
-        if modern_error.get("code") == -32601:
-            print("WARN: Buddy MCP does not implement modern 2026-07-28 server/discover; legacy initialize path remains available")
-        elif modern_result.get("resultType") == "complete" and "2026-07-28" in modern_result.get("supportedVersions", []):
-            print("PASS: modern server/discover returned supported protocol versions")
-        else:
-            raise RuntimeError("Modern server/discover returned an unexpected response: {!r}".format(modern))
-
+        print("PASS: legacy initialize and modern self-contained protocol both work")
         status, notification = post(
             mcp_url,
             {"jsonrpc": "2.0", "method": "notifications/initialized"},
