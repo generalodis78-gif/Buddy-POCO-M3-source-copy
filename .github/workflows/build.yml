@@ -500,8 +500,8 @@ jobs:
           URL="https://github.com/openai/tunnel-client/releases/download/v${VERSION}/${ASSET}"
           mkdir -p "$RUNNER_TEMP/tunnel-client-itest"
           curl --fail --location --retry 3 --output "$RUNNER_TEMP/$ASSET" "$URL"
-          printf '%s  %s\\n' "efec9415c4a565f569d93cb535782428bf53d0ec9566afbb80a352e8525c192f" "$RUNNER_TEMP/$ASSET" | sha256sum --check -
-          MEMBER="$(unzip -Z1 "$RUNNER_TEMP/$ASSET" | awk '$0 == "tunnel-client" || $0 ~ /\\/tunnel-client$/ {print; exit}')"
+          printf '%s  %s\n' "efec9415c4a565f569d93cb535782428bf53d0ec9566afbb80a352e8525c192f" "$RUNNER_TEMP/$ASSET" | sha256sum --check -
+          MEMBER="$(unzip -Z1 "$RUNNER_TEMP/$ASSET" | awk '$0 == "tunnel-client" || $0 ~ /\/tunnel-client$/ {print; exit}')"
           test -n "$MEMBER"
           unzip -p "$RUNNER_TEMP/$ASSET" "$MEMBER" > "$RUNNER_TEMP/tunnel-client-itest/tunnel-client"
           chmod 0755 "$RUNNER_TEMP/tunnel-client-itest/tunnel-client"
