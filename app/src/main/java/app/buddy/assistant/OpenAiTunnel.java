@@ -365,12 +365,20 @@ final class OpenAiTunnel {
             }
 
             String controlStatus = control.optString("status", "");
+            String controlState = control.optString("state", "");
             JSONObject controlDetails = control.optJSONObject("details");
             Object lastSuccess = controlDetails == null ? null : controlDetails.opt("last_success");
+            boolean pollerActive = "idle".equals(controlState) || "polling".equals(controlState);
             boolean externalPollSucceeded = "ok".equals(controlStatus)
-                    && lastSuccess != null && lastSuccess != JSONObject.NULL;
+                    && lastSuccess != null && lastSuccess != JSONObject.NULL && pollerActive;
             if (!externalPollSucceeded) {
-                return "Local runtime ready; waiting for a successful OpenAI control-plane poll";
+                if ("stopped".equals(controlState)) {
+                    return "OpenAI control-plane poller stopped; Tunnel is not ready";
+                }
+                if ("backpressured".equals(controlState)) {
+                    return "OpenAI control plane is backpressured; waiting for the local queue to drain";
+                }
+                return "Local runtime ready; waiting for an active OpenAI control-plane poll";
             }
 
             String mcpStatus = mcp.optString("status", "");
