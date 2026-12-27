@@ -14,6 +14,13 @@ assert "CALLER_REQUEST_ID.remove()" in server
 assert 'h.append("X-Request-Id: ").append(requestId)' in server
 assert "CALLER_TOKEN.set(shown)" in server
 assert "McpOperationCache.begin(" in server
+assert 'MODERN_PROTOCOL = "2026-07-28"' in server
+assert 'case "server/discover":' in server
+assert "modernSelfContained(params)" in server
+assert '"resultType", "complete"' in server
+assert '"io.modelcontextprotocol/serverInfo"' in server
+assert 'if (modern) catalog.put("resultType", "complete");' in server
+assert 'if (modern) result.put("resultType", "complete");' in server
 assert "McpOperationCache.complete(decision.key, response)" in server
 assert "CALLER_CORRELATION.remove()" in server
 assert "forward_request_id: mcp" in tunnel, (
@@ -62,6 +69,7 @@ assert "for (String runToken : RUNS.keySet()) McpOperationCache.revokeScope(runT
     "Stop All must revoke per-run cache scopes without deleting main-session replay records"
 )
 
+print("PASS: modern 2026-07-28 self-contained server/discover, tools/list and tools/call coexist with legacy MCP")
 print("PASS: Tunnel request ids scope idempotency and correlation without exposing credentials")
 print("PASS: completed responses replay; interrupted/oversized operations are never silently re-executed")
 print("PASS: completed results retain five-minute TTL; unresolved outcomes retain a 24-hour tombstone")
