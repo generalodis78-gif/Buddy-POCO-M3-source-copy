@@ -195,8 +195,8 @@ def main() -> None:
         print("PASS: Tunnel Client forwarded initialize and returned Buddy's response")
 
         status, notification = post(
-            "http://127.0.0.1:{}/mcp".format(PORT),
-            {"jsonrpc": "2.0", "method": "notifications/initialized"}, auth=token,
+            mcp_url,
+            {"jsonrpc": "2.0", "method": "notifications/initialized"},
         )
         if status != 202 or notification is not None:
             raise RuntimeError("Buddy notifications/initialized must return HTTP 202 without a JSON-RPC body")
