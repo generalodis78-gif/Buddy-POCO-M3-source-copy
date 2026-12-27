@@ -37,6 +37,7 @@ final class McpServer {
     static final int PORT = 8765;
     private static final String TAG = "BuddyMcp";
     private static final String DEFAULT_PROTOCOL = "2025-06-18";
+    private static final String MODERN_PROTOCOL = "2026-07-28";
     /** What a client shows its model ahead of the tools: how to work with them, and the rules Buddy enforces anyway. */
     static final String INSTRUCTIONS = "Tools to see and operate this Android phone, through the Buddy app. "
             + "Start with read_screen, and call it again after every action: element ids change with each read. "
@@ -638,6 +639,12 @@ final class McpServer {
         return response.put("error", new JSONObject().put("code", code).put("message", message));
     }
 
+    private static boolean modernSelfContained(JSONObject params) {
+        JSONObject meta = params == null ? null : params.optJSONObject("_meta");
+        return meta != null && MODERN_PROTOCOL.equals(
+                meta.optString("io.modelcontextprotocol/protocolVersion", ""));
+    }
+
     private static boolean validRpcId(Object id) {
         return id == JSONObject.NULL || id instanceof String || id instanceof Number;
     }
@@ -661,6 +668,7 @@ final class McpServer {
         JSONObject params = rawParams instanceof JSONObject ? (JSONObject) rawParams : new JSONObject();
 
         String method = (String) methodValue;
+        boolean modern = modernSelfContained(params);
         String correlation = CALLER_CORRELATION.get();
         if (correlation != null) {
             Log.i(TAG, "rpc-start correlation=" + correlation + " method=" + method + " id=" + id);
@@ -672,6 +680,23 @@ final class McpServer {
         JSONObject res = new JSONObject().put("jsonrpc", "2.0").put("id", id);
         try {
             switch (method) {
+                case "server/discover": {
+                    if (!modern) {
+                        return rpcError(id, -32602,
+                                "server/discover requires protocolVersion 2026-07-28 in params._meta.");
+                    }
+                    JSONObject tools = new JSONObject();
+                    if (Lite.caller(BuddyApp.context()) != null) tools.put("listChanged", true);
+                    JSONObject serverInfo = new JSONObject()
+                            .put("name", "buddy-phone")
+                            .put("version", BuildInfo.VERSION);
+                    JSONObject discovery = new JSONObject()
+                            .put("resultType", "complete")
+                            .put("supportedVersions", new JSONArray().put(MODERN_PROTOCOL))
+                            .put("capabilities", new JSONObject().put("tools", tools))
+                            .put("_meta", new JSONObject().put("io.modelcontextprotocol/serverInfo", serverInfo));
+                    return res.put("result", discovery);
+                }
                 case "initialize": {
                     if (params.has("protocolVersion") && !(params.opt("protocolVersion") instanceof String)) {
                         return rpcError(id, -32602, "Invalid params: protocolVersion must be a string.");
@@ -691,11 +716,17 @@ final class McpServer {
                             .put("instructions", INSTRUCTIONS);
                     return res.put("result", result);
                 }
-                case "ping":
-                    return res.put("result", new JSONObject());
-                case "tools/list":
+                case "ping": {
+                    JSONObject pong = new JSONObject();
+                    if (modern) pong.put("resultType", "complete");
+                    return res.put("result", pong);
+                }
+                case "tools/list": {
                     if (Lite.caller(BuddyApp.context()) != null) Lite.listing(CALLER_CHAT.get());
-                    return res.put("result", new JSONObject().put("tools", handler.listTools()));
+                    JSONObject catalog = new JSONObject().put("tools", handler.listTools());
+                    if (modern) catalog.put("resultType", "complete");
+                    return res.put("result", catalog);
+                }
                 case "tools/call": {
                     Object nameValue = params.opt("name");
                     if (!(nameValue instanceof String) || ((String) nameValue).trim().isEmpty()) {
@@ -735,6 +766,7 @@ final class McpServer {
                     JSONObject response;
                     try {
                         JSONObject result = handler.callTool(name, args);
+                        if (modern) result.put("resultType", "complete");
                         response = res.put("result", result);
                     } catch (Exception e) {
                         Log.w(TAG, "tool-failed correlation=" + correlation + " name=" + name
@@ -743,6 +775,7 @@ final class McpServer {
                                 .put("content", new JSONArray().put(new JSONObject()
                                         .put("type", "text").put("text", "Tool execution failed.")))
                                 .put("isError", true);
+                        if (modern) toolError.put("resultType", "complete");
                         response = res.put("result", toolError);
                     }
                     if (decision != null) McpOperationCache.complete(decision.key, response);
