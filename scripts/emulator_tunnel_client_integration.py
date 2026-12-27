@@ -108,6 +108,9 @@ def start_proxy(token: str):
     # Keep the per-install MCP token out of argv and CI logs.
     env["BUDDY_MCP_TEST_AUTHORIZATION"] = "Bearer " + token
     env["MCP_EXTRA_HEADERS"] = "Authorization: env:BUDDY_MCP_TEST_AUTHORIZATION"
+    # Tunnel Client 0.0.23 uses a separate header set for startup discovery/probes;
+    # include the same per-install token there or initialize readiness fails with 401.
+    env["MCP_DISCOVERY_EXTRA_HEADERS"] = "Authorization: env:BUDDY_MCP_TEST_AUTHORIZATION"
     command = [
         str(binary), "dev", "proxy",
         "--mcp-server-url", "http://127.0.0.1:{}/mcp".format(PORT),
