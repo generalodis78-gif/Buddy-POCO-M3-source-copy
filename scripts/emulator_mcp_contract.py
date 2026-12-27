@@ -447,7 +447,7 @@ stalled_headers = []
 try:
     for _ in range(8):
         sock = socket.create_connection((HOST, PORT), timeout=5)
-        sock.sendall(b"POST /mcp HTTP/1.1\\r\\nHost: localhost\\r\\nX-Stall: ")
+        sock.sendall(b"POST /mcp HTTP/1.1\r\nHost: localhost\r\nX-Stall: ")
         stalled_headers.append(sock)
     time.sleep(0.2)
     started = time.monotonic()
