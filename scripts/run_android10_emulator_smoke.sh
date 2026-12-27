@@ -60,7 +60,6 @@ adb shell settings put secure accessibility_enabled 1
 sleep 12
 adb forward tcp:18765 tcp:8765
 run_limited "Accessibility service smoke" 180 python3 scripts/emulator_accessibility_smoke.py
-run_limited "MCP protocol and runtime contract" 240 python3 scripts/emulator_mcp_contract.py
 run_limited "Tunnel Client 0.0.23 local proxy integration" 240 python3 scripts/emulator_tunnel_client_integration.py
 run_limited "MCP protocol and runtime contract" 240 python3 scripts/emulator_mcp_contract.py
 mkdir -p /tmp/buddy-display-parser-tests
