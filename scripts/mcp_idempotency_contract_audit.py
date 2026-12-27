@@ -14,6 +14,9 @@ assert "CALLER_REQUEST_ID.remove()" in server
 assert 'h.append("X-Request-Id: ").append(requestId)' in server
 assert "CALLER_TOKEN.set(shown)" in server
 assert "McpOperationCache.begin(" in server
+assert 'JSONObject replay = new JSONObject(decision.replay.toString()).put("id", id);' in server
+assert 'if (modern) replayResult.put("resultType", "complete");' in server
+assert 'else replayResult.remove("resultType");' in server
 assert 'JSONObject actionParams = new JSONObject()' in server
 assert 'McpOperationCache.fingerprint("tools/call", actionParams)' in server
 assert 'McpOperationCache.fingerprint("tools/call", params)' not in server
@@ -74,6 +77,7 @@ assert "for (String runToken : RUNS.keySet()) McpOperationCache.revokeScope(runT
 
 print("PASS: modern 2026-07-28 self-contained server/discover, tools/list and tools/call coexist with legacy MCP")
 print("PASS: MCP client metadata is excluded from tool action idempotency fingerprints")
+print("PASS: cached tool replay is re-enveloped for the current legacy or modern protocol")
 print("PASS: Tunnel request ids scope idempotency and correlation without exposing credentials")
 print("PASS: completed responses replay; interrupted/oversized operations are never silently re-executed")
 print("PASS: completed results retain five-minute TTL; unresolved outcomes retain a 24-hour tombstone")
