@@ -51,13 +51,15 @@ def rpc(method: str, params: dict | None = None, request_id: str | int = 1) -> d
     return value
 
 
-def post(url: str, payload: dict, request_id: str | None = None, timeout: int = 30):
+def post(url: str, payload: dict, request_id: str | None = None, timeout: int = 30, auth: str | None = None):
     parsed = urlsplit(url)
     if parsed.scheme != "http" or not parsed.hostname or not parsed.port:
         raise RuntimeError("Unsupported tunnel-client MCP URL: {!r}".format(url))
     headers = {"Accept": "application/json", "Content-Type": "application/json"}
     if request_id:
         headers["X-Request-Id"] = request_id
+    if auth:
+        headers["Authorization"] = "Bearer " + auth
     connection = http.client.HTTPConnection(parsed.hostname, parsed.port, timeout=timeout)
     try:
         connection.request(
@@ -173,6 +175,14 @@ def main() -> None:
         mcp_url = info["mcp_url"]
         health_url = info.get("health_url")
         print("PASS: Tunnel Client 0.0.23 dev proxy started with Buddy MCP as its backend")
+
+        status, notification = post(
+            "http://127.0.0.1:{}/mcp".format(PORT),
+            {"jsonrpc": "2.0", "method": "notifications/initialized"}, auth=token,
+        )
+        if status != 202 or notification is not None:
+            raise RuntimeError("Buddy notifications/initialized must return HTTP 202 without a JSON-RPC body")
+        print("PASS: notifications/initialized is accepted without a JSON-RPC response")
 
         # Exercise the forwarded MCP handshake and its returned JSON-RPC response.
         status, initialized = post(mcp_url, rpc("initialize", {
