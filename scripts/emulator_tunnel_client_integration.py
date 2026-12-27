@@ -194,6 +194,28 @@ def main() -> None:
             raise RuntimeError("Forwarded initialize negotiated an unexpected protocol version")
         print("PASS: Tunnel Client forwarded initialize and returned Buddy's response")
 
+        # Audit the newer self-contained MCP discovery path separately. The
+        # verified 2.4.17 backend implements the legacy initialize contract;
+        # absence of server/discover is recorded as a compatibility warning,
+        # not silently mistaken for a failed legacy tunnel handshake.
+        modern_params = {"_meta": {
+            "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+            "io.modelcontextprotocol/clientCapabilities": {},
+        }}
+        modern_status, modern = post(
+            mcp_url, rpc("server/discover", modern_params, "modern-server-discover")
+        )
+        modern_error = modern.get("error", {}) if isinstance(modern, dict) else {}
+        modern_result = modern.get("result", {}) if isinstance(modern, dict) else {}
+        if modern_status != 200 or not isinstance(modern, dict):
+            raise RuntimeError("Modern server/discover transport failed: {!r}".format(modern))
+        if modern_error.get("code") == -32601:
+            print("WARN: Buddy MCP does not implement modern 2026-07-28 server/discover; legacy initialize path remains available")
+        elif modern_result.get("resultType") == "complete" and "2026-07-28" in modern_result.get("supportedVersions", []):
+            print("PASS: modern server/discover returned supported protocol versions")
+        else:
+            raise RuntimeError("Modern server/discover returned an unexpected response: {!r}".format(modern))
+
         status, notification = post(
             mcp_url,
             {"jsonrpc": "2.0", "method": "notifications/initialized"},
