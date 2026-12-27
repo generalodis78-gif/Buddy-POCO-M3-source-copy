@@ -43,10 +43,20 @@ timeout 600s "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install \
   "system-images;android-29;default;x86_64"
 
 echo "=== Create clean Android 10 API 29 x86_64 AVD ==="
+AVD_HOME="$HOME/.android/avd"
+AVD_PATH="$AVD_HOME/buddy-api29.avd"
+mkdir -p "$AVD_HOME"
+export ANDROID_AVD_HOME="$AVD_HOME"
 echo no | timeout 120s "$AVDMANAGER" create avd --force -n buddy-api29 \
-  --package "system-images;android-29;default;x86_64" --device "pixel_2"
-printf 'hw.cpu.ncore=4\nhw.ramSize=4096\nhw.heapSize=512\n' >> \
-  "$HOME/.android/avd/buddy-api29.avd/config.ini"
+  --package "system-images;android-29;default;x86_64" --device "pixel_2" \
+  --path "$AVD_PATH"
+test -s "$AVD_PATH/config.ini" || {
+  echo "FAIL: avdmanager did not create the expected AVD config at $AVD_PATH/config.ini"
+  find "$AVD_HOME" -maxdepth 3 -type f -print || true
+  exit 1
+}
+printf 'hw.cpu.ncore=4\nhw.ramSize=4096\nhw.heapSize=512\n' >> "$AVD_PATH/config.ini"
+timeout 20s "$AVDMANAGER" list avd
 
 echo "=== Start emulator with bounded ADB readiness polling ==="
 "$ADB" start-server
