@@ -2,6 +2,7 @@
 """Exercise Tunnel Client 0.0.23 local dev-proxy forwarding against Buddy API-29; no hosted control plane."""
 from __future__ import annotations
 
+import hashlib
 import http.client
 import json
 import os
@@ -223,6 +224,13 @@ def main() -> None:
             raise RuntimeError("Modern tools/list omitted required Buddy tools: {!r}".format(modern_names))
         print("PASS: modern tools/list returns the complete Buddy catalog ({} tools)".format(len(modern_names)))
 
+        # Prove idempotency from Buddy's own execution journal, not a fragile
+        # wall-clock threshold affected by emulator and proxy scheduling.
+        adb("logcat", "-c")
+        expected_correlation = hashlib.sha256(
+            b"buddy-modern-tool-call"
+        ).hexdigest()[:12]
+
         modern_call_params = dict(modern_params)
         modern_call_params["_meta"] = dict(modern_params["_meta"])
         modern_call_params["_meta"]["progressToken"] = "retry-metadata-one"
@@ -257,9 +265,27 @@ def main() -> None:
             raise RuntimeError("Modern tools/call retry failed: {!r}".format(retry_response))
         if retry_result.get("resultType") != "complete" or retry_result.get("isError"):
             raise RuntimeError("Modern tools/call retry returned an invalid replay: {!r}".format(retry_result))
-        if retry_elapsed > 0.45:
-            raise RuntimeError("Modern tools/call retry executed again instead of replaying ({:.2f}s)".format(retry_elapsed))
-        print("PASS: modern tools/call executes once and replays across changed _meta ({:.2f}s first, {:.2f}s retry)".format(first_call_elapsed, retry_elapsed))
+        execution_log = adb(
+            "logcat", "-d", "-s", "BuddyMcp:I", "BuddyMcp:W", "*:S"
+        )
+        correlation_lines = [
+            line for line in execution_log.splitlines()
+            if "correlation={} ".format(expected_correlation) in line
+            and "name=wait" in line
+        ]
+        completed = [line for line in correlation_lines if "tool-complete " in line]
+        replayed = [line for line in correlation_lines if "tool-replay " in line]
+        if len(completed) != 1 or len(replayed) != 1:
+            raise RuntimeError(
+                "Modern retry was not proven to replay exactly once: "
+                "expected one tool-complete and one tool-replay for correlation {}; "
+                "completed={}, replayed={}, journal={!r}".format(
+                    expected_correlation, len(completed), len(replayed),
+                    correlation_lines[-20:]
+                )
+            )
+        print("PASS: modern tools/call executed exactly once and retry hit Buddy replay journal "
+              "(first {:.2f}s, retry {:.2f}s)".format(first_call_elapsed, retry_elapsed))
 
         # The same action/request id may be retried after a client protocol change.
         # The cached action is replayed, but the response envelope must match legacy.
@@ -275,9 +301,25 @@ def main() -> None:
             raise RuntimeError("Legacy replay of modern action failed: {!r}".format(legacy_replay))
         if "resultType" in legacy_replay_result or legacy_replay_result.get("isError") or not legacy_replay_result.get("content"):
             raise RuntimeError("Legacy replay kept an incompatible modern result envelope: {!r}".format(legacy_replay_result))
-        if legacy_replay_elapsed > 0.45:
-            raise RuntimeError("Cross-protocol replay executed the action again ({:.2f}s)".format(legacy_replay_elapsed))
-        print("PASS: cached modern action replays with the legacy response shape ({:.2f}s)".format(legacy_replay_elapsed))
+        legacy_log = adb(
+            "logcat", "-d", "-s", "BuddyMcp:I", "BuddyMcp:W", "*:S"
+        )
+        legacy_lines = [
+            line for line in legacy_log.splitlines()
+            if "correlation={} ".format(expected_correlation) in line
+            and "name=wait" in line
+        ]
+        legacy_replays = [line for line in legacy_lines if "tool-replay " in line]
+        legacy_completions = [line for line in legacy_lines if "tool-complete " in line]
+        if len(legacy_replays) != 2 or len(legacy_completions) != 1:
+            raise RuntimeError(
+                "Cross-protocol replay was not proven: expected two replay journal hits "
+                "and one execution for correlation {}; completions={}, replays={}, journal={!r}".format(
+                    expected_correlation, len(legacy_completions), len(legacy_replays),
+                    legacy_lines[-20:]
+                )
+            )
+        print("PASS: cached modern action replays with legacy response shape; journal confirms one execution")
 
         # Keep the original 2025-06-18 initialize/initialized path unchanged.
         status, initialized = post(mcp_url, rpc("initialize", {
