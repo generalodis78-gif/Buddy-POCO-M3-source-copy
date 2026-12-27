@@ -399,15 +399,32 @@ for _ in range(48):
         "Content-Length: 100\r\nConnection: close\r\n\r\n{{"
     ).format(token).encode("ascii"))
     held.append(connection)
-time.sleep(1.0)
-readable, _, _ = select.select(held, [], [], 0.1)
+# Keep every slow-body socket open while the accept loop drains its
+# kernel backlog and the bounded worker queue. A single short select() can
+# observe only the first wave and miss 503 replies from later accepted sockets.
 busy_responses = 0
-for connection in readable:
-    try:
-        if b"503" in connection.recv(4096):
-            busy_responses += 1
-    except BlockingIOError:
-        pass
+received = {connection: bytearray() for connection in held}
+deadline = time.monotonic() + 5.0
+while time.monotonic() < deadline:
+    pending = [connection for connection in held if connection not in received or not received[connection].endswith(b"\\x00")]
+    if not pending:
+        break
+    readable, _, _ = select.select(pending, [], [], 0.25)
+    for connection in readable:
+        try:
+            chunk = connection.recv(4096)
+            if chunk:
+                received[connection].extend(chunk)
+            else:
+                received[connection].extend(b"\\x00")
+        except (BlockingIOError, OSError):
+            received[connection].extend(b"\\x00")
+    busy_responses = sum(
+        1 for data in received.values()
+        if data.startswith(b"HTTP/1.1 503 ") or data.startswith(b"HTTP/1.0 503 ")
+    )
+    if busy_responses:
+        break
 loaded_threads = buddy_thread_count()
 for connection in held:
     try:
