@@ -761,7 +761,10 @@ final class McpServer {
                             : McpOperationCache.begin(
                                     CALLER_TOKEN.get(),
                                     requestId,
-                                    McpOperationCache.fingerprint("tools/call", actionParams)
+                                    McpOperationCache.fingerprint("tools/call", actionParams),
+                                    params.has("_meta")
+                                            ? McpOperationCache.fingerprint("tools/call", params)
+                                            : null
                             );
                     if (decision != null && decision.replay != null) {
                         Log.i(TAG, "tool-replay correlation=" + correlation + " name=" + name);
