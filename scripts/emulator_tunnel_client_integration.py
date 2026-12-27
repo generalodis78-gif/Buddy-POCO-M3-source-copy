@@ -1,0 +1,233 @@
+#!/usr/bin/env python3
+"""Exercise the real Tunnel Client 0.0.23 forwarding path against Buddy's API-29 MCP listener."""
+from __future__ import annotations
+
+import http.client
+import json
+import os
+import re
+import select
+import subprocess
+import time
+import xml.etree.ElementTree as ET
+from pathlib import Path
+from urllib.parse import urlsplit
+
+HOST = "127.0.0.1"
+PORT = 18765
+PACKAGE = "app.buddy.assistant"
+CLIENT = os.environ.get("TUNNEL_CLIENT_BIN", "tunnel-client")
+LOG = Path("/tmp/buddy-tunnel-client-dev-proxy.log")
+
+
+def adb(*args: str) -> str:
+    result = subprocess.run(
+        ["adb", *args], text=True, capture_output=True, timeout=30, check=False
+    )
+    if result.returncode:
+        raise RuntimeError(
+            "adb {} failed: {}{}".format(" ".join(args), result.stdout, result.stderr)
+        )
+    return result.stdout + result.stderr
+
+
+def read_token() -> str:
+    prefs = adb("shell", "run-as", PACKAGE, "cat", "shared_prefs/buddy.xml")
+    root = ET.fromstring(prefs)
+    token = next(
+        (node.text for node in root.findall("string")
+         if node.attrib.get("name") == "token"),
+        None,
+    )
+    if not token or not re.fullmatch(r"[0-9a-f]{48}", token):
+        raise RuntimeError("Buddy did not persist a valid MCP token")
+    return token
+
+
+def rpc(method: str, params: dict | None = None, request_id: str | int = 1) -> dict:
+    value = {"jsonrpc": "2.0", "id": request_id, "method": method}
+    if params is not None:
+        value["params"] = params
+    return value
+
+
+def post(url: str, payload: dict, request_id: str | None = None, timeout: int = 30):
+    parsed = urlsplit(url)
+    if parsed.scheme != "http" or not parsed.hostname or not parsed.port:
+        raise RuntimeError("Unsupported tunnel-client MCP URL: {!r}".format(url))
+    headers = {"Accept": "application/json", "Content-Type": "application/json"}
+    if request_id:
+        headers["X-Request-Id"] = request_id
+    connection = http.client.HTTPConnection(parsed.hostname, parsed.port, timeout=timeout)
+    try:
+        connection.request(
+            "POST", parsed.path or "/",
+            body=json.dumps(payload, separators=(",", ":")),
+            headers=headers,
+        )
+        response = connection.getresponse()
+        raw = response.read()
+        if response.status not in (200, 202):
+            raise RuntimeError(
+                "Tunnel ingress returned HTTP {}: {!r}".format(response.status, raw[:1000])
+            )
+        if response.status == 202:
+            return response.status, None
+        try:
+            return response.status, json.loads(raw)
+        except json.JSONDecodeError as error:
+            raise RuntimeError("Tunnel ingress returned invalid JSON: {!r}".format(raw[:1000])) from error
+    finally:
+        connection.close()
+
+
+def get_json(url: str) -> dict:
+    parsed = urlsplit(url)
+    connection = http.client.HTTPConnection(parsed.hostname, parsed.port, timeout=5)
+    try:
+        connection.request("GET", parsed.path or "/")
+        response = connection.getresponse()
+        raw = response.read()
+        if response.status != 200:
+            raise RuntimeError("Tunnel health returned HTTP {}".format(response.status))
+        value = json.loads(raw)
+        if not isinstance(value, dict):
+            raise RuntimeError("Tunnel health response is not a JSON object")
+        return value
+    finally:
+        connection.close()
+
+
+def start_proxy(token: str):
+    binary = Path(CLIENT)
+    if not binary.is_file() or not os.access(binary, os.X_OK):
+        raise RuntimeError("Tunnel Client 0.0.23 binary is missing or not executable: {}".format(CLIENT))
+    env = os.environ.copy()
+    # Keep the per-install MCP token out of argv and CI logs.
+    env["BUDDY_MCP_TEST_AUTHORIZATION"] = "Bearer " + token
+    command = [
+        str(binary), "dev", "proxy",
+        "--mcp-server-url", "http://127.0.0.1:{}/mcp".format(PORT),
+        "--mcp.extra-headers", "Authorization: env:BUDDY_MCP_TEST_AUTHORIZATION",
+        "--health-listen-addr", "127.0.0.1:0",
+        "--print-json",
+    ]
+    log = LOG.open("w", encoding="utf-8")
+    process = subprocess.Popen(
+        command, stdout=subprocess.PIPE, stderr=log, text=True, bufsize=1, env=env
+    )
+    output = ""
+    deadline = time.monotonic() + 45
+    try:
+        if process.stdout is None:
+            raise RuntimeError("Tunnel Client stdout was not created")
+        while time.monotonic() < deadline:
+            if process.poll() is not None:
+                raise RuntimeError("Tunnel Client exited during startup ({}); {}".format(
+                    process.returncode, LOG.read_text(encoding="utf-8")[-5000:]
+                ))
+            ready, _, _ = select.select([process.stdout], [], [], 0.5)
+            if not ready:
+                continue
+            line = process.stdout.readline()
+            if not line:
+                continue
+            output += line
+            try:
+                info = json.loads(output)
+            except json.JSONDecodeError:
+                continue
+            if not isinstance(info, dict) or not info.get("mcp_url"):
+                raise RuntimeError("Tunnel Client printed incomplete proxy information: {!r}".format(info))
+            return process, log, info
+        raise RuntimeError("Timed out waiting for Tunnel Client dev proxy readiness; {}".format(
+            LOG.read_text(encoding="utf-8")[-5000:]
+        ))
+    except Exception:
+        if process.poll() is None:
+            process.terminate()
+            try:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait(timeout=5)
+        log.close()
+        raise
+
+
+def stop_proxy(process, log) -> None:
+    if process.poll() is None:
+        process.terminate()
+        try:
+            process.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait(timeout=5)
+    log.close()
+
+
+def main() -> None:
+    token = read_token()
+    process, log, info = start_proxy(token)
+    try:
+        mcp_url = info["mcp_url"]
+        health_url = info.get("health_url")
+        print("PASS: Tunnel Client 0.0.23 dev proxy started with Buddy MCP as its backend")
+
+        # Exercise the forwarded MCP handshake and its returned JSON-RPC response.
+        status, initialized = post(mcp_url, rpc("initialize", {
+            "protocolVersion": "2025-06-18",
+            "capabilities": {},
+            "clientInfo": {"name": "buddy-tunnel-client-itest", "version": "0.0.23"},
+        }, "tunnel-initialize"))
+        if status != 200 or not isinstance(initialized, dict):
+            raise RuntimeError("Forwarded initialize did not return JSON-RPC")
+        if initialized.get("id") != "tunnel-initialize" or "result" not in initialized:
+            raise RuntimeError("Forwarded initialize lost its id or result: {!r}".format(initialized))
+        if initialized["result"].get("protocolVersion") != "2025-06-18":
+            raise RuntimeError("Forwarded initialize negotiated an unexpected protocol version")
+        print("PASS: Tunnel Client forwarded initialize and returned Buddy's response")
+
+        status, listed = post(mcp_url, rpc("tools/list", request_id="tunnel-tools-list"))
+        tools = listed.get("result", {}).get("tools", []) if isinstance(listed, dict) else []
+        names = [item.get("name") for item in tools]
+        if status != 200 or not names or "read_screen" not in names or "wait" not in names:
+            raise RuntimeError("Forwarded tools/list returned an incomplete catalog: {!r}".format(names))
+        print("PASS: Tunnel Client forwarded tools/list ({} tools)".format(len(names)))
+
+        started = time.monotonic()
+        status, called = post(mcp_url, rpc("tools/call", {
+            "name": "wait", "arguments": {"ms": 250},
+        }, "tunnel-tool-call"), request_id="buddy-tunnel-client-tool-call")
+        elapsed = time.monotonic() - started
+        result = called.get("result", {}) if isinstance(called, dict) else {}
+        if status != 200 or called.get("id") != "tunnel-tool-call" or "error" in called:
+            raise RuntimeError("Forwarded tools/call failed: {!r}".format(called))
+        if result.get("isError") or not result.get("content"):
+            raise RuntimeError("Forwarded tool result was empty or isError: {!r}".format(result))
+        if elapsed < 0.15:
+            raise RuntimeError("Tool call returned too early; execution may have been skipped")
+        print("PASS: Tunnel Client executed Buddy wait tool and returned its result ({:.2f}s)".format(elapsed))
+
+        # Verify the local control-plane poll and response-upload evidence after a real tool call.
+        if not health_url:
+            raise RuntimeError("Tunnel Client did not publish its health URL")
+        health_base = health_url.rsplit("/readyz", 1)[0]
+        control = get_json(health_base + "/health/control-plane")
+        control_details = control.get("details", {})
+        if control.get("status") != "ok" or not control_details.get("last_success"):
+            raise RuntimeError("Tunnel Client control-plane poll was not confirmed: {!r}".format(control))
+        mcp = get_json(health_base + "/health/mcp")
+        if mcp.get("status") != "ok" or mcp.get("state") in ("", "not_observed"):
+            raise RuntimeError("Tunnel Client MCP discovery was not confirmed: {!r}".format(mcp))
+        delivery = get_json(health_base + "/health/response-delivery")
+        delivery_details = delivery.get("details", {})
+        if delivery.get("status") != "ok" or delivery_details.get("accepted", 0) < 1:
+            raise RuntimeError("Tunnel Client response upload was not accepted: {!r}".format(delivery))
+        print("PASS: control-plane poll, MCP discovery and accepted response delivery are confirmed")
+    finally:
+        stop_proxy(process, log)
+
+
+if __name__ == "__main__":
+    main()
