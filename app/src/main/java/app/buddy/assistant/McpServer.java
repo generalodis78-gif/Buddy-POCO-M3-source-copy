@@ -760,7 +760,13 @@ final class McpServer {
                             );
                     if (decision != null && decision.replay != null) {
                         Log.i(TAG, "tool-replay correlation=" + correlation + " name=" + name);
-                        return new JSONObject(decision.replay.toString()).put("id", id);
+                        JSONObject replay = new JSONObject(decision.replay.toString()).put("id", id);
+                        JSONObject replayResult = replay.optJSONObject("result");
+                        if (replayResult != null) {
+                            if (modern) replayResult.put("resultType", "complete");
+                            else replayResult.remove("resultType");
+                        }
+                        return replay;
                     }
                     if (decision != null && !decision.execute) {
                         Log.w(TAG, "tool-deduplicated correlation=" + correlation
