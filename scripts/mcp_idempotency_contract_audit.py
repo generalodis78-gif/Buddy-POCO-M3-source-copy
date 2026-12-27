@@ -21,7 +21,10 @@ assert 'if (modern) replayResult.put("resultType", "complete");' in server
 assert 'else replayResult.remove("resultType");' in server
 assert 'JSONObject actionParams = new JSONObject()' in server
 assert 'McpOperationCache.fingerprint("tools/call", actionParams)' in server
-assert 'McpOperationCache.fingerprint("tools/call", params)' not in server
+assert 'params.has("_meta")' in server
+assert 'McpOperationCache.fingerprint("tools/call", params)' in server
+assert "String legacyFingerprint" in cache
+assert "legacyFingerprint.equals(previousFingerprint)" in cache
 assert 'MODERN_PROTOCOL = "2026-07-28"' in server
 assert 'case "server/discover":' in server
 assert "modernSelfContained(params)" in server
@@ -79,6 +82,7 @@ assert "for (String runToken : RUNS.keySet()) McpOperationCache.revokeScope(runT
 
 print("PASS: modern 2026-07-28 self-contained server/discover, tools/list and tools/call coexist with legacy MCP")
 print("PASS: MCP _meta is excluded while legacy parameter ordering/fingerprints remain upgrade-compatible")
+print("PASS: build284 full-params cache records have a safe one-version replay migration fallback")
 print("PASS: cached tool replay is re-enveloped for the current legacy or modern protocol")
 print("PASS: Tunnel request ids scope idempotency and correlation without exposing credentials")
 print("PASS: completed responses replay; interrupted/oversized operations are never silently re-executed")
