@@ -13,6 +13,12 @@ assert 'healthJson("/health/response-delivery")' in tunnel
 assert 'lastSuccess != null && lastSuccess != JSONObject.NULL' in tunnel, (
     "External connectivity must require an observed successful control-plane poll"
 )
+assert 'String controlState = control.optString("state", "");' in tunnel
+assert 'boolean pollerActive = "idle".equals(controlState) || "polling".equals(controlState);' in tunnel, (
+    "A historical successful poll must not establish readiness after the poller stops or becomes backpressured"
+)
+assert '"stopped".equals(controlState)' in tunnel
+assert '"backpressured".equals(controlState)' in tunnel
 assert 'accepted < 1L' in tunnel and '"accepted".equals(deliveryState)' in tunnel, (
     "Connected and ready must require a successfully accepted response upload"
 )
@@ -44,5 +50,7 @@ assert 'state = "Recovering Tunnel";' in tunnel, (
     "Unexpected Tunnel process exits must be visible as bounded recovery, not a false ready state"
 )
 
+print("PASS: Tunnel readiness requires an active poller, not only a historical successful poll")
+print("PASS: stopped and backpressured control-plane states cannot be reported as fully ready")
 print("PASS: Tunnel status distinguishes process, local readiness, external polling, MCP and accepted response delivery")
 print("PASS: unexpected Tunnel exits use single-flight bounded exponential recovery; explicit stop cancels retries")
