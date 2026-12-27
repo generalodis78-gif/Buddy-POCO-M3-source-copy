@@ -219,20 +219,32 @@ def main() -> None:
             raise RuntimeError("Tool call returned too early; execution may have been skipped")
         print("PASS: Tunnel Client executed Buddy wait tool and returned its result ({:.2f}s)".format(elapsed))
 
+        status, screen = post(mcp_url, rpc("tools/call", {
+            "name": "read_screen", "arguments": {},
+        }, "tunnel-read-screen"), request_id="buddy-tunnel-client-read-screen")
+        screen_result = screen.get("result", {}) if isinstance(screen, dict) else {}
+        screen_text = " ".join(
+            item.get("text", "") for item in screen_result.get("content", [])
+            if isinstance(item, dict)
+        )
+        if status != 200 or screen.get("id") != "tunnel-read-screen" or screen_result.get("isError") or not screen_text.strip():
+            raise RuntimeError("Tunnel Client read_screen did not return a real device result: {!r}".format(screen))
+        print("PASS: Tunnel Client executed read_screen on the Android device and returned screen content")
+
         # Verify the local control-plane poll and response-upload evidence after a real tool call.
         if not health_url:
             raise RuntimeError("Tunnel Client did not publish its health URL")
         health_base = health_url.rsplit("/readyz", 1)[0]
         control = get_json(health_base + "/health/control-plane")
         control_details = control.get("details", {})
-        if control.get("status") != "ok" or not control_details.get("last_success"):
+        if control.get("status") != "ok" or control.get("state") not in ("idle", "polling") or not control_details.get("last_success"):
             raise RuntimeError("Tunnel Client control-plane poll was not confirmed: {!r}".format(control))
         mcp = get_json(health_base + "/health/mcp")
         if mcp.get("status") != "ok" or mcp.get("state") in ("", "not_observed"):
             raise RuntimeError("Tunnel Client MCP discovery was not confirmed: {!r}".format(mcp))
         delivery = get_json(health_base + "/health/response-delivery")
         delivery_details = delivery.get("details", {})
-        if delivery.get("status") != "ok" or delivery_details.get("accepted", 0) < 1:
+        if delivery.get("status") != "ok" or delivery.get("state") != "accepted" or delivery_details.get("accepted", 0) < 1:
             raise RuntimeError("Tunnel Client response upload was not accepted: {!r}".format(delivery))
         print("PASS: control-plane poll, MCP discovery and accepted response delivery are confirmed")
     finally:
