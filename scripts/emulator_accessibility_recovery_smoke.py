@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Exercise API 29 Accessibility recovery through a persistent shell-UID helper."""
 import atexit
+import concurrent.futures
+import http.client
+import json
 import socket
 import shlex
 import subprocess
@@ -137,7 +140,48 @@ if not helper_ready:
 buddy_pid = adb("shell", "pidof", PACKAGE, check=False).split()
 if not buddy_pid or not buddy_pid[0].isdigit():
     raise SystemExit("FAIL: Buddy app process was not running before the crash test")
-adb("shell", "am", "crash", PACKAGE, check=False)
+# Start a deliberately long safe tool call, wait until its durable "running" marker exists,
+# then crash Buddy. A retry after recovery must be rejected as outcome-unknown, not re-executed.
+interrupted_body = json.dumps({
+    "jsonrpc": "2.0",
+    "id": "idem-interrupted-1",
+    "method": "tools/call",
+    "params": {"name": "wait", "arguments": {"ms": 5000}},
+})
+interrupted_headers = {
+    "Authorization": "Bearer " + mcp_token,
+    "Content-Type": "application/json",
+    "Accept": "application/json",
+    "X-Request-Id": "buddy-contract-idempotency-interrupted",
+}
+
+def issue_interrupted_call():
+    connection = http.client.HTTPConnection("127.0.0.1", 18765, timeout=10)
+    connection.request("POST", "/mcp", body=interrupted_body, headers=interrupted_headers)
+    response = connection.getresponse()
+    data = response.read()
+    connection.close()
+    return response.status, data
+
+with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
+    interrupted_future = executor.submit(issue_interrupted_call)
+    running_marker = False
+    marker_deadline = time.time() + 4
+    while time.time() < marker_deadline:
+        operation_store = run_as("cat shared_prefs/mcp_operations.xml 2>/dev/null")
+        if "running" in operation_store:
+            running_marker = True
+            break
+        time.sleep(0.1)
+    if not running_marker:
+        raise SystemExit("FAIL: MCP did not persist the in-flight operation marker before execution")
+    adb("shell", "am", "crash", PACKAGE, check=False)
+    try:
+        interrupted_future.result(timeout=5)
+    except Exception:
+        # The client connection is expected to close when Android kills the MCP process.
+        pass
+
 crash_deadline = time.time() + 15
 restarted_pid = buddy_pid[0]
 while time.time() < crash_deadline:
@@ -226,3 +270,108 @@ if SERVICE not in enabled or sentinel not in enabled or "hasBound=true" not in s
 
 print("PASS: shell-UID helper rebound an already-listed Android 10 Accessibility service and preserved the other entry")
 print("PASS: shell-UID helper restored Android 10 Accessibility; BuddyService hasBound=true")
+
+# The MCP result cache must survive both the app-process crash and force-stop/rebind above.
+replay_body = json.dumps({
+    "jsonrpc": "2.0",
+    "id": "idem-persisted-1",
+    "method": "tools/call",
+    "params": {"name": "wait", "arguments": {"ms": 350}},
+})
+replay_headers = {
+    "Authorization": "Bearer " + mcp_token,
+    "Content-Type": "application/json",
+    "Accept": "application/json",
+    "X-Request-Id": "buddy-contract-idempotency-persisted",
+}
+# A TCP handshake only proves that a socket was briefly bound. Require a real,
+# authenticated JSON-RPC response before testing the persisted tool replay.
+mcp_ready = False
+last_probe_error = "no authenticated response"
+ready_body = json.dumps({
+    "jsonrpc": "2.0",
+    "id": "recovery-ready",
+    "method": "ping",
+})
+ready_headers = {
+    "Authorization": "Bearer " + mcp_token,
+    "Content-Type": "application/json",
+    "Accept": "application/json",
+}
+for attempt in range(30):
+    connection = http.client.HTTPConnection("127.0.0.1", 18765, timeout=3)
+    try:
+        connection.request("POST", "/mcp", body=ready_body, headers=ready_headers)
+        probe_response = connection.getresponse()
+        probe_body = probe_response.read()
+        if probe_response.status == 200:
+            probe_payload = json.loads(probe_body)
+            if probe_payload.get("id") == "recovery-ready" and isinstance(probe_payload.get("result"), dict):
+                mcp_ready = True
+                break
+            last_probe_error = "unexpected JSON-RPC ping response: " + repr(probe_payload)
+        else:
+            last_probe_error = "authenticated ping returned HTTP " + str(probe_response.status)
+    except (OSError, http.client.HTTPException, json.JSONDecodeError) as error:
+        last_probe_error = type(error).__name__ + ": " + str(error)
+    finally:
+        connection.close()
+    time.sleep(1)
+if not mcp_ready:
+    print("MCP authenticated-readiness failure: " + last_probe_error)
+    print("MCP listener diagnostics:")
+    print(adb("shell", "cat", "/proc/net/tcp", "/proc/net/tcp6", check=False)[-8000:])
+    print("Buddy process diagnostics:")
+    print(adb("shell", "pidof", PACKAGE, check=False))
+    print(adb("shell", "dumpsys", "activity", "services", PACKAGE, check=False)[-8000:])
+    print("Buddy MCP and lifecycle logs:")
+    print(adb("logcat", "-d", "-s", "BuddyMcp:I", "BuddyMcp:W", "BuddyMcp:E",
+              "BuddyService:I", "BuddyService:W", "BuddyService:E",
+              "BuddyApp:I", "BuddyApp:W", "BuddyApp:E"))
+    raise SystemExit("FAIL: authenticated MCP ping did not return after Accessibility recovery")
+started = time.monotonic()
+connection = http.client.HTTPConnection("127.0.0.1", 18765, timeout=10)
+try:
+    connection.request("POST", "/mcp", body=replay_body, headers=replay_headers)
+    response = connection.getresponse()
+    response_body = response.read()
+except (OSError, http.client.HTTPException) as error:
+    print("Persistent MCP replay transport failure: " + type(error).__name__ + ": " + str(error))
+    print(adb("logcat", "-d", "-s", "BuddyMcp:I", "BuddyMcp:W", "BuddyMcp:E",
+              "BuddyService:I", "BuddyService:W", "BuddyService:E"))
+    raise SystemExit("FAIL: authenticated MCP was ready but the persisted replay connection closed") from error
+finally:
+    connection.close()
+replay_duration = time.monotonic() - started
+if response.status != 200:
+    raise SystemExit("FAIL: persistent MCP replay returned HTTP {}".format(response.status))
+try:
+    replay = json.loads(response_body)
+except json.JSONDecodeError as error:
+    raise SystemExit("FAIL: persistent MCP replay returned invalid JSON: {}".format(error))
+if replay.get("id") != "idem-persisted-1" or "result" not in replay:
+    raise SystemExit("FAIL: MCP did not replay the completed operation after process restart: {!r}".format(replay))
+if replay_duration > 0.5:
+    raise SystemExit("FAIL: MCP re-executed the persisted operation instead of replaying it ({:.2f}s)".format(replay_duration))
+print("PASS: completed MCP operation was replayed after Buddy process crash and force-stop without re-execution")
+
+# The in-flight operation was killed with the process. Its durable running marker must block retries.
+interrupted_headers["X-Request-Id"] = "buddy-contract-idempotency-interrupted"
+started = time.monotonic()
+connection = http.client.HTTPConnection("127.0.0.1", 18765, timeout=10)
+connection.request("POST", "/mcp", body=interrupted_body, headers=interrupted_headers)
+response = connection.getresponse()
+interrupted_response_body = response.read()
+connection.close()
+retry_duration = time.monotonic() - started
+if response.status != 200:
+    raise SystemExit("FAIL: interrupted MCP operation retry returned HTTP {}".format(response.status))
+try:
+    interrupted_retry = json.loads(interrupted_response_body)
+except json.JSONDecodeError as error:
+    raise SystemExit("FAIL: interrupted operation retry returned invalid JSON: {}".format(error))
+if interrupted_retry.get("error", {}).get("code") != -32003:
+    raise SystemExit("FAIL: interrupted operation was not marked outcome-unknown: {!r}".format(interrupted_retry))
+if retry_duration > 0.5:
+    raise SystemExit("FAIL: interrupted MCP operation was re-executed after restart ({:.2f}s)".format(retry_duration))
+print("PASS: interrupted MCP operation was not repeated after Buddy process crash and force-stop")
