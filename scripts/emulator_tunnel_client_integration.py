@@ -105,10 +105,10 @@ def start_proxy(token: str):
     env = os.environ.copy()
     # Keep the per-install MCP token out of argv and CI logs.
     env["BUDDY_MCP_TEST_AUTHORIZATION"] = "Bearer " + token
+    env["MCP_EXTRA_HEADERS"] = "Authorization: env:BUDDY_MCP_TEST_AUTHORIZATION"
     command = [
         str(binary), "dev", "proxy",
         "--mcp-server-url", "http://127.0.0.1:{}/mcp".format(PORT),
-        "--mcp.extra-headers", "Authorization: env:BUDDY_MCP_TEST_AUTHORIZATION",
         "--health-listen-addr", "127.0.0.1:0",
         "--print-json",
     ]
