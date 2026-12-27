@@ -176,14 +176,6 @@ def main() -> None:
         health_url = info.get("health_url")
         print("PASS: Tunnel Client 0.0.23 dev proxy started with Buddy MCP as its backend")
 
-        status, notification = post(
-            "http://127.0.0.1:{}/mcp".format(PORT),
-            {"jsonrpc": "2.0", "method": "notifications/initialized"}, auth=token,
-        )
-        if status != 202 or notification is not None:
-            raise RuntimeError("Buddy notifications/initialized must return HTTP 202 without a JSON-RPC body")
-        print("PASS: notifications/initialized is accepted without a JSON-RPC response")
-
         # Exercise the forwarded MCP handshake and its returned JSON-RPC response.
         status, initialized = post(mcp_url, rpc("initialize", {
             "protocolVersion": "2025-06-18",
@@ -197,6 +189,14 @@ def main() -> None:
         if initialized["result"].get("protocolVersion") != "2025-06-18":
             raise RuntimeError("Forwarded initialize negotiated an unexpected protocol version")
         print("PASS: Tunnel Client forwarded initialize and returned Buddy's response")
+
+        status, notification = post(
+            "http://127.0.0.1:{}/mcp".format(PORT),
+            {"jsonrpc": "2.0", "method": "notifications/initialized"}, auth=token,
+        )
+        if status != 202 or notification is not None:
+            raise RuntimeError("Buddy notifications/initialized must return HTTP 202 without a JSON-RPC body")
+        print("PASS: notifications/initialized is accepted without a JSON-RPC response")
 
         status, listed = post(mcp_url, rpc("tools/list", request_id="tunnel-tools-list"))
         tools = listed.get("result", {}).get("tools", []) if isinstance(listed, dict) else []
