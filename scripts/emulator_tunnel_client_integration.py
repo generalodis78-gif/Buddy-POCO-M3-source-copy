@@ -213,17 +213,42 @@ def main() -> None:
         print("PASS: modern tools/list returns the complete Buddy catalog ({} tools)".format(len(modern_names)))
 
         modern_call_params = dict(modern_params)
-        modern_call_params.update({"name": "wait", "arguments": {"ms": 250}})
+        modern_call_params["_meta"] = dict(modern_params["_meta"])
+        modern_call_params["_meta"]["progressToken"] = "retry-metadata-one"
+        modern_call_params.update({"name": "wait", "arguments": {"ms": 700}})
+        first_call_started = time.monotonic()
         status, modern_called = post(
             mcp_url, rpc("tools/call", modern_call_params, "modern-tool-call"),
             request_id="buddy-modern-tool-call",
         )
+        first_call_elapsed = time.monotonic() - first_call_started
         modern_result = modern_called.get("result", {}) if isinstance(modern_called, dict) else {}
         if status != 200 or modern_called.get("error") or modern_result.get("resultType") != "complete":
             raise RuntimeError("Modern tools/call failed: {!r}".format(modern_called))
         if modern_result.get("isError") or not modern_result.get("content"):
             raise RuntimeError("Modern tools/call returned an empty/error result: {!r}".format(modern_result))
-        print("PASS: modern tools/call executes Buddy wait and returns a complete result")
+        if first_call_elapsed < 0.55:
+            raise RuntimeError("Modern wait action returned too quickly to verify replay timing")
+
+        # Retry the same action and X-Request-Id with refreshed protocol metadata.
+        # Metadata is not part of the action fingerprint; the completed result must replay.
+        retry_params = dict(modern_call_params)
+        retry_params["_meta"] = dict(modern_call_params["_meta"])
+        retry_params["_meta"]["progressToken"] = "retry-metadata-two"
+        retry_started = time.monotonic()
+        retry_status, retry_response = post(
+            mcp_url, rpc("tools/call", retry_params, "modern-tool-call-retry"),
+            request_id="buddy-modern-tool-call",
+        )
+        retry_elapsed = time.monotonic() - retry_started
+        retry_result = retry_response.get("result", {}) if isinstance(retry_response, dict) else {}
+        if retry_status != 200 or retry_response.get("error") or retry_response.get("id") != "modern-tool-call-retry":
+            raise RuntimeError("Modern tools/call retry failed: {!r}".format(retry_response))
+        if retry_result.get("resultType") != "complete" or retry_result.get("isError"):
+            raise RuntimeError("Modern tools/call retry returned an invalid replay: {!r}".format(retry_result))
+        if retry_elapsed > 0.45:
+            raise RuntimeError("Modern tools/call retry executed again instead of replaying ({:.2f}s)".format(retry_elapsed))
+        print("PASS: modern tools/call executes once and replays across changed _meta ({:.2f}s first, {:.2f}s retry)".format(first_call_elapsed, retry_elapsed))
 
         # Keep the original 2025-06-18 initialize/initialized path unchanged.
         status, initialized = post(mcp_url, rpc("initialize", {
