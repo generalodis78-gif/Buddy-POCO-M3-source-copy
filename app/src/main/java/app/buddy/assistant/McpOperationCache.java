@@ -71,6 +71,12 @@ final class McpOperationCache {
     }
 
     static Decision begin(String callerToken, String requestKey, String fingerprint) {
+        return begin(callerToken, requestKey, fingerprint, null);
+    }
+
+    // legacyFingerprint permits a safe one-version migration from build284's
+    // full-params fingerprint when the previous request carried MCP _meta.
+    static Decision begin(String callerToken, String requestKey, String fingerprint, String legacyFingerprint) {
         if (callerToken == null || callerToken.isEmpty() || requestKey == null || requestKey.isEmpty()) {
             return Decision.execute(null);
         }
@@ -102,7 +108,9 @@ final class McpOperationCache {
                             && !"running".equals(previousState)) {
                         store.edit().remove(key).commit();
                     } else {
-                        if (!fingerprint.equals(previous.optString("fingerprint", ""))) {
+                        String previousFingerprint = previous.optString("fingerprint", "");
+                        if (!fingerprint.equals(previousFingerprint)
+                                && (legacyFingerprint == null || !legacyFingerprint.equals(previousFingerprint))) {
                             ACTIVE.remove(key);
                             return Decision.error(-32600,
                                     "This request identifier was already used for a different operation.");
