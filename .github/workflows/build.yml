@@ -501,24 +501,8 @@ jobs:
           path: dist
 
       - name: Run Android 10 x86_64 emulator and network-port diagnostics
-        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
-        timeout-minutes: 24
-        env:
-          ANDROID_I_WANT_MY_TCG: "yes"
-          BUDDY_DISPLAY_PARSER_CLASSPATH: /tmp/buddy-display-parser-tests
-        with:
-          api-level: 29
-          target: default
-          arch: x86_64
-          profile: pixel_2
-          emulator-boot-timeout: 300
-          cores: 4
-          ram-size: 4096
-          heap-size: 512
-          emulator-options: -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect
-          disable-animations: true
-          script: |
-            bash scripts/run_android10_emulator_smoke.sh
+        timeout-minutes: 28
+        run: bash scripts/run_android10_emulator_ci.sh
 
       - name: Upload Android 10 emulator diagnostics
         if: always()
