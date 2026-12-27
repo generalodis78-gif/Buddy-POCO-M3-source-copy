@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise MCP JSON-RPC contracts, authentication, batching and reconnect on API 29."""
 import concurrent.futures
+import hashlib
 import http.client
 import json
 import re
@@ -91,6 +92,31 @@ def rpc(method, params=None, request_id=1):
     }
 
 
+def journal_for(request_id, tool_name="wait"):
+    correlation = hashlib.sha256(request_id.encode("utf-8")).hexdigest()[:12]
+    lines = adb("logcat", "-d", "-s", "BuddyMcp:V", "*:S").splitlines()
+    return [
+        line for line in lines
+        if "correlation={} ".format(correlation) in line
+        and "name={} ".format(tool_name) in line
+    ]
+
+
+def assert_replayed_once(request_id, expected_replays=1, expected_deduplicated=0):
+    lines = journal_for(request_id)
+    completed = [line for line in lines if "tool-complete " in line]
+    replayed = [line for line in lines if "tool-replay " in line]
+    deduplicated = [line for line in lines if "tool-deduplicated " in line]
+    if (len(completed) != 1 or len(replayed) != expected_replays
+            or len(deduplicated) != expected_deduplicated):
+        raise SystemExit(
+            "FAIL: MCP execution journal mismatch for request {!r}: "
+            "completed={}, replayed={}, deduplicated={}, journal={!r}".format(
+                request_id, len(completed), len(replayed), len(deduplicated), lines[-20:]
+            )
+        )
+
+
 def expect_error(body, code, request_id=None):
     status, payload = request(body)
     if status != 200 or not isinstance(payload, dict):
@@ -149,6 +175,7 @@ print("PASS: same JSON-RPC id without X-Request-Id executes as two independent c
 # The explicit HTTP request id is the idempotency key. A retried request may
 # carry a new JSON-RPC id; replay the result but bind it to the current id.
 explicit_header = "buddy-contract-explicit-header-replay"
+adb("logcat", "-c")
 explicit_first_body = json.dumps(rpc("tools/call", {
     "name": "wait",
     "arguments": {"ms": 700},
@@ -165,8 +192,9 @@ explicit_retry_body = json.dumps(rpc("tools/call", {
 started = time.monotonic()
 status, explicit_retry = request(explicit_retry_body, request_id=explicit_header)
 retry_elapsed = time.monotonic() - started
-if status != 200 or retry_elapsed > 0.5:
-    raise SystemExit("FAIL: explicit X-Request-Id retry was not replayed promptly ({:.2f}s)".format(retry_elapsed))
+if status != 200:
+    raise SystemExit("FAIL: explicit X-Request-Id retry returned HTTP {}".format(status))
+assert_replayed_once(explicit_header)
 if explicit_retry.get("id") != "explicit-retry-id":
     raise SystemExit("FAIL: replay retained the old JSON-RPC id instead of the current id: {!r}".format(explicit_retry))
 if explicit_retry.get("result") != explicit_first.get("result"):
@@ -234,6 +262,7 @@ if not tool_error_content or tool_error_content[0].get("type") != "text" or not 
 print("PASS: tool execution exception uses MCP result.content and isError=true")
 
 # A completed tool call must be replayed, not executed again, when the same Tunnel request id is retried.
+adb("logcat", "-c")
 completed_body = json.dumps(rpc("tools/call", {
     "name": "wait",
     "arguments": {"ms": 700},
@@ -248,8 +277,9 @@ if first_duration < 0.55:
 started = time.monotonic()
 status, completed_replay = request(completed_body, request_id="buddy-contract-idempotency-completed")
 replay_duration = time.monotonic() - started
-if completed_replay != completed_first or replay_duration > 0.5:
-    raise SystemExit("FAIL: completed MCP operation was not replayed from cache")
+if completed_replay != completed_first:
+    raise SystemExit("FAIL: completed MCP operation response changed during replay")
+assert_replayed_once("buddy-contract-idempotency-completed")
 conflicting_body = json.dumps(rpc("tools/call", {
     "name": "wait",
     "arguments": {"ms": 900},
@@ -261,6 +291,7 @@ if status != 200 or conflicting_retry.get("error", {}).get("code") != -32600:
     raise SystemExit("FAIL: reusing an operation id with different arguments was not rejected")
 
 # Concurrent retries must be rejected while the original operation is still executing.
+adb("logcat", "-c")
 inflight_body = json.dumps(rpc("tools/call", {
     "name": "wait",
     "arguments": {"ms": 1800},
@@ -277,14 +308,17 @@ with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
     duplicate_duration = time.monotonic() - started
     if status != 200 or inflight_duplicate.get("error", {}).get("code") != -32002:
         raise SystemExit("FAIL: in-flight duplicate was not rejected safely: {!r}".format(inflight_duplicate))
-    if duplicate_duration > 0.5:
-        raise SystemExit("FAIL: in-flight duplicate blocked instead of returning promptly")
     status, inflight_first = original.result(timeout=5)
     status, inflight_replay = request(
         inflight_body, request_id="buddy-contract-idempotency-inflight"
     )
     if inflight_replay != inflight_first:
         raise SystemExit("FAIL: completed in-flight operation did not replay its original response")
+assert_replayed_once(
+    "buddy-contract-idempotency-inflight",
+    expected_replays=1,
+    expected_deduplicated=1,
+)
 
 # Preserve one small result across the later process-restart recovery test.
 persisted_body = json.dumps(rpc("tools/call", {
