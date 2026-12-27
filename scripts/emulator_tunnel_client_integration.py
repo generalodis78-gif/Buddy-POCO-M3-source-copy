@@ -250,6 +250,24 @@ def main() -> None:
             raise RuntimeError("Modern tools/call retry executed again instead of replaying ({:.2f}s)".format(retry_elapsed))
         print("PASS: modern tools/call executes once and replays across changed _meta ({:.2f}s first, {:.2f}s retry)".format(first_call_elapsed, retry_elapsed))
 
+        # The same action/request id may be retried after a client protocol change.
+        # The cached action is replayed, but the response envelope must match legacy.
+        legacy_replay_started = time.monotonic()
+        legacy_replay_status, legacy_replay = post(
+            mcp_url,
+            rpc("tools/call", {"name": "wait", "arguments": {"ms": 700}}, "legacy-tool-call-replay"),
+            request_id="buddy-modern-tool-call",
+        )
+        legacy_replay_elapsed = time.monotonic() - legacy_replay_started
+        legacy_replay_result = legacy_replay.get("result", {}) if isinstance(legacy_replay, dict) else {}
+        if legacy_replay_status != 200 or legacy_replay.get("error") or legacy_replay.get("id") != "legacy-tool-call-replay":
+            raise RuntimeError("Legacy replay of modern action failed: {!r}".format(legacy_replay))
+        if "resultType" in legacy_replay_result or legacy_replay_result.get("isError") or not legacy_replay_result.get("content"):
+            raise RuntimeError("Legacy replay kept an incompatible modern result envelope: {!r}".format(legacy_replay_result))
+        if legacy_replay_elapsed > 0.45:
+            raise RuntimeError("Cross-protocol replay executed the action again ({:.2f}s)".format(legacy_replay_elapsed))
+        print("PASS: cached modern action replays with the legacy response shape ({:.2f}s)".format(legacy_replay_elapsed))
+
         # Keep the original 2025-06-18 initialize/initialized path unchanged.
         status, initialized = post(mcp_url, rpc("initialize", {
             "protocolVersion": "2025-06-18",
