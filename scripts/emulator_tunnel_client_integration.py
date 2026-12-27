@@ -266,7 +266,7 @@ def main() -> None:
         if retry_result.get("resultType") != "complete" or retry_result.get("isError"):
             raise RuntimeError("Modern tools/call retry returned an invalid replay: {!r}".format(retry_result))
         execution_log = adb(
-            "logcat", "-d", "-s", "BuddyMcp:I", "BuddyMcp:W", "*:S"
+            "logcat", "-d", "-s", "BuddyMcp:V", "*:S"
         )
         correlation_lines = [
             line for line in execution_log.splitlines()
@@ -302,7 +302,7 @@ def main() -> None:
         if "resultType" in legacy_replay_result or legacy_replay_result.get("isError") or not legacy_replay_result.get("content"):
             raise RuntimeError("Legacy replay kept an incompatible modern result envelope: {!r}".format(legacy_replay_result))
         legacy_log = adb(
-            "logcat", "-d", "-s", "BuddyMcp:I", "BuddyMcp:W", "*:S"
+            "logcat", "-d", "-s", "BuddyMcp:V", "*:S"
         )
         legacy_lines = [
             line for line in legacy_log.splitlines()
