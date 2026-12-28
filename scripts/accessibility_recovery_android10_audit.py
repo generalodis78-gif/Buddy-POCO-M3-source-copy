@@ -3,6 +3,7 @@
 from pathlib import Path
 
 source = Path("app/src/main/java/app/buddy/assistant/BuddyService.java").read_text(encoding="utf-8")
+app_source = Path("app/src/main/java/app/buddy/assistant/BuddyApp.java").read_text(encoding="utf-8")
 
 assert "if (android.os.Build.VERSION.SDK_INT < 30)" in source, "Android 10 fallback must be explicit"
 fallback = source.split("private static boolean stoppedFromOutside(Context c)", 1)[1].split(
@@ -47,11 +48,27 @@ assert "sleep 1" in helper and "enabled_accessibility_services" in helper, (
 assert "Prefs.setAccessWanted(c, true)" in helper, (
     "Successful recovery must restore the durable user-enabled marker after onUnbind"
 )
-assert "ACCESS_WATCHDOG_MS = 60_000L" in Path("app/src/main/java/app/buddy/assistant/BuddyApp.java").read_text(encoding="utf-8"), (
+assert "ACCESS_STARTUP_GRACE_MS = 15_000L" in app_source, (
+    "Initial recovery must wait for Android's normal Accessibility binding window"
+)
+assert "postDelayed(initialAccessibilityRecovery, ACCESS_STARTUP_GRACE_MS)" in app_source, (
+    "Application startup must defer recovery instead of racing onServiceConnected"
+)
+on_create = app_source.split("public void onCreate()", 1)[1].split("static Context context()", 1)[0]
+assert "BuddyService.restoreAccess(this)" not in on_create, (
+    "Application.onCreate must not rewrite the enabled-service list before Accessibility binds"
+)
+assert "recoveryHandler.removeCallbacks(app.initialAccessibilityRecovery)" in app_source, (
+    "A successful Accessibility bind must cancel the pending startup recovery"
+)
+assert "BuddyApp.accessibilityConnected();" in source, (
+    "BuddyService must notify the application after publishing its live Accessibility instance"
+)
+assert "ACCESS_WATCHDOG_MS = 60_000L" in app_source, (
     "Application watchdog must recheck the Accessibility binding periodically"
 )
-assert "BuddyService.get() == null" in Path("app/src/main/java/app/buddy/assistant/BuddyApp.java").read_text(encoding="utf-8"), (
+assert "BuddyService.get() == null" in app_source, (
     "Watchdog must only recover when no live Accessibility instance exists"
 )
 
-print("PASS: Android 10 recovery is opt-in, bounded, preserves other services, and records Accessibility lifecycle")
+print("PASS: Android 10 recovery is bounded, preserves other services, avoids startup rebind races, and records lifecycle")
