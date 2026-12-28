@@ -12,7 +12,20 @@ public class BuddyApp extends Application {
     private static Context ctx;
     private final Handler recoveryHandler = new Handler(Looper.getMainLooper());
     private final AtomicBoolean recoveryRunning = new AtomicBoolean(false);
+    private static final long ACCESS_STARTUP_GRACE_MS = 15_000L;
     private static final long ACCESS_WATCHDOG_MS = 60_000L;
+
+    /**
+     * Application.onCreate runs before Android calls AccessibilityService.onServiceConnected.
+     * Do not rewrite the enabled-service list during that normal binding window.
+     */
+    private final Runnable initialAccessibilityRecovery = () -> {
+        if (BuddyService.get() != null) {
+            android.util.Log.i("BuddyApp", "Accessibility startup recovery skipped: service connected");
+            return;
+        }
+        recoverAccessibility("startup");
+    };
 
     private final Runnable accessibilityWatchdog = new Runnable() {
         @Override
@@ -20,29 +33,45 @@ public class BuddyApp extends Application {
             // Accessibility is the owner of the MCP runtime. If Android left Buddy enabled but the service
             // instance disappeared, run the bounded recovery checks without rewriting an already-enabled service list. Never revive it after
             // BuddyService.onUnbind() recorded an explicit user disable.
-            if (Prefs.accessWanted(BuddyApp.this) && BuddyService.get() == null
-                    && recoveryRunning.compareAndSet(false, true)) {
-                new Thread(() -> {
-                    try {
-                        BuddyService.restoreAccess(BuddyApp.this);
-                    } catch (Throwable error) {
-                        android.util.Log.e("BuddyApp", "Accessibility watchdog recovery failed", error);
-                    } finally {
-                        recoveryRunning.set(false);
-                    }
-                }, "buddy-access-watchdog").start();
+            if (Prefs.accessWanted(BuddyApp.this) && BuddyService.get() == null) {
+                recoverAccessibility("watchdog");
             }
             recoveryHandler.postDelayed(this, ACCESS_WATCHDOG_MS);
         }
     };
 
+    private void recoverAccessibility(String source) {
+        if (!Prefs.accessWanted(this) || BuddyService.get() != null
+                || !recoveryRunning.compareAndSet(false, true)) return;
+        new Thread(() -> {
+            try {
+                android.util.Log.i("BuddyApp", "Accessibility recovery check started: " + source);
+                BuddyService.restoreAccess(BuddyApp.this);
+            } catch (Throwable error) {
+                android.util.Log.e("BuddyApp", "Accessibility " + source + " recovery failed", error);
+            } finally {
+                recoveryRunning.set(false);
+            }
+        }, "buddy-access-" + source).start();
+    }
+
+    /** Called after BuddyService has published its live instance. */
+    static void accessibilityConnected() {
+        Context current = ctx;
+        if (current instanceof BuddyApp) {
+            BuddyApp app = (BuddyApp) current;
+            app.recoveryHandler.removeCallbacks(app.initialAccessibilityRecovery);
+            android.util.Log.i("BuddyApp", "Accessibility startup recovery cancelled: service connected");
+        }
+    }
+
     @Override
     public void onCreate() {
         super.onCreate();
         ctx = this;
-        // Buddy starts (opened, or woken by the phone after a restart or an update): its accessibility service, if
-        // Android dropped it and Buddy may put it back.
-        BuddyService.restoreAccess(this);
+        // Application.onCreate precedes AccessibilityService.onServiceConnected. Give Android
+        // time to complete its normal bind before any recovery code can remove/re-add the service.
+        recoveryHandler.postDelayed(initialAccessibilityRecovery, ACCESS_STARTUP_GRACE_MS);
         // Keep checking while the app process remains alive. This records a bounded recovery diagnostic if Android
         // leaves Buddy enabled but does not restore its binding; it never overrides an explicit user disable.
         recoveryHandler.postDelayed(accessibilityWatchdog, ACCESS_WATCHDOG_MS);
