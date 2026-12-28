@@ -622,7 +622,7 @@ public class BuddyService extends AccessibilityService implements McpServer.Hand
                 not("the helper answered " + r[0].trim() + " " + r[1].trim());
                 if (instance != null || "3".equals(r[0].trim())) return;
                 if ("0".equals(r[0].trim())) {
-                    // onUnbind may clear this marker during the temporary remove/re-add cycle.
+                    // Reassert the marker after a successful helper transaction; onUnbind preserves it during controlled recovery.
                     Prefs.setAccessWanted(c, true);
                     Prefs.setAccessRestoredAt(c, System.currentTimeMillis());
                     restoredAt = android.os.SystemClock.uptimeMillis();
