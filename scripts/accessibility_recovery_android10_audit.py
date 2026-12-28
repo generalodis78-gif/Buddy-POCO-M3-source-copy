@@ -64,6 +64,19 @@ assert "recoveryHandler.removeCallbacks(app.initialAccessibilityRecovery)" in ap
 assert "BuddyApp.accessibilityConnected();" in source, (
     "BuddyService must notify the application after publishing its live Accessibility instance"
 )
+unbind = source.split("public boolean onUnbind(Intent intent)", 1)[1].split("private static final String SECURE", 1)[0]
+assert "buddyEnabledInSettings()" in unbind, (
+    "An unexpected unbind must be distinguished from an explicit Settings disable"
+)
+assert "helperRestoring.get()" in unbind and "Boolean.TRUE.equals(enabled)" in unbind, (
+    "Recovery intent must survive a transient unbind or a controlled helper rebind"
+)
+assert "Settings.Secure.ACCESSIBILITY_ENABLED" in source, (
+    "An explicit global Accessibility disable must still clear recovery intent"
+)
+assert "Prefs.setAccessWanted(this, false)" in unbind, (
+    "An explicit user disable must still clear the recovery marker"
+)
 assert "ACCESS_WATCHDOG_MS = 60_000L" in app_source, (
     "Application watchdog must recheck the Accessibility binding periodically"
 )
