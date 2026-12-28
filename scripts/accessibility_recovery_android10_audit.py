@@ -17,7 +17,8 @@ assert "RESTORE_EVERY_MS = 3 * 60_000L" in source, "Recovery must remain rate-li
 assert 'list + ":" + me' in source, "Recovery must preserve other enabled Accessibility services"
 assert "Accessibility connected; sdk=" in source, "Connection lifecycle must be logged"
 assert "Accessibility interrupted by Android" in source, "Interrupt lifecycle must be logged"
-assert "Accessibility unbound by Android" in source, "User/service unbind must be logged"
+assert "Accessibility unbound; preserving recovery intent" in source, "Unexpected unbind must preserve recovery intent and be logged"
+assert "Accessibility disabled in Settings; clearing recovery intent" in source, "Explicit user disable must clear recovery intent and be logged"
 assert "Accessibility service onDestroy" in source, "Service destruction must be logged"
 assert "Accessibility recovery not performed:" in source, "Recovery refusal reason must be logged"
 assert "String startError = Background.start(c, false);" in source, (
