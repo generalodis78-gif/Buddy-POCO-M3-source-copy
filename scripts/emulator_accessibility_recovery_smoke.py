@@ -246,6 +246,7 @@ reset = run_as(reset_cooldown)
 if "BUDDY_COOLDOWN_RESET" not in reset:
     raise SystemExit("FAIL: could not reset the recovery cooldown for the listed-but-unbound case: " + reset)
 
+adb("logcat", "-c")
 adb("shell", "monkey", "-p", PACKAGE, "1")
 deadline = time.time() + 40
 enabled = ""
@@ -268,7 +269,16 @@ if SERVICE not in enabled or sentinel not in enabled or "hasBound=true" not in s
     print(adb("shell", "cat", HELPER_LOG, check=False))
     raise SystemExit("FAIL: recovery did not rebind an already-listed Buddy service while preserving another entry")
 
+# A normal app start must let Android bind Accessibility before the delayed recovery window.
+time.sleep(16)
+startup_logs = adb("logcat", "-d", "-s", "BuddyApp:I", "BuddyApp:W", "BuddyApp:E")
+if "Accessibility startup recovery cancelled: service connected" not in startup_logs:
+    raise SystemExit("FAIL: normal Accessibility bind did not cancel the pending startup recovery")
+if "Accessibility recovery check started: startup" in startup_logs:
+    raise SystemExit("FAIL: startup recovery ran despite the normal Accessibility service binding")
+
 print("PASS: shell-UID helper rebound an already-listed Android 10 Accessibility service and preserved the other entry")
+print("PASS: normal app startup bound Accessibility before the recovery window; no unnecessary remove/re-add occurred")
 print("PASS: shell-UID helper restored Android 10 Accessibility; BuddyService hasBound=true")
 
 # The MCP result cache must survive both the app-process crash and force-stop/rebind above.
