@@ -273,8 +273,17 @@ if SERVICE not in enabled or sentinel not in enabled or "hasBound=true" not in s
 time.sleep(16)
 startup_logs = adb("logcat", "-d", "-s", "BuddyApp:I", "BuddyApp:W", "BuddyApp:E")
 if "Accessibility startup recovery cancelled: service connected" not in startup_logs:
+    print("Startup recovery lifecycle diagnostics:")
+    print("BuddyApp and BuddyService logs:")
+    print(adb("logcat", "-d", "-s", "BuddyApp:V", "BuddyService:V"))
+    print("Activity service dump:")
+    print(adb("shell", "dumpsys", "activity", "services", PACKAGE)[-8000:])
+    print("enabled Accessibility services:")
+    print(adb("shell", "settings", "get", "secure", "enabled_accessibility_services"))
     raise SystemExit("FAIL: normal Accessibility bind did not cancel the pending startup recovery")
 if "Accessibility recovery check started: startup" in startup_logs:
+    print("Startup recovery lifecycle diagnostics:")
+    print(startup_logs)
     raise SystemExit("FAIL: startup recovery ran despite the normal Accessibility service binding")
 
 print("PASS: shell-UID helper rebound an already-listed Android 10 Accessibility service and preserved the other entry")
