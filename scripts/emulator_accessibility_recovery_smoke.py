@@ -271,7 +271,7 @@ if SERVICE not in enabled or sentinel not in enabled or "hasBound=true" not in s
 
 # A normal app start must let Android bind Accessibility before the delayed recovery window.
 time.sleep(16)
-startup_logs = adb("logcat", "-d", "-s", "BuddyApp:I", "BuddyApp:W", "BuddyApp:E")
+startup_logs = adb("logcat", "-d", "-s", "BuddyApp:V", "BuddyService:V")
 if "Accessibility startup recovery cancelled: service connected" not in startup_logs:
     print("Startup recovery lifecycle diagnostics:")
     print("BuddyApp and BuddyService logs:")
