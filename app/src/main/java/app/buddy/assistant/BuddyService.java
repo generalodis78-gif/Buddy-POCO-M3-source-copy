@@ -160,6 +160,7 @@ public class BuddyService extends AccessibilityService implements McpServer.Hand
         startupStep("service-instance", () -> {
             instance = this;
             Prefs.setAccessWanted(this, true);
+            BuddyApp.accessibilityConnected();
         });
         startupStep("theme-and-models", () -> {
             Theme.load(this);
