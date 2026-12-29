@@ -104,8 +104,11 @@ final class McpOperationCache {
                     long updatedAt = previous.optLong("updated_at", previous.optLong("created_at", 0L));
                     String previousState = previous.optString("state", "");
                     long ttl = "running".equals(previousState) ? UNKNOWN_TTL_MS : COMPLETED_TTL_MS;
-                    if (updatedAt > 0L && System.currentTimeMillis() - updatedAt > ttl
-                            && !"running".equals(previousState)) {
+                    // ACTIVE.putIfAbsent above is the in-process single-flight gate. If this
+                    // invocation reached the persisted record, no execution with this key is active
+                    // in this process; a running marker can therefore only be left by an older process.
+                    // Expire it after the same 24-hour unknown-outcome window as pruneLocked().
+                    if (updatedAt <= 0L || System.currentTimeMillis() - updatedAt > ttl) {
                         store.edit().remove(key).commit();
                     } else {
                         String previousFingerprint = previous.optString("fingerprint", "");
