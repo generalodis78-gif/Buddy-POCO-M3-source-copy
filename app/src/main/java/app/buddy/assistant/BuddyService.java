@@ -160,6 +160,7 @@ public class BuddyService extends AccessibilityService implements McpServer.Hand
         startupStep("service-instance", () -> {
             instance = this;
             Prefs.setAccessWanted(this, true);
+            BuddyApp.accessibilityConnected();
         });
         startupStep("theme-and-models", () -> {
             Theme.load(this);
@@ -421,13 +422,50 @@ public class BuddyService extends AccessibilityService implements McpServer.Hand
     }
 
     /**
-     * Android unbinds the service in an orderly way when it is switched off in Settings: the user's own doing, so
-     * Buddy won't switch it back on. A force stop, an update or a crash ends the process without coming here.
+     * Determine whether the user still has Buddy enabled in Android Settings. A null result means the
+     * secure settings could not be read, so it is not safe to interpret the unbind as an explicit disable.
+     */
+    private Boolean buddyEnabledInSettings() {
+        try {
+            android.content.ContentResolver resolver = getContentResolver();
+            String master = android.provider.Settings.Secure.getString(
+                    resolver, android.provider.Settings.Secure.ACCESSIBILITY_ENABLED);
+            if ("0".equals(master)) return false;
+            String enabled = android.provider.Settings.Secure.getString(
+                    resolver, android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+            if (enabled == null || enabled.trim().isEmpty()) return false;
+            android.content.ComponentName component = new android.content.ComponentName(this, BuddyService.class);
+            String full = component.flattenToString();
+            String shortName = component.flattenToShortString();
+            for (String item : enabled.split(":")) {
+                String value = item.trim();
+                if (full.equalsIgnoreCase(value) || shortName.equalsIgnoreCase(value)) return true;
+            }
+            return false;
+        } catch (Throwable error) {
+            Log.w("BuddyService", "Could not read enabled Accessibility services while unbinding", error);
+            return null;
+        }
+    }
+
+    /**
+     * An unbind is not necessarily a user disable: Android/MIUI can leave Buddy in the enabled-service list
+     * while its live binding is lost, and the controlled helper recovery briefly removes/re-adds that entry.
+     * Preserve recovery intent in those cases. Clear it only when Settings confirms Buddy (or Accessibility
+     * globally) is disabled and no controlled recovery is running.
      */
     @Override
     public boolean onUnbind(Intent intent) {
-        Log.w("BuddyService", "Accessibility unbound by Android; clearing the user's active-service marker");
-        Prefs.setAccessWanted(this, false);
+        Boolean enabled = buddyEnabledInSettings();
+        boolean recovering = helperRestoring.get();
+        if (recovering || Boolean.TRUE.equals(enabled) || enabled == null) {
+            Prefs.setAccessWanted(this, true);
+            Log.w("BuddyService", "Accessibility unbound; preserving recovery intent; enabledInSettings="
+                    + enabled + "; helperRestoring=" + recovering);
+        } else {
+            Prefs.setAccessWanted(this, false);
+            Log.w("BuddyService", "Accessibility disabled in Settings; clearing recovery intent");
+        }
         return super.onUnbind(intent);
     }
 
@@ -584,7 +622,7 @@ public class BuddyService extends AccessibilityService implements McpServer.Hand
                 not("the helper answered " + r[0].trim() + " " + r[1].trim());
                 if (instance != null || "3".equals(r[0].trim())) return;
                 if ("0".equals(r[0].trim())) {
-                    // onUnbind may clear this marker during the temporary remove/re-add cycle.
+                    // Reassert the marker after a successful helper transaction; onUnbind preserves it during controlled recovery.
                     Prefs.setAccessWanted(c, true);
                     Prefs.setAccessRestoredAt(c, System.currentTimeMillis());
                     restoredAt = android.os.SystemClock.uptimeMillis();
