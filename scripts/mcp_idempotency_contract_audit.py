@@ -39,6 +39,15 @@ assert "forward_request_id: mcp" in tunnel, (
 )
 assert "COMPLETED_TTL_MS = 5 * 60_000L" in cache
 assert "UNKNOWN_TTL_MS = 24 * 60 * 60_000L" in cache
+assert "if (updatedAt > 0L && System.currentTimeMillis() - updatedAt > ttl)" in cache, (
+    "Expired running tombstones must expire after 24 hours once no in-process operation owns the key"
+)
+assert '&& !"running".equals(previousState)' not in cache, (
+    "A stale running marker must not bypass its 24-hour expiry"
+)
+assert "ACTIVE.putIfAbsent(key, Boolean.TRUE)" in cache, (
+    "In-process concurrent retries must remain protected by the single-flight gate"
+)
 assert "if (!ACTIVE.containsKey(entry.getKey()))" in cache, (
     "Pruning must retain an expired record while its operation is active in memory"
 )
