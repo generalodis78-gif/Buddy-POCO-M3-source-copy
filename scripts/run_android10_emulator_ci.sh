@@ -92,10 +92,30 @@ if (( booted != 1 )); then
 fi
 
 echo "PASS: Android 10 emulator reports sys.boot_completed=1"
-timeout 20s "$ADB" -s "$SERIAL" shell input keyevent 82
-timeout 20s "$ADB" -s "$SERIAL" shell settings put global window_animation_scale 0.0
-timeout 20s "$ADB" -s "$SERIAL" shell settings put global transition_animation_scale 0.0
-timeout 20s "$ADB" -s "$SERIAL" shell settings put global animator_duration_scale 0.0
+# API 29 can report boot_completed before System UI/InputManager has settled.
+# Give post-boot services a short grace period, then retry idempotent setup calls
+# with explicit per-attempt bounds instead of failing on one transient ADB stall.
+sleep 15
+run_bootstrap_adb() {
+  label="$1"
+  shift
+  for attempt in 1 2 3; do
+    echo "ADB_BOOTSTRAP label=$label attempt=$attempt"
+    if timeout --signal=TERM --kill-after=5s 45s "$ADB" -s "$SERIAL" shell "$@"; then
+      echo "PASS: ADB bootstrap $label"
+      return 0
+    fi
+    rc=$?
+    echo "WARN: ADB bootstrap $label attempt=$attempt failed rc=$rc"
+    sleep 5
+  done
+  echo "FAIL: ADB bootstrap $label failed after 3 bounded attempts"
+  return 1
+}
+run_bootstrap_adb "dismiss keyguard" input keyevent 82
+run_bootstrap_adb "disable window animation" settings put global window_animation_scale 0.0
+run_bootstrap_adb "disable transition animation" settings put global transition_animation_scale 0.0
+run_bootstrap_adb "disable animator duration scale" settings put global animator_duration_scale 0.0
 
 echo "=== Run Buddy Android 10 smoke suite ==="
 export ANDROID_SERIAL="$SERIAL"
