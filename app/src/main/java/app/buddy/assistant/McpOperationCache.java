@@ -108,7 +108,7 @@ final class McpOperationCache {
                     // invocation reached the persisted record, no execution with this key is active
                     // in this process; a running marker can therefore only be left by an older process.
                     // Expire it after the same 24-hour unknown-outcome window as pruneLocked().
-                    if (updatedAt > 0L && System.currentTimeMillis() - updatedAt > ttl) {
+                    if (updatedAt <= 0L || System.currentTimeMillis() - updatedAt > ttl) {
                         store.edit().remove(key).commit();
                     } else {
                         String previousFingerprint = previous.optString("fingerprint", "");
