@@ -483,7 +483,8 @@ try:
     recovered_ping = None
     while time.monotonic() < recovery_deadline:
         remaining = recovery_deadline - time.monotonic()
-        conn = http.client.HTTPConnection(HOST, PORT, timeout=min(4.0, remaining))
+        # The server deliberately gives unauthenticated headers five seconds; allow margin for it to close all stalled workers.
+        conn = http.client.HTTPConnection(HOST, PORT, timeout=min(7.0, remaining))
         try:
             conn.request(
                 "POST", "/mcp",
