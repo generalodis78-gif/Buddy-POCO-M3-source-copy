@@ -104,10 +104,11 @@ run_bootstrap_adb() {
     if timeout --signal=TERM --kill-after=5s 45s "$ADB" -s "$SERIAL" shell "$@"; then
       echo "PASS: ADB bootstrap $label"
       return 0
+    else
+      rc=$?
+      echo "WARN: ADB bootstrap $label attempt=$attempt failed rc=$rc"
+      sleep 5
     fi
-    rc=$?
-    echo "WARN: ADB bootstrap $label attempt=$attempt failed rc=$rc"
-    sleep 5
   done
   echo "FAIL: ADB bootstrap $label failed after 3 bounded attempts"
   return 1
