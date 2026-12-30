@@ -78,6 +78,24 @@ def mcp_open() -> bool:
         connection.close()
 
 
+def component_matches(actual: str, expected: str) -> bool:
+    """Compare flattened Android components independent of short/full class notation."""
+    actual = actual.strip()
+    if "/" not in actual or "/" not in expected:
+        return actual == expected
+    actual_package, actual_class = actual.split("/", 1)
+    expected_package, expected_class = expected.split("/", 1)
+    if actual_class.startswith("."):
+        actual_class = actual_package + actual_class
+    if expected_class.startswith("."):
+        expected_class = expected_package + expected_class
+    return actual_package == expected_package and actual_class == expected_class
+
+
+def has_component(value: str, expected: str) -> bool:
+    return any(component_matches(item, expected) for item in value.split(":") if item)
+
+
 def buddy_accessibility_bound() -> bool:
     # Inspect the Accessibility Manager's actual bound-service list. Do not infer
     # Buddy's binding from ActivityManager's generic "hasBound=true" fields, which
@@ -166,6 +184,10 @@ def main() -> None:
     helper_pid = ""
     watchdog_pid = ""
     adb("forward", "tcp:{}".format(HELPER_LOCAL), "tcp:8771")
+    # Earlier smoke stages may alter ADB forwarding. Re-establish the MCP
+    # forward locally for this isolated cold-start assertion.
+    adb("forward", "--remove", "tcp:{}".format(MCP_LOCAL), check=False)
+    adb("forward", "tcp:{}".format(MCP_LOCAL), "tcp:8765")
     try:
         prefs = read_prefs()
         helper_token = pref(prefs, "string", "bg_token")
@@ -366,19 +388,27 @@ def main() -> None:
         while time.monotonic() < deadline:
             current_enabled = adb("shell", "settings", "get", "secure", "enabled_accessibility_services").strip()
             current_dump = adb("shell", "dumpsys", "accessibility", check=False)
-            if SERVICE in current_enabled.split(":") and SENTINEL in current_enabled.split(":") \
-                    and buddy_accessibility_bound() and mcp_open():
+            service_enabled = has_component(current_enabled, SERVICE)
+            sentinel_enabled = has_component(current_enabled, SENTINEL)
+            service_bound = buddy_accessibility_bound()
+            mcp_reachable = mcp_open()
+            if service_enabled and sentinel_enabled and service_bound and mcp_reachable:
                 bound = True
                 break
             time.sleep(2)
         if not bound:
+            print("Cold recovery condition snapshot: enabled={!r}, service_enabled={}, sentinel_enabled={}, service_bound={}, mcp_reachable={}, mcp_forward={!r}".format(
+                current_enabled, has_component(current_enabled, SERVICE),
+                has_component(current_enabled, SENTINEL), buddy_accessibility_bound(),
+                mcp_open(), adb("forward", "--list", check=False)))
             print("BuddyService dump:\n" + current_dump[-6000:])
             print("Accessibility logs:\n" + adb("logcat", "-d", "-s", "BuddyApp:V", "BuddyService:V")[-8000:])
             print("Helper log:\n" + adb("shell", "cat", HELPER_LOG, check=False)[-5000:])
-            raise RuntimeError("Buddy did not recover from the cold-start helper path within 110 seconds")
+            raise RuntimeError("Buddy did not satisfy all cold-start recovery checks within 110 seconds")
 
         final_components = [item for item in current_enabled.split(":") if item]
-        if final_components.count(SERVICE) != 1 or SENTINEL not in final_components:
+        service_count = sum(1 for item in final_components if component_matches(item, SERVICE))
+        if service_count != 1 or not has_component(current_enabled, SENTINEL):
             raise RuntimeError("Recovery lost or duplicated Accessibility components: " + current_enabled)
         if not device_port_open(8771):
             raise RuntimeError("Helper exited immediately after MCP recovered")
