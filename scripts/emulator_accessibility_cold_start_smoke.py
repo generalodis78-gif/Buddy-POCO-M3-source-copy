@@ -183,7 +183,7 @@ def main() -> None:
             re.MULTILINE,
         )
         if requested_permission is None:
-            relevant = "\\n".join(
+            relevant = "\n".join(
                 line for line in package_dump.splitlines()
                 if "WRITE_SECURE_SETTINGS" in line or "permissions:" in line
             )
