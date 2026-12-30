@@ -3,6 +3,7 @@
 from pathlib import Path
 
 source = Path("app/src/main/java/app/buddy/assistant/BuddyService.java").read_text(encoding="utf-8")
+shell_source = Path("app/src/main/java/app/buddy/assistant/Shell.java").read_text(encoding="utf-8")
 app_source = Path("app/src/main/java/app/buddy/assistant/BuddyApp.java").read_text(encoding="utf-8")
 
 assert "if (android.os.Build.VERSION.SDK_INT < 30)" in source, "Android 10 fallback must be explicit"
@@ -27,8 +28,14 @@ assert "String startError = Background.start(c, false);" in source, (
 assert "r = Background.execIfRunning(c, cmd, 10);" in source, (
     "Recovery must retry the settings write after the Shizuku helper starts"
 )
-assert "helperRetryAfter = now + RESTORE_EVERY_MS;" in source, (
-    "Helper startup retries must remain rate-limited"
+assert "HELPER_RETRY_AFTER_FAILURE_MS = 30_000L" in source, (
+    "Failed helper startup must use a short bounded retry interval"
+)
+assert "helperRetryAfter = recovered ? 0" in source, (
+    "The helper retry deadline must be set after the recovery attempt completes"
+)
+assert "if (last <= now && now - last < RESTORE_EVERY_MS)" in source, (
+    "Successful Accessibility settings writes must retain the persistent three-minute rate limit"
 )
 
 enabled_but_unbound = source.split(
@@ -85,4 +92,19 @@ assert "BuddyService.get() == null" in app_source, (
     "Watchdog must only recover when no live Accessibility instance exists"
 )
 
-print("PASS: Android 10 recovery is bounded, preserves other services, avoids startup rebind races, and records lifecycle")
+main = shell_source.split("public static void main(String[] a)", 1)[1].split("private static boolean buddyMcpAlive", 1)[0]
+assert "awaitBuddyMcp" not in main, "Helper startup must not wait for MCP before opening port 8771"
+assert "token.isEmpty()" in main and "mcpToken.isEmpty()" in main, (
+    "Helper and MCP owner tokens must both be present before opening the listener"
+)
+assert 'new ServerSocket(port, 16, InetAddress.getByName("127.0.0.1"))' in main, (
+    "The helper listener must remain bound to loopback only"
+)
+assert "buddyMcpAlive(mcpToken)" in shell_source and "120_000L" in shell_source, (
+    "The helper must retain authenticated MCP ownership checks and the 120-second orphan limit"
+)
+assert "MessageDigest.isEqual" in shell_source, (
+    "Every helper request must retain constant-time helper-token authentication"
+)
+
+print("PASS: Android 10 cold recovery starts the authenticated loopback helper before MCP, uses short failure backoff, preserves the three-minute successful-write limit and keeps the 120-second owner watchdog")
