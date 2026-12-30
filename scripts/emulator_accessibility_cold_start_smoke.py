@@ -207,35 +207,36 @@ def main() -> None:
                 + secure_permission
             )
 
-        # Keep the global switch off while Buddy's process starts. If it is on,
-        # Android immediately auto-binds the listed Accessibility service and the
-        # test never reaches Buddy's own helper-based recovery path.
+        # Android 10 immediately binds Buddy when its component is written to the
+        # enabled-services list, even if the global switch was just set to 0. The
+        # listed-but-unbound fixture is therefore not reproducible through Settings
+        # writes on this emulator. Use the adjacent cold-start shape that reaches the
+        # same production restoreThroughHelper() path: Buddy is absent, the sentinel
+        # remains enabled, and Background recovery intent is already persisted.
+        enabled = adb("shell", "settings", "get", "secure", "enabled_accessibility_services").strip()
+        components = [item for item in enabled.split(":") if item and item != "null" and item != SERVICE]
+        if SENTINEL not in components:
+            raise RuntimeError(
+                "The sentinel Accessibility service is missing from the cold-start fixture: " + enabled
+            )
+        adb(
+            "shell", "settings", "put", "secure", "enabled_accessibility_services",
+            ":".join(components)
+        )
+        enabled = adb("shell", "settings", "get", "secure", "enabled_accessibility_services").strip()
+        components = [item for item in enabled.split(":") if item and item != "null"]
+        if SERVICE in components or SENTINEL not in components:
+            raise RuntimeError(
+                "Could not construct the reproducible Buddy-disabled cold-start state: " + enabled
+            )
+
         adb("shell", "settings", "put", "secure", "accessibility_enabled", "0")
         accessibility_enabled = adb(
             "shell", "settings", "get", "secure", "accessibility_enabled"
         ).strip()
         if accessibility_enabled != "0":
             raise RuntimeError(
-                "Could not hold Accessibility auto-binding off for the cold-start fixture"
-            )
-
-        # Android's force-stop path may remove the stopped package's component from the
-        # enabled-services setting. That is not the failure shape under test: on the phone
-        # Buddy remains listed while its live service binding is gone. Reconstruct that
-        # exact state on this disposable emulator, preserving every existing component.
-        enabled = adb("shell", "settings", "get", "secure", "enabled_accessibility_services").strip()
-        components = [item for item in enabled.split(":") if item and item != "null"]
-        if SERVICE not in components:
-            components.append(SERVICE)
-            adb(
-                "shell", "settings", "put", "secure", "enabled_accessibility_services",
-                ":".join(components)
-            )
-            enabled = adb("shell", "settings", "get", "secure", "enabled_accessibility_services").strip()
-            components = [item for item in enabled.split(":") if item and item != "null"]
-        if SERVICE not in components or SENTINEL not in components:
-            raise RuntimeError(
-                "Could not construct the listed-but-unbound Buddy state while preserving the sentinel: " + enabled
+                "Could not hold Accessibility globally disabled for the cold-start fixture"
             )
 
         reset = run_as(
