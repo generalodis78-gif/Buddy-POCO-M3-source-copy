@@ -1,0 +1,352 @@
+#!/usr/bin/env python3
+"""T-07/T-09/T-11: cold Accessibility recovery with no prestarted helper or MCP."""
+from __future__ import annotations
+
+import http.client
+import json
+import re
+import shlex
+import socket
+import subprocess
+import time
+import xml.etree.ElementTree as ET
+
+PACKAGE = "app.buddy.assistant"
+SERVICE = "app.buddy.assistant/app.buddy.assistant.BuddyService"
+SENTINEL = "com.example.keep/.KeepAccessibility"
+HELPER_LOCAL = 18771
+MCP_LOCAL = 18765
+HELPER_LOG = "/data/local/tmp/buddy-cold-start-helper.log"
+
+
+def adb(*args: str, check: bool = True) -> str:
+    result = subprocess.run(
+        ["adb", *args], text=True, capture_output=True, timeout=45, check=False
+    )
+    if check and result.returncode:
+        raise RuntimeError(
+            "adb {} failed ({}): {}{}".format(
+                " ".join(args), result.returncode, result.stdout, result.stderr
+            )
+        )
+    return result.stdout + result.stderr
+
+
+def process_alive(pid: str) -> bool:
+    if not pid.isdigit():
+        return False
+    result = subprocess.run(
+        ["adb", "shell", "kill", "-0", pid],
+        text=True, capture_output=True, timeout=15, check=False
+    )
+    return result.returncode == 0
+
+
+def port_open(port: int) -> bool:
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=0.6):
+            return True
+    except OSError:
+        return False
+
+
+def mcp_open() -> bool:
+    connection = http.client.HTTPConnection("127.0.0.1", MCP_LOCAL, timeout=2)
+    try:
+        connection.request("GET", "/mcp")
+        response = connection.getresponse()
+        response.read()
+        return True
+    except (OSError, http.client.HTTPException):
+        return False
+    finally:
+        connection.close()
+
+
+def wait_for(predicate, expected: bool, timeout: float) -> bool:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if bool(predicate()) == expected:
+            return True
+        time.sleep(0.5)
+    return bool(predicate()) == expected
+
+
+def run_as(script: str) -> str:
+    command = "run-as " + PACKAGE + " /system/bin/sh -c " + shlex.quote(script)
+    return adb("shell", command, check=False)
+
+
+def pref(root: ET.Element, kind: str, name: str) -> str | None:
+    node = next(
+        (item for item in root.findall(kind) if item.attrib.get("name") == name),
+        None,
+    )
+    if node is None:
+        return None
+    return node.text if kind == "string" else node.attrib.get("value")
+
+
+def read_prefs() -> ET.Element:
+    raw = adb("shell", "run-as", PACKAGE, "cat", "shared_prefs/buddy.xml")
+    try:
+        return ET.fromstring(raw)
+    except ET.ParseError as error:
+        raise RuntimeError("Buddy preferences XML is invalid: {}".format(error)) from error
+
+
+def helper_request(token: str, command: str) -> str:
+    with socket.create_connection(("127.0.0.1", HELPER_LOCAL), timeout=4) as connection:
+        connection.settimeout(8)
+        connection.sendall((token + "\n" + command + "\n").encode("utf-8"))
+        with connection.makefile("rb") as stream:
+            return stream.readline().decode("utf-8", errors="replace").strip()
+
+
+def authenticated_mcp_ping(token: str) -> None:
+    unauth = http.client.HTTPConnection("127.0.0.1", MCP_LOCAL, timeout=5)
+    try:
+        unauth.request("GET", "/mcp")
+        response = unauth.getresponse()
+        response.read()
+        if response.status != 401:
+            raise RuntimeError("MCP without Bearer token returned HTTP {}, expected 401".format(response.status))
+    finally:
+        unauth.close()
+
+    connection = http.client.HTTPConnection("127.0.0.1", MCP_LOCAL, timeout=8)
+    body = json.dumps({"jsonrpc": "2.0", "id": "cold-recovery-ping", "method": "ping"})
+    try:
+        connection.request("POST", "/mcp", body=body, headers={
+            "Authorization": "Bearer " + token,
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+        })
+        response = connection.getresponse()
+        raw = response.read()
+        if response.status != 200:
+            raise RuntimeError("Authenticated MCP ping returned HTTP {}: {!r}".format(response.status, raw[:500]))
+        value = json.loads(raw)
+        if value.get("id") != "cold-recovery-ping" or "result" not in value:
+            raise RuntimeError("Authenticated MCP ping returned an invalid JSON-RPC response: {!r}".format(value))
+    finally:
+        connection.close()
+
+
+def main() -> None:
+    helper_pid = ""
+    watchdog_pid = ""
+    adb("forward", "tcp:{}".format(HELPER_LOCAL), "tcp:8771")
+    try:
+        prefs = read_prefs()
+        helper_token = pref(prefs, "string", "bg_token")
+        mcp_token = pref(prefs, "string", "token")
+        if not helper_token or not re.fullmatch(r"[0-9a-f]{48}", helper_token):
+            raise RuntimeError("The test helper token is missing or malformed")
+        if not mcp_token or not re.fullmatch(r"[0-9a-f]{48}", mcp_token):
+            raise RuntimeError("The test MCP token is missing or malformed")
+        if pref(prefs, "boolean", "a11y_wanted") != "true":
+            raise RuntimeError("The prior Accessibility smoke did not leave a11y_wanted=true")
+        if pref(prefs, "boolean", "bg_paired") != "true":
+            raise RuntimeError("The prior recovery smoke did not seed Background pairing")
+
+        # Start from the production failure shape: Buddy remains listed, but its process
+        # and Accessibility binding are stopped. No helper or MCP listener may exist.
+        adb("shell", "am", "force-stop", PACKAGE)
+        time.sleep(2)
+        enabled = adb("shell", "settings", "get", "secure", "enabled_accessibility_services").strip()
+        components = [item for item in enabled.split(":") if item and item != "null"]
+        if SERVICE not in components or SENTINEL not in components:
+            raise RuntimeError(
+                "The preceding recovery smoke did not leave Buddy and the sentinel enabled: " + enabled
+            )
+        accessibility_enabled = adb("shell", "settings", "get", "secure", "accessibility_enabled").strip()
+        if accessibility_enabled != "1":
+            raise RuntimeError(
+                "Accessibility is not globally enabled; refusing to alter the user's enable/disable state"
+            )
+
+        reset = run_as(
+            "cd /data/user/0/" + PACKAGE + " 2>/dev/null || cd /data/data/" + PACKAGE + " 2>/dev/null || exit 20; "
+            "sed 's#<long name=\"a11y_restored_at\" value=\"[^\"]*\" />#"
+            "<long name=\"a11y_restored_at\" value=\"0\" />#' shared_prefs/buddy.xml > "
+            "shared_prefs/buddy.xml.tmp && cat shared_prefs/buddy.xml.tmp > shared_prefs/buddy.xml && "
+            "rm shared_prefs/buddy.xml.tmp && echo BUDDY_COOLDOWN_RESET"
+        )
+        if "BUDDY_COOLDOWN_RESET" not in reset:
+            raise RuntimeError("Could not reset the test-only recovery cooldown: " + reset[-1000:])
+
+        if not wait_for(mcp_open, False, 8):
+            raise RuntimeError("MCP 8765 is still listening after Buddy force-stop; cold state is invalid")
+        if not wait_for(lambda: port_open(HELPER_LOCAL), False, 8):
+            raise RuntimeError("Helper 8771 is already listening; refusing to reuse a prestarted helper")
+
+        # Launch Buddy without an Accessibility binding. The first recovery attempt must fail
+        # cleanly because CI has no Shizuku daemon; a short failure backoff permits the next
+        # watchdog tick to use the shell-UID UserService stand-in started below.
+        adb("shell", "monkey", "-p", PACKAGE, "1")
+        time.sleep(22)
+        service_dump = adb("shell", "dumpsys", "activity", "services", PACKAGE, check=False)
+        if "hasBound=true" in service_dump or mcp_open():
+            raise RuntimeError(
+                "The emulator rebound Buddy before the cold-helper test could run; "
+                "the listed-but-unbound state was not reproduced.\n" + service_dump[-4000:]
+            )
+        recovery_logs = adb(
+            "logcat", "-d", "-s", "BuddyApp:V", "BuddyService:V", "BuddyService:W", "BuddyService:E"
+        )
+        if "background helper could not be started" not in recovery_logs:
+            raise RuntimeError(
+                "The expected initial Shizuku-unavailable recovery attempt was not observed.\n"
+                + recovery_logs[-6000:]
+            )
+
+        apk_line = adb("shell", "pm", "path", PACKAGE).strip()
+        if not apk_line.startswith("package:"):
+            raise RuntimeError("Could not locate the installed debug APK for app_process")
+        apk_path = apk_line.split(":", 1)[1]
+        helper_command = (
+            "CLASSPATH='" + apk_path + "' app_process /system/bin "
+            "app.buddy.assistant.ShellLooperSmoke 8771 " + helper_token + " " + mcp_token
+            + " stay-long > " + HELPER_LOG + " 2>&1 & echo $!"
+        )
+        helper_pid = adb("shell", "sh", "-c", helper_command).strip().splitlines()[-1]
+        if not helper_pid.isdigit():
+            raise RuntimeError("Could not launch the cold-start Shizuku UserService stand-in: " + helper_pid)
+
+        if not wait_for(lambda: port_open(HELPER_LOCAL), True, 30):
+            raise RuntimeError(
+                "Helper did not open 8771 while MCP was absent. Shell log:\n"
+                + adb("shell", "cat", HELPER_LOG, check=False)[-5000:]
+            )
+        if mcp_open():
+            raise RuntimeError("MCP appeared before the helper listener; cold-start ordering was not proven")
+        wrong_helper_token = "0" * 48
+        if wrong_helper_token == helper_token:
+            wrong_helper_token = "f" * 48
+        wrong_header = helper_request(wrong_helper_token, "ping")
+        if wrong_header != "ERR no":
+            raise RuntimeError("Helper accepted an invalid helper token: " + wrong_header)
+        valid_header = helper_request(helper_token, "ping")
+        if not valid_header.startswith("OK "):
+            raise RuntimeError("Helper rejected its valid helper token: " + valid_header)
+        print("PASS T-07: authenticated helper listener opened on 8771 before MCP 8765; invalid helper token rejected")
+
+        # The first Shizuku attempt failed. The next 60-second watchdog tick must retry
+        # after the 30-second failure backoff, use the now-live helper, preserve the sentinel,
+        # and cause Android to bind Buddy and start MCP.
+        deadline = time.monotonic() + 110
+        bound = False
+        while time.monotonic() < deadline:
+            current_enabled = adb("shell", "settings", "get", "secure", "enabled_accessibility_services").strip()
+            current_dump = adb("shell", "dumpsys", "activity", "services", PACKAGE, check=False)
+            if SERVICE in current_enabled.split(":") and SENTINEL in current_enabled.split(":") \
+                    and "hasBound=true" in current_dump and mcp_open():
+                bound = True
+                break
+            time.sleep(2)
+        if not bound:
+            print("BuddyService dump:\n" + current_dump[-6000:])
+            print("Accessibility logs:\n" + adb("logcat", "-d", "-s", "BuddyApp:V", "BuddyService:V", "BuddyService:W", "BuddyService:E")[-8000:])
+            print("Helper log:\n" + adb("shell", "cat", HELPER_LOG, check=False)[-5000:])
+            raise RuntimeError("Buddy did not recover from the cold-start helper path within 110 seconds")
+
+        final_components = [item for item in current_enabled.split(":") if item]
+        if final_components.count(SERVICE) != 1 or SENTINEL not in final_components:
+            raise RuntimeError("Recovery lost or duplicated Accessibility components: " + current_enabled)
+        if not port_open(HELPER_LOCAL):
+            raise RuntimeError("Helper exited immediately after MCP recovered")
+        authenticated_mcp_ping(mcp_token)
+        print("PASS T-07/T-09: watchdog retry recovered Accessibility and MCP after helper-first startup; sentinel preserved")
+        print("PASS MCP auth: unauthenticated request returned 401 and authenticated JSON-RPC ping returned 200")
+
+        # T-13: prove completed MCP operations replay after the cold recovery path,
+        # even when the retry carries a different JSON-RPC id.
+        replay_key = "buddy-cold-recovery-explicit-replay"
+        first_body = json.dumps({
+            "jsonrpc": "2.0", "id": "cold-recovery-first",
+            "method": "tools/call",
+            "params": {"name": "wait", "arguments": {"ms": 450}},
+        })
+        first = http.client.HTTPConnection("127.0.0.1", MCP_LOCAL, timeout=10)
+        try:
+            first.request("POST", "/mcp", body=first_body, headers={
+                "Authorization": "Bearer " + mcp_token,
+                "Content-Type": "application/json",
+                "Accept": "application/json",
+                "X-Request-Id": replay_key,
+            })
+            first_response = first.getresponse()
+            first_payload = json.loads(first_response.read())
+            if first_response.status != 200 or "result" not in first_payload or first_payload.get("error"):
+                raise RuntimeError("Cold-recovery MCP seed operation failed: {!r}".format(first_payload))
+        finally:
+            first.close()
+
+        retry_body = json.dumps({
+            "jsonrpc": "2.0", "id": "cold-recovery-retry",
+            "method": "tools/call",
+            "params": {"name": "wait", "arguments": {"ms": 450}},
+        })
+        retry = http.client.HTTPConnection("127.0.0.1", MCP_LOCAL, timeout=5)
+        retry_started = time.monotonic()
+        try:
+            retry.request("POST", "/mcp", body=retry_body, headers={
+                "Authorization": "Bearer " + mcp_token,
+                "Content-Type": "application/json",
+                "Accept": "application/json",
+                "X-Request-Id": replay_key,
+            })
+            retry_response = retry.getresponse()
+            retry_payload = json.loads(retry_response.read())
+        finally:
+            retry.close()
+        if (retry_response.status != 200 or retry_payload.get("id") != "cold-recovery-retry"
+                or retry_payload.get("result") != first_payload.get("result")
+                or time.monotonic() - retry_started > 0.5):
+            raise RuntimeError(
+                "Cold-recovery MCP replay did not return the cached result exactly once: {!r}".format(retry_payload)
+            )
+        print("PASS T-13: completed MCP operation replayed after cold recovery without re-execution")
+
+        # T-11: force-stop Buddy, then prove a helper without any MCP owner releases
+        # its listener and process after the existing 120-second grace.
+        adb("shell", "kill", helper_pid, check=False)
+        if not wait_for(lambda: port_open(HELPER_LOCAL), False, 10):
+            raise RuntimeError("Could not stop the first cold-recovery helper before the orphan test")
+        helper_pid = ""
+        adb("shell", "am", "force-stop", PACKAGE)
+        time.sleep(2)
+        if mcp_open():
+            raise RuntimeError("MCP 8765 remained open after Buddy force-stop; orphan test is invalid")
+        watchdog_command = (
+            "CLASSPATH='" + apk_path + "' app_process /system/bin "
+            "app.buddy.assistant.ShellLooperSmoke 8771 " + helper_token + " " + mcp_token
+            + " stay-long > " + HELPER_LOG + " 2>&1 & echo $!"
+        )
+        watchdog_pid = adb("shell", "sh", "-c", watchdog_command).strip().splitlines()[-1]
+        if not watchdog_pid.isdigit() or not wait_for(lambda: port_open(HELPER_LOCAL), True, 30):
+            raise RuntimeError("The no-MCP helper did not open 8771 for the owner-timeout test")
+        started = time.monotonic()
+        deadline = started + 135
+        while time.monotonic() < deadline and port_open(HELPER_LOCAL):
+            time.sleep(2)
+        elapsed = time.monotonic() - started
+        if port_open(HELPER_LOCAL) or process_alive(watchdog_pid):
+            raise RuntimeError(
+                "Helper remained alive without MCP beyond the 120-second owner grace; "
+                "elapsed={:.1f}s pid={}".format(elapsed, watchdog_pid)
+            )
+        if elapsed < 110:
+            raise RuntimeError("Helper exited before the bounded 120-second grace: {:.1f}s".format(elapsed))
+        print("PASS T-11: helper released port 8771 and exited after the 120-second MCP-owner grace")
+
+    finally:
+        for pid in (helper_pid, watchdog_pid):
+            if pid and process_alive(pid):
+                adb("shell", "kill", pid, check=False)
+        adb("forward", "--remove", "tcp:{}".format(HELPER_LOCAL), check=False)
+
+
+if __name__ == "__main__":
+    main()
