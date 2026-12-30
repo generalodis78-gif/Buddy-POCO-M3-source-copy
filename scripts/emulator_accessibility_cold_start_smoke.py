@@ -50,6 +50,21 @@ def port_open(port: int) -> bool:
         return False
 
 
+def device_port_open(port: int) -> bool:
+    # Check the Android-side listening socket, not the host ADB-forward socket.
+    # adb forward keeps the local port open even when the remote service is absent.
+    table = adb("shell", "cat", "/proc/net/tcp", "/proc/net/tcp6", check=False)
+    expected = "{:04X}".format(port)
+    for line in table.splitlines()[1:]:
+        fields = line.split()
+        if len(fields) < 4 or fields[3] != "0A":
+            continue
+        local = fields[1].split(":")
+        if len(local) == 2 and local[1].upper() == expected:
+            return True
+    return False
+
+
 def mcp_open() -> bool:
     connection = http.client.HTTPConnection("127.0.0.1", MCP_LOCAL, timeout=2)
     try:
@@ -200,7 +215,7 @@ def main() -> None:
 
         if not wait_for(mcp_open, False, 8):
             raise RuntimeError("MCP 8765 is still listening after Buddy force-stop; cold state is invalid")
-        if port_open(HELPER_LOCAL):
+        if device_port_open(8771):
             # The preceding recovery smoke can leave Buddy's shell-UID helper alive:
             # it is intentionally independent of the app process and survives force-stop.
             # Authenticate to that exact listener, obtain its own PID from ping, and stop
@@ -232,7 +247,7 @@ def main() -> None:
             if not stale_pid.isdigit():
                 raise RuntimeError("Refusing to stop a helper with an invalid PID: " + stale_pid)
             adb("shell", "kill", stale_pid, check=False)
-            if not wait_for(lambda: port_open(HELPER_LOCAL), False, 10):
+            if not wait_for(lambda: device_port_open(8771), False, 10):
                 raise RuntimeError(
                     "Could not stop the authenticated helper left by the preceding recovery smoke; pid="
                     + stale_pid
@@ -272,7 +287,7 @@ def main() -> None:
         if not helper_pid.isdigit():
             raise RuntimeError("Could not launch the cold-start Shizuku UserService stand-in: " + helper_pid)
 
-        if not wait_for(lambda: port_open(HELPER_LOCAL), True, 30):
+        if not wait_for(lambda: device_port_open(8771), True, 30):
             raise RuntimeError(
                 "Helper did not open 8771 while MCP was absent. Shell log:\n"
                 + adb("shell", "cat", HELPER_LOG, check=False)[-5000:]
@@ -312,7 +327,7 @@ def main() -> None:
         final_components = [item for item in current_enabled.split(":") if item]
         if final_components.count(SERVICE) != 1 or SENTINEL not in final_components:
             raise RuntimeError("Recovery lost or duplicated Accessibility components: " + current_enabled)
-        if not port_open(HELPER_LOCAL):
+        if not device_port_open(8771):
             raise RuntimeError("Helper exited immediately after MCP recovered")
         authenticated_mcp_ping(mcp_token)
         print("PASS T-07/T-09: watchdog retry recovered Accessibility and MCP after helper-first startup; sentinel preserved")
@@ -370,7 +385,7 @@ def main() -> None:
         # T-11: force-stop Buddy, then prove a helper without any MCP owner releases
         # its listener and process after the existing 120-second grace.
         adb("shell", "kill", helper_pid, check=False)
-        if not wait_for(lambda: port_open(HELPER_LOCAL), False, 10):
+        if not wait_for(lambda: device_port_open(8771), False, 10):
             raise RuntimeError("Could not stop the first cold-recovery helper before the orphan test")
         helper_pid = ""
         adb("shell", "am", "force-stop", PACKAGE)
@@ -383,14 +398,14 @@ def main() -> None:
             + " stay-long > " + HELPER_LOG + " 2>&1 & echo $!"
         )
         watchdog_pid = adb("shell", "sh", "-c", watchdog_command).strip().splitlines()[-1]
-        if not watchdog_pid.isdigit() or not wait_for(lambda: port_open(HELPER_LOCAL), True, 30):
+        if not watchdog_pid.isdigit() or not wait_for(lambda: device_port_open(8771), True, 30):
             raise RuntimeError("The no-MCP helper did not open 8771 for the owner-timeout test")
         started = time.monotonic()
         deadline = started + 135
-        while time.monotonic() < deadline and port_open(HELPER_LOCAL):
+        while time.monotonic() < deadline and device_port_open(8771):
             time.sleep(2)
         elapsed = time.monotonic() - started
-        if port_open(HELPER_LOCAL) or process_alive(watchdog_pid):
+        if device_port_open(8771) or process_alive(watchdog_pid):
             raise RuntimeError(
                 "Helper remained alive without MCP beyond the 120-second owner grace; "
                 "elapsed={:.1f}s pid={}".format(elapsed, watchdog_pid)
