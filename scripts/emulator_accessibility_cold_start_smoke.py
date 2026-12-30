@@ -173,12 +173,20 @@ def main() -> None:
         # grant would let Buddy restore Accessibility itself and bypass the cold
         # helper-start scenario this test is intended to exercise.
         adb("shell", "pm", "revoke", PACKAGE, "android.permission.WRITE_SECURE_SETTINGS", check=False)
-        secure_permission = adb(
-            "shell", "pm", "check-permission", "android.permission.WRITE_SECURE_SETTINGS", PACKAGE
-        ).strip().lower()
-        if secure_permission != "denied":
+        package_dump = adb("shell", "dumpsys", "package", PACKAGE)
+        permission_match = re.search(
+            r"^\\s*android\\.permission\\.WRITE_SECURE_SETTINGS:\\s+granted=(true|false)",
+            package_dump,
+            re.MULTILINE,
+        )
+        if permission_match is None:
             raise RuntimeError(
-                "Cold-helper fixture requires WRITE_SECURE_SETTINGS to be denied; got "
+                "Could not determine WRITE_SECURE_SETTINGS grant state from dumpsys package"
+            )
+        secure_permission = permission_match.group(1).lower()
+        if secure_permission != "false":
+            raise RuntimeError(
+                "Cold-helper fixture requires WRITE_SECURE_SETTINGS to be denied; got granted="
                 + secure_permission
             )
 
