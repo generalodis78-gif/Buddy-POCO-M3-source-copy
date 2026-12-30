@@ -107,7 +107,15 @@ def buddy_accessibility_bound() -> bool:
     )
     if match is None:
         raise RuntimeError("Could not locate Bound services in dumpsys accessibility:\n" + dump[-4000:])
-    return PACKAGE in match.group(1)
+    bound_services = match.group(1)
+    # Android 10's dumpsys accessibility renders the service as a localized
+    # label (for this CI APK: "Buddy assistant") rather than its component name.
+    # The enabled-services setting is checked separately against the exact
+    # component, so use the service label only for the bound-list assertion.
+    return (
+        PACKAGE in bound_services
+        or re.search(r"Service\\[label=Buddy assistant(?:[,\\]])", bound_services) is not None
+    )
 
 
 def wait_for(predicate, expected: bool, timeout: float) -> bool:
