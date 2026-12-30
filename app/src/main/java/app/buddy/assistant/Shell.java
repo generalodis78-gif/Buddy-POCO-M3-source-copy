@@ -122,8 +122,13 @@ public final class Shell {
         final int port = Integer.parseInt(a[0]);
         final String token = a[1];
         final String mcpToken = a.length > 2 ? a[2] : "";
-        if (mcpToken.isEmpty() || !awaitBuddyMcp(mcpToken))
-            throw new IllegalStateException("Buddy MCP listener unavailable or token rejected after startup retries");
+        if (token.isEmpty())
+            throw new IllegalStateException("Buddy helper token is missing");
+        if (mcpToken.isEmpty())
+            throw new IllegalStateException("Buddy MCP owner token is missing");
+        // Accessibility recovery must be able to start this authenticated helper while MCP is down.
+        // The owner watchdog below verifies the MCP token every five seconds and releases the helper
+        // after 120 seconds without an authenticated Buddy MCP listener.
         // A Shizuku UserService process already owns its process main Looper. Shell runs on a
         // dedicated worker there, so it must prepare a thread-local Looper instead of replacing
         // the process main Looper. Standalone app_process still prepares its own main Looper.
@@ -216,20 +221,6 @@ public final class Shell {
         System.out.println("BUDDY_SHELL " + VERSION + " " + android.os.Process.myPid());
         System.out.flush();
         Looper.loop();
-    }
-
-    /**
-     * Buddy starts the MCP listener and Shizuku helper on independent lifecycle paths.
-     * On Android 10 the helper can be launched before the local HTTP listener has bound
-     * port 8765. Retry briefly instead of terminating a valid helper on that startup race.
-     */
-    private static boolean awaitBuddyMcp(String token) {
-        long deadline = SystemClock.elapsedRealtime() + 35_000;
-        do {
-            if (buddyMcpAlive(token)) return true;
-            SystemClock.sleep(500);
-        } while (SystemClock.elapsedRealtime() < deadline);
-        return false;
     }
 
     /** Authenticate a loopback HTTP probe so an unrelated process on port 8765 cannot keep this helper alive. */

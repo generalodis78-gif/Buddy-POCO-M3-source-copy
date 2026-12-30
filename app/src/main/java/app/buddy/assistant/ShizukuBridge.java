@@ -150,8 +150,8 @@ final class ShizukuBridge {
                     new Thread(() -> {
                         String error = "The helper did not open its local listener on port " + Background.PORT
                                 + " within 40 seconds.";
-                        // Shell waits up to 35 seconds for the MCP listener after Accessibility reconnects.
-                        // Do not report a false Shizuku startup failure before that bounded wait can finish.
+                        // Shell opens the helper listener independently of MCP. This health check
+                        // verifies the local helper port; Shell's owner watchdog separately authenticates MCP.
                         for (int i = 0; i < 80; i++) {
                             if (Background.alive(app)) {
                                 Prefs.setBackgroundPaired(app, true);

@@ -209,7 +209,7 @@ def main() -> None:
             raise RuntimeError("Modern server/discover failed: {!r}".format(discovered))
         if discovery.get("resultType") != "complete" or "2026-07-28" not in discovery.get("supportedVersions", []):
             raise RuntimeError("Modern server/discover returned an incomplete version contract: {!r}".format(discovery))
-        if server_meta.get("name") != "buddy-phone" or server_meta.get("version") != "2.4.22":
+        if server_meta.get("name") != "buddy-phone" or server_meta.get("version") != "2.4.24":
             raise RuntimeError("Modern server/discover returned incorrect Buddy serverInfo: {!r}".format(server_meta))
         print("PASS: modern server/discover works without initialize and advertises 2026-07-28")
 
