@@ -18,8 +18,11 @@ public final class ShellLooperSmoke {
     }
 
     public static void main(String[] args) {
-        boolean stay = args.length == 4 && "stay".equals(args[3]);
-        System.out.println("BUDDY_SHELL_SMOKE args=" + args.length + " stay=" + stay);
+        String mode = args.length == 4 ? args[3] : "";
+        boolean stay = "stay".equals(mode) || "stay-long".equals(mode);
+        long stayMs = "stay-long".equals(mode) ? 180_000L : 90_000L;
+        System.out.println("BUDDY_SHELL_SMOKE args=" + args.length + " stay=" + stay
+                + " stayMs=" + stayMs);
         System.out.flush();
         if (args.length != 3 && !stay) {
             System.err.println("FAIL: expected port, helper token, MCP token and optional stay");
@@ -59,11 +62,10 @@ public final class ShellLooperSmoke {
                         + " while the process main Looper was already prepared");
                 System.out.flush();
                 if (stay) {
-                    System.out.println("BUDDY_SHELL_SMOKE keeping helper alive for 90 seconds");
+                    System.out.println("BUDDY_SHELL_SMOKE keeping helper alive for " + stayMs + " ms");
                     System.out.flush();
-                    // Recovery smoke keeps the shell-UID helper alive across Buddy's force-stop.
-                    // The test kills this process explicitly; this deadline prevents an orphan.
-                    SystemClock.sleep(90_000);
+                    // Test-only upper bound; production Shell.main() still enforces the 120-second owner limit.
+                    SystemClock.sleep(stayMs);
                 }
                 System.exit(0);
                 return;
