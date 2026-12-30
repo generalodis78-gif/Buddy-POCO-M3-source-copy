@@ -307,14 +307,18 @@ def main() -> None:
         # Launch Buddy without an Accessibility binding. The first recovery attempt must fail
         # cleanly because CI has no Shizuku daemon; a short failure backoff permits the next
         # watchdog tick to use the shell-UID UserService stand-in started below.
+        # Start with a clean log so earlier scenarios cannot satisfy this assertion.
+        adb("shell", "logcat", "-c")
+
         adb("shell", "monkey", "-p", PACKAGE, "1")
         time.sleep(22)
         accessibility_dump = adb("shell", "dumpsys", "accessibility", check=False)
         if buddy_accessibility_bound() or mcp_open():
             raise RuntimeError(
                 "Buddy Accessibility rebound before the cold-helper test could run; "
-                "the unbound cold-start state was not reproduced.\n" + accessibility_dump[-4000:]
-            )
+        # A single VERBOSE filter includes every priority for BuddyService; repeated
+        # filters for the same tag can hide the INFO-level recovery reason.
+        recovery_logs = adb("logcat", "-d", "-s", "BuddyApp:V", "BuddyService:V")
         recovery_logs = adb(
             "logcat", "-d", "-s", "BuddyApp:V", "BuddyService:V", "BuddyService:W", "BuddyService:E"
         )
@@ -370,7 +374,7 @@ def main() -> None:
             time.sleep(2)
         if not bound:
             print("BuddyService dump:\n" + current_dump[-6000:])
-            print("Accessibility logs:\n" + adb("logcat", "-d", "-s", "BuddyApp:V", "BuddyService:V", "BuddyService:W", "BuddyService:E")[-8000:])
+            print("Accessibility logs:\\n" + adb("logcat", "-d", "-s", "BuddyApp:V", "BuddyService:V")[-8000:])
             print("Helper log:\n" + adb("shell", "cat", HELPER_LOG, check=False)[-5000:])
             raise RuntimeError("Buddy did not recover from the cold-start helper path within 110 seconds")
 
