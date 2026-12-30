@@ -7,8 +7,8 @@ setup = (root / "SetupActivity.java").read_text(encoding="utf-8")
 network = (root / "BuddyNetworkDiagnostics.java").read_text(encoding="utf-8")
 build = (root / "BuildInfo.java").read_text(encoding="utf-8")
 
-assert 'VERSION = "2.4.21"' in build
-assert "VERSION_CODE = 286" in build
+assert 'VERSION = "2.4.23"' in build
+assert "VERSION_CODE = 288" in build
 assert "private void showControlDiagnostics()" in setup
 assert 'addControlButton(actions, R.string.control_diagnostics, false, this::showControlDiagnostics)' in setup
 for required in (
