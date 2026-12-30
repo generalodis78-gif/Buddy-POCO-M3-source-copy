@@ -260,6 +260,55 @@ def main() -> None:
         print("PASS T-07/T-09: watchdog retry recovered Accessibility and MCP after helper-first startup; sentinel preserved")
         print("PASS MCP auth: unauthenticated request returned 401 and authenticated JSON-RPC ping returned 200")
 
+        # T-13: prove completed MCP operations replay after the cold recovery path,
+        # even when the retry carries a different JSON-RPC id.
+        replay_key = "buddy-cold-recovery-explicit-replay"
+        first_body = json.dumps({
+            "jsonrpc": "2.0", "id": "cold-recovery-first",
+            "method": "tools/call",
+            "params": {"name": "wait", "arguments": {"ms": 450}},
+        })
+        first = http.client.HTTPConnection("127.0.0.1", MCP_LOCAL, timeout=10)
+        try:
+            first.request("POST", "/mcp", body=first_body, headers={
+                "Authorization": "Bearer " + mcp_token,
+                "Content-Type": "application/json",
+                "Accept": "application/json",
+                "X-Request-Id": replay_key,
+            })
+            first_response = first.getresponse()
+            first_payload = json.loads(first_response.read())
+            if first_response.status != 200 or "result" not in first_payload or first_payload.get("error"):
+                raise RuntimeError("Cold-recovery MCP seed operation failed: {!r}".format(first_payload))
+        finally:
+            first.close()
+
+        retry_body = json.dumps({
+            "jsonrpc": "2.0", "id": "cold-recovery-retry",
+            "method": "tools/call",
+            "params": {"name": "wait", "arguments": {"ms": 450}},
+        })
+        retry = http.client.HTTPConnection("127.0.0.1", MCP_LOCAL, timeout=5)
+        retry_started = time.monotonic()
+        try:
+            retry.request("POST", "/mcp", body=retry_body, headers={
+                "Authorization": "Bearer " + mcp_token,
+                "Content-Type": "application/json",
+                "Accept": "application/json",
+                "X-Request-Id": replay_key,
+            })
+            retry_response = retry.getresponse()
+            retry_payload = json.loads(retry_response.read())
+        finally:
+            retry.close()
+        if (retry_response.status != 200 or retry_payload.get("id") != "cold-recovery-retry"
+                or retry_payload.get("result") != first_payload.get("result")
+                or time.monotonic() - retry_started > 0.5):
+            raise RuntimeError(
+                "Cold-recovery MCP replay did not return the cached result exactly once: {!r}".format(retry_payload)
+            )
+        print("PASS T-13: completed MCP operation replayed after cold recovery without re-execution")
+
         # T-11: force-stop Buddy, then prove a helper without any MCP owner releases
         # its listener and process after the existing 120-second grace.
         adb("shell", "kill", helper_pid, check=False)
