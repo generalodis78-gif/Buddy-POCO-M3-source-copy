@@ -169,6 +169,19 @@ def main() -> None:
         # and Accessibility binding are stopped. No helper or MCP listener may exist.
         adb("shell", "am", "force-stop", PACKAGE)
         time.sleep(2)
+        # Force the app through its helper path: a direct WRITE_SECURE_SETTINGS
+        # grant would let Buddy restore Accessibility itself and bypass the cold
+        # helper-start scenario this test is intended to exercise.
+        adb("shell", "pm", "revoke", PACKAGE, "android.permission.WRITE_SECURE_SETTINGS", check=False)
+        secure_permission = adb(
+            "shell", "pm", "check-permission", "android.permission.WRITE_SECURE_SETTINGS", PACKAGE
+        ).strip().lower()
+        if secure_permission != "denied":
+            raise RuntimeError(
+                "Cold-helper fixture requires WRITE_SECURE_SETTINGS to be denied; got "
+                + secure_permission
+            )
+
         # Keep the global switch off while Buddy's process starts. If it is on,
         # Android immediately auto-binds the listed Accessibility service and the
         # test never reaches Buddy's own helper-based recovery path.
