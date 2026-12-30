@@ -593,6 +593,7 @@ public class BuddyService extends AccessibilityService implements McpServer.Hand
         if (now < helperRetryAfter || !helperRestoring.compareAndSet(false, true)) return;
         new Thread(() -> {
             boolean recovered = false;
+            boolean terminalResult = false;
             try {
                 android.content.ComponentName n = new android.content.ComponentName(c, BuddyService.class);
                 String me = n.flattenToString(), brief = n.flattenToShortString();
@@ -625,6 +626,11 @@ public class BuddyService extends AccessibilityService implements McpServer.Hand
                     recovered = true;
                     return;
                 }
+                if ("3".equals(r[0].trim())) {
+                    // Preserve the previous three-minute handling for this special helper result.
+                    terminalResult = true;
+                    return;
+                }
                 if ("0".equals(r[0].trim())) {
                     // Reassert user intent only after the authorized settings operation succeeds.
                     Prefs.setAccessWanted(c, true);
@@ -638,8 +644,12 @@ public class BuddyService extends AccessibilityService implements McpServer.Hand
             } finally {
                 // Failed launches get a bounded retry window; successful settings writes remain
                 // protected by restoreAccess()'s persistent three-minute rate limit.
-                helperRetryAfter = recovered ? 0
-                        : android.os.SystemClock.elapsedRealtime() + HELPER_RETRY_AFTER_FAILURE_MS;
+                if (recovered) {
+                    helperRetryAfter = 0;
+                } else {
+                    long retryDelay = terminalResult ? RESTORE_EVERY_MS : HELPER_RETRY_AFTER_FAILURE_MS;
+                    helperRetryAfter = android.os.SystemClock.elapsedRealtime() + retryDelay;
+                }
                 helperRestoring.set(false);
             }
         }, "buddy-access").start();
