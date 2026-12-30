@@ -336,7 +336,7 @@ def main() -> None:
             "app.buddy.assistant.ShellLooperSmoke 8771 " + helper_token + " " + mcp_token
             + " stay-long > " + HELPER_LOG + " 2>&1 & echo $!"
         )
-        helper_pid = adb("shell", "sh", "-c", helper_command).strip().splitlines()[-1]
+        helper_pid = adb("shell", "sh -c " + shlex.quote(helper_command)).strip().splitlines()[-1]
         if not helper_pid.isdigit():
             raise RuntimeError("Could not launch the cold-start Shizuku UserService stand-in: " + helper_pid)
 
@@ -450,7 +450,7 @@ def main() -> None:
             "app.buddy.assistant.ShellLooperSmoke 8771 " + helper_token + " " + mcp_token
             + " stay-long > " + HELPER_LOG + " 2>&1 & echo $!"
         )
-        watchdog_pid = adb("shell", "sh", "-c", watchdog_command).strip().splitlines()[-1]
+        watchdog_pid = adb("shell", "sh -c " + shlex.quote(watchdog_command)).strip().splitlines()[-1]
         if not watchdog_pid.isdigit() or not wait_for(lambda: device_port_open(8771), True, 30):
             raise RuntimeError("The no-MCP helper did not open 8771 for the owner-timeout test")
         started = time.monotonic()
