@@ -200,8 +200,26 @@ def main() -> None:
 
         if not wait_for(mcp_open, False, 8):
             raise RuntimeError("MCP 8765 is still listening after Buddy force-stop; cold state is invalid")
-        if not wait_for(lambda: port_open(HELPER_LOCAL), False, 8):
-            raise RuntimeError("Helper 8771 is already listening; refusing to reuse a prestarted helper")
+        if port_open(HELPER_LOCAL):
+            # The preceding recovery smoke can leave Buddy's shell-UID helper alive:
+            # it is intentionally independent of the app process and survives force-stop.
+            # Authenticate to that exact listener, obtain its own PID from ping, and stop
+            # only that helper before asserting the cold-start precondition.
+            stale_reply = helper_request(helper_token, "ping")
+            stale_pid_match = re.search(r"(\\d+)\\s*$", stale_reply)
+            if not stale_reply.startswith("OK ") or not stale_pid_match:
+                raise RuntimeError(
+                    "A helper is already listening on 8771 but could not be authenticated and identified: "
+                    + stale_reply
+                )
+            stale_pid = stale_pid_match.group(1)
+            adb("shell", "kill", stale_pid, check=False)
+            if not wait_for(lambda: port_open(HELPER_LOCAL), False, 10):
+                raise RuntimeError(
+                    "Could not stop the authenticated helper left by the preceding recovery smoke; pid="
+                    + stale_pid
+                )
+            print("PASS: stopped the authenticated helper retained by the preceding recovery smoke")
 
         # Launch Buddy without an Accessibility binding. The first recovery attempt must fail
         # cleanly because CI has no Shizuku daemon; a short failure backoff permits the next
