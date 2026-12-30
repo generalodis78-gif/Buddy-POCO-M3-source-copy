@@ -174,16 +174,33 @@ def main() -> None:
         # helper-start scenario this test is intended to exercise.
         adb("shell", "pm", "revoke", PACKAGE, "android.permission.WRITE_SECURE_SETTINGS", check=False)
         package_dump = adb("shell", "dumpsys", "package", PACKAGE)
+        # Android 10 dumpsys package lists requested permissions separately from
+        # granted install permissions. A denied install permission is omitted from
+        # the latter section rather than printed as granted=false.
+        requested_permission = re.search(
+            r"^\s*android\.permission\.WRITE_SECURE_SETTINGS\s*$",
+            package_dump,
+            re.MULTILINE,
+        )
+        if requested_permission is None:
+            relevant = "\\n".join(
+                line for line in package_dump.splitlines()
+                if "WRITE_SECURE_SETTINGS" in line or "permissions:" in line
+            )
+            raise RuntimeError(
+                "Buddy APK does not report WRITE_SECURE_SETTINGS as requested; package dump: "
+                + relevant[-2500:]
+            )
         permission_match = re.search(
             r"^\s*android\.permission\.WRITE_SECURE_SETTINGS:\s+granted=(true|false)",
             package_dump,
             re.MULTILINE,
         )
-        if permission_match is None:
-            raise RuntimeError(
-                "Could not determine WRITE_SECURE_SETTINGS grant state from dumpsys package"
-            )
-        secure_permission = permission_match.group(1).lower()
+        # In Android 10's package dump, presence in requested permissions plus
+        # absence from install permissions means the permission is not granted.
+        secure_permission = (
+            permission_match.group(1).lower() if permission_match else "false"
+        )
         if secure_permission != "false":
             raise RuntimeError(
                 "Cold-helper fixture requires WRITE_SECURE_SETTINGS to be denied; got granted="
