@@ -82,6 +82,8 @@ sleep 15
 python3 -c 'import socket; s=socket.create_connection(("127.0.0.1",18765),timeout=8); s.settimeout(8); s.sendall(b"GET /mcp HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"); response=s.recv(4096); s.close(); assert b"401" in response, f"MCP unavailable with screen off: {response!r}"; print("PASS: MCP remains available with screen off")'
 adb shell input keyevent 26
 
+run_limited "cold Accessibility helper startup without MCP (T-07/T-09/T-11)" 300 python3 scripts/emulator_accessibility_cold_start_smoke.py
+
 adb forward --remove-all
 adb shell settings delete secure enabled_accessibility_services
 adb shell settings put secure accessibility_enabled 0
