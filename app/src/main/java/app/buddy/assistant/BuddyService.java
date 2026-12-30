@@ -580,6 +580,7 @@ public class BuddyService extends AccessibilityService implements McpServer.Hand
     }
 
     private static final java.util.concurrent.atomic.AtomicBoolean helperRestoring = new java.util.concurrent.atomic.AtomicBoolean();
+    private static final long HELPER_RETRY_AFTER_FAILURE_MS = 30_000L;
     private static volatile long helperRetryAfter;
 
     /**
@@ -590,8 +591,8 @@ public class BuddyService extends AccessibilityService implements McpServer.Hand
     private static void restoreThroughHelper(Context c) {
         long now = android.os.SystemClock.elapsedRealtime();
         if (now < helperRetryAfter || !helperRestoring.compareAndSet(false, true)) return;
-        helperRetryAfter = now + RESTORE_EVERY_MS;
         new Thread(() -> {
+            boolean recovered = false;
             try {
                 android.content.ComponentName n = new android.content.ComponentName(c, BuddyService.class);
                 String me = n.flattenToString(), brief = n.flattenToShortString();
@@ -607,7 +608,7 @@ public class BuddyService extends AccessibilityService implements McpServer.Hand
                         + "settings put secure accessibility_enabled 1";
                 String[] r = Background.execIfRunning(c, cmd, 10);
                 if (r == null) {
-                    // ShizukuBridge starts the existing authorized UserService directly. It does not open Settings.
+                    // Shizuku opens the same authenticated helper independently of MCP availability.
                     String startError = Background.start(c, false);
                     if (startError != null) {
                         not("background helper could not be started: " + startError);
@@ -620,18 +621,25 @@ public class BuddyService extends AccessibilityService implements McpServer.Hand
                     return;
                 }
                 not("the helper answered " + r[0].trim() + " " + r[1].trim());
-                if (instance != null || "3".equals(r[0].trim())) return;
+                if (instance != null) {
+                    recovered = true;
+                    return;
+                }
                 if ("0".equals(r[0].trim())) {
-                    // Reassert the marker after a successful helper transaction; onUnbind preserves it during controlled recovery.
+                    // Reassert user intent only after the authorized settings operation succeeds.
                     Prefs.setAccessWanted(c, true);
                     Prefs.setAccessRestoredAt(c, System.currentTimeMillis());
                     restoredAt = android.os.SystemClock.uptimeMillis();
-                    helperRetryAfter = 0;
+                    recovered = true;
                 }
             } catch (Exception error) {
                 not("background helper recovery failed: " + error.getClass().getSimpleName()
                         + ": " + String.valueOf(error.getMessage()));
             } finally {
+                // Failed launches get a bounded retry window; successful settings writes remain
+                // protected by restoreAccess()'s persistent three-minute rate limit.
+                helperRetryAfter = recovered ? 0
+                        : android.os.SystemClock.elapsedRealtime() + HELPER_RETRY_AFTER_FAILURE_MS;
                 helperRestoring.set(false);
             }
         }, "buddy-access").start();
