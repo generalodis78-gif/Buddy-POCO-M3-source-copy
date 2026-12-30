@@ -206,13 +206,31 @@ def main() -> None:
             # Authenticate to that exact listener, obtain its own PID from ping, and stop
             # only that helper before asserting the cold-start precondition.
             stale_reply = helper_request(helper_token, "ping")
-            stale_pid_match = re.search(r"(\\d+)\\s*$", stale_reply)
-            if not stale_reply.startswith("OK ") or not stale_pid_match:
-                raise RuntimeError(
-                    "A helper is already listening on 8771 but could not be authenticated and identified: "
-                    + stale_reply
-                )
-            stale_pid = stale_pid_match.group(1)
+            stale_pid_match = re.search(r"(\d+)\s*$", stale_reply)
+            if stale_reply.startswith("OK ") and stale_pid_match:
+                stale_pid = stale_pid_match.group(1)
+            else:
+                # A stale helper from an earlier emulator scenario may have a different
+                # in-memory token or may no longer answer. Identify it by its exact
+                # app_process entry point; never kill an arbitrary owner of port 8771.
+                process_list = adb("shell", "ps", "-A")
+                owned = []
+                for process_line in process_list.splitlines():
+                    if ("app_process" in process_line
+                            and "app.buddy.assistant.ShellLooperSmoke" in process_line):
+                        fields = process_line.split()
+                        if len(fields) > 1 and fields[1].isdigit():
+                            owned.append(fields[1])
+                if len(owned) != 1:
+                    raise RuntimeError(
+                        "Port 8771 is occupied but no unique Buddy ShellLooperSmoke process "
+                        "could be identified safely; authenticated reply={!r}; candidates={!r}".format(
+                            stale_reply, owned
+                        )
+                    )
+                stale_pid = owned[0]
+            if not stale_pid.isdigit():
+                raise RuntimeError("Refusing to stop a helper with an invalid PID: " + stale_pid)
             adb("shell", "kill", stale_pid, check=False)
             if not wait_for(lambda: port_open(HELPER_LOCAL), False, 10):
                 raise RuntimeError(
