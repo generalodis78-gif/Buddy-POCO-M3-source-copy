@@ -78,6 +78,20 @@ def mcp_open() -> bool:
         connection.close()
 
 
+def buddy_accessibility_bound() -> bool:
+    # Inspect the Accessibility Manager's actual bound-service list. Do not infer
+    # Buddy's binding from ActivityManager's generic "hasBound=true" fields, which
+    # can belong to unrelated services (for example the system MMS service).
+    dump = adb("shell", "dumpsys", "accessibility", check=False)
+    match = re.search(
+        r"(?ms)^\s*Bound services:\s*(.*?)(?=^\s*(?:Enabled|Binding) services:|\Z)",
+        dump,
+    )
+    if match is None:
+        raise RuntimeError("Could not locate Bound services in dumpsys accessibility:\n" + dump[-4000:])
+    return PACKAGE in match.group(1)
+
+
 def wait_for(predicate, expected: bool, timeout: float) -> bool:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
@@ -295,11 +309,11 @@ def main() -> None:
         # watchdog tick to use the shell-UID UserService stand-in started below.
         adb("shell", "monkey", "-p", PACKAGE, "1")
         time.sleep(22)
-        service_dump = adb("shell", "dumpsys", "activity", "services", PACKAGE, check=False)
-        if "hasBound=true" in service_dump or mcp_open():
+        accessibility_dump = adb("shell", "dumpsys", "accessibility", check=False)
+        if buddy_accessibility_bound() or mcp_open():
             raise RuntimeError(
-                "The emulator rebound Buddy before the cold-helper test could run; "
-                "the listed-but-unbound state was not reproduced.\n" + service_dump[-4000:]
+                "Buddy Accessibility rebound before the cold-helper test could run; "
+                "the unbound cold-start state was not reproduced.\n" + accessibility_dump[-4000:]
             )
         recovery_logs = adb(
             "logcat", "-d", "-s", "BuddyApp:V", "BuddyService:V", "BuddyService:W", "BuddyService:E"
@@ -348,9 +362,9 @@ def main() -> None:
         bound = False
         while time.monotonic() < deadline:
             current_enabled = adb("shell", "settings", "get", "secure", "enabled_accessibility_services").strip()
-            current_dump = adb("shell", "dumpsys", "activity", "services", PACKAGE, check=False)
+            current_dump = adb("shell", "dumpsys", "accessibility", check=False)
             if SERVICE in current_enabled.split(":") and SENTINEL in current_enabled.split(":") \
-                    and "hasBound=true" in current_dump and mcp_open():
+                    and buddy_accessibility_bound() and mcp_open():
                 bound = True
                 break
             time.sleep(2)
