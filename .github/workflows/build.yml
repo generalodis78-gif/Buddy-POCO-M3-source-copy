@@ -106,10 +106,19 @@ jobs:
               "Accessibility recovery must wait longer than the Shizuku helper health deadline"
           )
           assert "i < 80" in shizuku and "Thread.sleep(500)" in shizuku, (
-              "Shizuku health polling must outlast the helper's bounded MCP startup wait"
+              "Shizuku health polling must verify the independently started helper listener"
           )
-          assert "elapsedRealtime() + 35_000" in shell, (
-              "Shell must allow the MCP listener to bind during Accessibility recovery"
+          assert "awaitBuddyMcp" not in shell, (
+              "The helper must not wait for MCP before opening its recovery listener"
+          )
+          assert "token.isEmpty()" in shell and "mcpToken.isEmpty()" in shell, (
+              "Both helper and MCP owner tokens must remain mandatory"
+          )
+          assert "buddyMcpAlive" in shell and "120_000L" in shell, (
+              "The helper must retain authenticated MCP ownership checks and the 120-second orphan limit"
+          )
+          assert "MessageDigest.isEqual" in shell, (
+              "The helper must retain constant-time authentication for every command"
           )
           assert '.version(3).tag("buddy-shell-v3")' in shizuku, (
               "A changed helper protocol must force Shizuku to restart the old UserService after update"
