@@ -169,19 +169,16 @@ def main() -> None:
         # and Accessibility binding are stopped. No helper or MCP listener may exist.
         adb("shell", "am", "force-stop", PACKAGE)
         time.sleep(2)
-        accessibility_enabled = adb("shell", "settings", "get", "secure", "accessibility_enabled").strip()
-        if accessibility_enabled != "1":
-            # This is a disposable CI emulator, not a user's device. Earlier smoke
-            # scenarios seed enabled_accessibility_services directly, which does not
-            # always set Android's separate global accessibility_enabled flag.
-            # Establish the required enabled state explicitly before testing recovery.
-            adb("shell", "settings", "put", "secure", "accessibility_enabled", "1")
-            accessibility_enabled = adb(
-                "shell", "settings", "get", "secure", "accessibility_enabled"
-            ).strip()
-        if accessibility_enabled != "1":
+        # Keep the global switch off while Buddy's process starts. If it is on,
+        # Android immediately auto-binds the listed Accessibility service and the
+        # test never reaches Buddy's own helper-based recovery path.
+        adb("shell", "settings", "put", "secure", "accessibility_enabled", "0")
+        accessibility_enabled = adb(
+            "shell", "settings", "get", "secure", "accessibility_enabled"
+        ).strip()
+        if accessibility_enabled != "0":
             raise RuntimeError(
-                "Could not enable Accessibility globally on the disposable CI emulator"
+                "Could not hold Accessibility auto-binding off for the cold-start fixture"
             )
 
         # Android's force-stop path may remove the stopped package's component from the
