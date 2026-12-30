@@ -304,27 +304,26 @@ def main() -> None:
                 )
             print("PASS: stopped the authenticated helper retained by the preceding recovery smoke")
 
-        # Launch Buddy without an Accessibility binding. The first recovery attempt must fail
-        # cleanly because CI has no Shizuku daemon; a short failure backoff permits the next
-        # watchdog tick to use the shell-UID UserService stand-in started below.
         # Start with a clean log so earlier scenarios cannot satisfy this assertion.
         adb("shell", "logcat", "-c")
 
+        # Launch Buddy without an Accessibility binding. The first recovery attempt must fail
+        # cleanly because CI has no Shizuku daemon; a short failure backoff permits the next
+        # watchdog tick to use the shell-UID UserService stand-in started below.
         adb("shell", "monkey", "-p", PACKAGE, "1")
         time.sleep(22)
         accessibility_dump = adb("shell", "dumpsys", "accessibility", check=False)
         if buddy_accessibility_bound() or mcp_open():
             raise RuntimeError(
                 "Buddy Accessibility rebound before the cold-helper test could run; "
-        # A single VERBOSE filter includes every priority for BuddyService; repeated
-        # filters for the same tag can hide the INFO-level recovery reason.
+                "the unbound cold-start state was not reproduced.\\n" + accessibility_dump[-4000:]
+            )
+        # One VERBOSE filter per tag includes every priority; repeated filters for the
+        # same BuddyService tag can hide the INFO-level recovery reason.
         recovery_logs = adb("logcat", "-d", "-s", "BuddyApp:V", "BuddyService:V")
-        recovery_logs = adb(
-            "logcat", "-d", "-s", "BuddyApp:V", "BuddyService:V", "BuddyService:W", "BuddyService:E"
-        )
         if "background helper could not be started" not in recovery_logs:
             raise RuntimeError(
-                "The expected initial Shizuku-unavailable recovery attempt was not observed.\n"
+                "The expected initial Shizuku-unavailable recovery attempt was not observed.\\n"
                 + recovery_logs[-6000:]
             )
 
