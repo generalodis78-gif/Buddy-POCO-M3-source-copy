@@ -31,8 +31,8 @@ assert "r = Background.execIfRunning(c, cmd, 10);" in source, (
 assert "HELPER_RETRY_AFTER_FAILURE_MS = 30_000L" in source, (
     "Failed helper startup must use a short bounded retry interval"
 )
-assert "helperRetryAfter = recovered ? 0" in source, (
-    "The helper retry deadline must be set after the recovery attempt completes"
+assert "if (recovered)" in source and "terminalResult ? RESTORE_EVERY_MS : HELPER_RETRY_AFTER_FAILURE_MS" in source, (
+    "Successful recovery clears the retry deadline; terminal helper results retain the old three-minute limit; other failures use short backoff"
 )
 assert "if (last <= now && now - last < RESTORE_EVERY_MS)" in source, (
     "Successful Accessibility settings writes must retain the persistent three-minute rate limit"
