@@ -154,16 +154,29 @@ def main() -> None:
         # and Accessibility binding are stopped. No helper or MCP listener may exist.
         adb("shell", "am", "force-stop", PACKAGE)
         time.sleep(2)
-        enabled = adb("shell", "settings", "get", "secure", "enabled_accessibility_services").strip()
-        components = [item for item in enabled.split(":") if item and item != "null"]
-        if SERVICE not in components or SENTINEL not in components:
-            raise RuntimeError(
-                "The preceding recovery smoke did not leave Buddy and the sentinel enabled: " + enabled
-            )
         accessibility_enabled = adb("shell", "settings", "get", "secure", "accessibility_enabled").strip()
         if accessibility_enabled != "1":
             raise RuntimeError(
                 "Accessibility is not globally enabled; refusing to alter the user's enable/disable state"
+            )
+
+        # Android's force-stop path may remove the stopped package's component from the
+        # enabled-services setting. That is not the failure shape under test: on the phone
+        # Buddy remains listed while its live service binding is gone. Reconstruct that
+        # exact state on this disposable emulator, preserving every existing component.
+        enabled = adb("shell", "settings", "get", "secure", "enabled_accessibility_services").strip()
+        components = [item for item in enabled.split(":") if item and item != "null"]
+        if SERVICE not in components:
+            components.append(SERVICE)
+            adb(
+                "shell", "settings", "put", "secure", "enabled_accessibility_services",
+                ":".join(components)
+            )
+            enabled = adb("shell", "settings", "get", "secure", "enabled_accessibility_services").strip()
+            components = [item for item in enabled.split(":") if item and item != "null"]
+        if SERVICE not in components or SENTINEL not in components:
+            raise RuntimeError(
+                "Could not construct the listed-but-unbound Buddy state while preserving the sentinel: " + enabled
             )
 
         reset = run_as(
