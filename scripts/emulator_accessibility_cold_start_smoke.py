@@ -175,7 +175,7 @@ def main() -> None:
         adb("shell", "pm", "revoke", PACKAGE, "android.permission.WRITE_SECURE_SETTINGS", check=False)
         package_dump = adb("shell", "dumpsys", "package", PACKAGE)
         permission_match = re.search(
-            r"^\\s*android\\.permission\\.WRITE_SECURE_SETTINGS:\\s+granted=(true|false)",
+            r"^\s*android\.permission\.WRITE_SECURE_SETTINGS:\s+granted=(true|false)",
             package_dump,
             re.MULTILINE,
         )
