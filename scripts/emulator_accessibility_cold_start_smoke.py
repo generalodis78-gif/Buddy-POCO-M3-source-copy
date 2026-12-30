@@ -207,8 +207,8 @@ def main() -> None:
         apk_path = apk_line.split(":", 1)[1]
         helper_command = (
             "CLASSPATH='" + apk_path + "' app_process /system/bin "
-            "app.buddy.assistant.ShellLooperSmoke 8771 " + helper_token + " " + mcp_token
-            + " stay-long > " + HELPER_LOG + " 2>&1 & echo $!"
+            "app.buddy.assistant.Shell 8771 " + helper_token + " " + mcp_token
+            + " > " + HELPER_LOG + " 2>&1 & echo $!"
         )
         helper_pid = adb("shell", "sh", "-c", helper_command).strip().splitlines()[-1]
         if not helper_pid.isdigit():
@@ -272,8 +272,8 @@ def main() -> None:
             raise RuntimeError("MCP 8765 remained open after Buddy force-stop; orphan test is invalid")
         watchdog_command = (
             "CLASSPATH='" + apk_path + "' app_process /system/bin "
-            "app.buddy.assistant.ShellLooperSmoke 8771 " + helper_token + " " + mcp_token
-            + " stay-long > " + HELPER_LOG + " 2>&1 & echo $!"
+            "app.buddy.assistant.Shell 8771 " + helper_token + " " + mcp_token
+            + " > " + HELPER_LOG + " 2>&1 & echo $!"
         )
         watchdog_pid = adb("shell", "sh", "-c", watchdog_command).strip().splitlines()[-1]
         if not watchdog_pid.isdigit() or not wait_for(lambda: port_open(HELPER_LOCAL), True, 30):
