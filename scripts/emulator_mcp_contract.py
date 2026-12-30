@@ -510,6 +510,12 @@ try:
                 ))
             recovered_ping = json.loads(payload)
             break
+        except (OSError, http.client.HTTPException):
+            # A request queued behind bounded unauthenticated-header cleanup may cross the
+            # per-attempt socket timeout while still completing on the server. Ping is safe
+            # to retry; keep the overall 12-second recovery deadline as the real assertion.
+            time.sleep(min(0.25, max(0.0, recovery_deadline - time.monotonic())))
+            continue
         finally:
             conn.close()
     elapsed = time.monotonic() - started
