@@ -56,7 +56,7 @@ def mcp_open() -> bool:
         connection.request("GET", "/mcp")
         response = connection.getresponse()
         response.read()
-        return response.status in (200, 401, 403, 405)
+        return True
     except (OSError, http.client.HTTPException):
         return False
     finally:
@@ -99,8 +99,8 @@ def helper_request(token: str, command: str) -> str:
     with socket.create_connection(("127.0.0.1", HELPER_LOCAL), timeout=4) as connection:
         connection.settimeout(8)
         connection.sendall((token + "\n" + command + "\n").encode("utf-8"))
-        stream = connection.makefile("rb")
-        return stream.readline().decode("utf-8", errors="replace").strip()
+        with connection.makefile("rb") as stream:
+            return stream.readline().decode("utf-8", errors="replace").strip()
 
 
 def authenticated_mcp_ping(token: str) -> None:
@@ -156,12 +156,15 @@ def main() -> None:
         time.sleep(2)
         enabled = adb("shell", "settings", "get", "secure", "enabled_accessibility_services").strip()
         components = [item for item in enabled.split(":") if item and item != "null"]
-        if SERVICE not in components:
-            components.append(SERVICE)
-        if SENTINEL not in components:
-            components.append(SENTINEL)
-        adb("shell", "settings", "put", "secure", "enabled_accessibility_services", ":".join(components))
-        adb("shell", "settings", "put", "secure", "accessibility_enabled", "1")
+        if SERVICE not in components or SENTINEL not in components:
+            raise RuntimeError(
+                "The preceding recovery smoke did not leave Buddy and the sentinel enabled: " + enabled
+            )
+        accessibility_enabled = adb("shell", "settings", "get", "secure", "accessibility_enabled").strip()
+        if accessibility_enabled != "1":
+            raise RuntimeError(
+                "Accessibility is not globally enabled; refusing to alter the user's enable/disable state"
+            )
 
         reset = run_as(
             "cd /data/user/0/" + PACKAGE + " 2>/dev/null || cd /data/data/" + PACKAGE + " 2>/dev/null || exit 20; "
