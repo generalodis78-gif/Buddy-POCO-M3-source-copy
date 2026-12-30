@@ -52,4 +52,4 @@ assert "Prefs.token(app)" in setup and 'append("  \\"token' not in setup, (
 assert "portOpen" in network and "CONFLICT" in network, (
     "Port diagnostics must detect occupied ports without terminating their owner"
 )
-print("PASS: Buddy 2.4.21 full diagnostics probes, evidence/source attribution, read-only contract and Download TXT/JSON export")
+print("PASS: Buddy 2.4.23 full diagnostics probes, evidence/source attribution, read-only contract and Download TXT/JSON export")
