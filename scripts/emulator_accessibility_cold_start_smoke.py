@@ -114,7 +114,7 @@ def buddy_accessibility_bound() -> bool:
     # component, so use the service label only for the bound-list assertion.
     return (
         PACKAGE in bound_services
-        or re.search(r"Service\\[label=Buddy assistant(?:[,\\]])", bound_services) is not None
+        or re.search(r"Service\\[label=Buddy assistant(?:,|\\])", bound_services) is not None
     )
 
 
