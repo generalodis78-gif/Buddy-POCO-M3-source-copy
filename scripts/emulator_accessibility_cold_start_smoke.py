@@ -156,8 +156,17 @@ def main() -> None:
         time.sleep(2)
         accessibility_enabled = adb("shell", "settings", "get", "secure", "accessibility_enabled").strip()
         if accessibility_enabled != "1":
+            # This is a disposable CI emulator, not a user's device. Earlier smoke
+            # scenarios seed enabled_accessibility_services directly, which does not
+            # always set Android's separate global accessibility_enabled flag.
+            # Establish the required enabled state explicitly before testing recovery.
+            adb("shell", "settings", "put", "secure", "accessibility_enabled", "1")
+            accessibility_enabled = adb(
+                "shell", "settings", "get", "secure", "accessibility_enabled"
+            ).strip()
+        if accessibility_enabled != "1":
             raise RuntimeError(
-                "Accessibility is not globally enabled; refusing to alter the user's enable/disable state"
+                "Could not enable Accessibility globally on the disposable CI emulator"
             )
 
         # Android's force-stop path may remove the stopped package's component from the
