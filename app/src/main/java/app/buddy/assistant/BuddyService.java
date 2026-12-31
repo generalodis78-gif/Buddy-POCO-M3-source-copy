@@ -155,10 +155,12 @@ public class BuddyService extends AccessibilityService implements McpServer.Hand
     @Override
     protected void onServiceConnected() {
         super.onServiceConnected();
+        LifecycleJournal.record(this, "accessibility.connected", "Android bound Buddy AccessibilityService");
         Log.i("BuddyService", "Accessibility connected; sdk=" + android.os.Build.VERSION.SDK_INT
                 + "; pid=" + android.os.Process.myPid());
         startupStep("service-instance", () -> {
             instance = this;
+            LifecycleJournal.record(this, "accessibility.instance_active", "BuddyService instance published");
             Prefs.setAccessWanted(this, true);
             BuddyApp.accessibilityConnected();
         });
@@ -249,6 +251,8 @@ public class BuddyService extends AccessibilityService implements McpServer.Hand
         }, 8000));
         startupStage = "connected";
         Log.i("BuddyService", "Accessibility service startup sequence finished; " + startupDiagnostic());
+        LifecycleJournal.record(this, "accessibility.startup_complete", startupStage);
+        LifecycleJournal.record(this, "mcp.startup_state", runtime != null && runtime.mcpLocalListening() ? "listener-active" : "listener-not-confirmed");
     }
 
     private final BroadcastReceiver lockReceiver = new BroadcastReceiver() {
@@ -419,6 +423,7 @@ public class BuddyService extends AccessibilityService implements McpServer.Hand
     @Override
     public void onInterrupt() {
         Log.w("BuddyService", "Accessibility interrupted by Android");
+        LifecycleJournal.record(this, "accessibility.interrupted", "Android called onInterrupt");
     }
 
     /**
@@ -458,6 +463,7 @@ public class BuddyService extends AccessibilityService implements McpServer.Hand
     public boolean onUnbind(Intent intent) {
         Boolean enabled = buddyEnabledInSettings();
         boolean recovering = helperRestoring.get();
+        LifecycleJournal.record(this, "accessibility.unbound", "enabledInSettings=" + enabled + "; helperRestoring=" + recovering);
         if (recovering || Boolean.TRUE.equals(enabled) || enabled == null) {
             Prefs.setAccessWanted(this, true);
             Log.w("BuddyService", "Accessibility unbound; preserving recovery intent; enabledInSettings="
@@ -589,6 +595,7 @@ public class BuddyService extends AccessibilityService implements McpServer.Hand
      * permission prompt is launched). The call runs off the main thread.
      */
     private static void restoreThroughHelper(Context c) {
+        LifecycleJournal.record(c, "accessibility.helper_recovery_requested", "helper 8771 recovery path requested");
         long now = android.os.SystemClock.elapsedRealtime();
         if (now < helperRetryAfter || !helperRestoring.compareAndSet(false, true)) return;
         new Thread(() -> {
@@ -618,9 +625,11 @@ public class BuddyService extends AccessibilityService implements McpServer.Hand
                     r = Background.execIfRunning(c, cmd, 10);
                 }
                 if (r == null) {
+                    LifecycleJournal.record(c, "accessibility.helper_no_response", "helper did not answer after start");
                     not("background helper did not answer after start");
                     return;
                 }
+                LifecycleJournal.record(c, "accessibility.helper_response", "exitCode=" + r[0].trim());
                 not("the helper answered " + r[0].trim() + " " + r[1].trim());
                 if (instance != null) {
                     recovered = true;
@@ -644,6 +653,8 @@ public class BuddyService extends AccessibilityService implements McpServer.Hand
             } finally {
                 // Failed launches get a bounded retry window; successful settings writes remain
                 // protected by restoreAccess()'s persistent three-minute rate limit.
+                LifecycleJournal.record(c, recovered ? "accessibility.helper_recovery_success" : "accessibility.helper_recovery_failed",
+                        "terminalResult=" + terminalResult);
                 if (recovered) {
                     helperRetryAfter = 0;
                 } else {
@@ -665,6 +676,8 @@ public class BuddyService extends AccessibilityService implements McpServer.Hand
     public void onDestroy() {
         Log.w("BuddyService", "Accessibility service onDestroy; accessWanted="
                 + Prefs.accessWanted(this) + "; sdk=" + android.os.Build.VERSION.SDK_INT);
+        LifecycleJournal.record(this, "accessibility.destroy", "accessWanted=" + Prefs.accessWanted(this)
+                + "; runtimePresent=" + (runtime != null) + "; mcpListening=" + mcpLocalListening());
         try {
             Background.stopWifiWait(this);
             Events.stop(this);
