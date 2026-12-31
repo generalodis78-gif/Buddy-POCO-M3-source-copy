@@ -111,6 +111,7 @@ final class OpenAiTunnel {
 
     static void start(Context context, Callback callback) {
         final Context app = context.getApplicationContext();
+        LifecycleJournal.record(app, "tunnel.start_requested", "configured=" + configured(app));
         synchronized (LOCK) {
             appContext = app;
             autoRestartAllowed = true;
@@ -171,6 +172,7 @@ final class OpenAiTunnel {
                 }
                 process = started;
                 state = "Connecting to OpenAI";
+                LifecycleJournal.record(app, "tunnel.process_started", "Tunnel Client process started; external delivery not yet verified");
             }
             // Drain output without persisting it: runtime diagnostics must never leak credentials.
             Process child = started;
@@ -191,6 +193,7 @@ final class OpenAiTunnel {
                         if (ticket != generation || process != started) return;
                         state = "Local runtime ready; waiting for external MCP verification";
                         lastError = "";
+                        LifecycleJournal.record(app, "tunnel.local_ready", "local readiness only; external MCP response delivery not verified");
                     }
                     if (callback != null && current(ticket)) {
                         callback.onResult(false,
@@ -233,6 +236,7 @@ final class OpenAiTunnel {
         Thread watcher = new Thread(() -> {
             try {
                 int code = child.waitFor();
+                LifecycleJournal.record(appContext, "tunnel.process_exit", "exitCode=" + code);
                 boolean unexpected = false;
                 synchronized (LOCK) {
                     if (ticket == generation && process == child) {
@@ -271,6 +275,7 @@ final class OpenAiTunnel {
                     BASE_RECOVERY_DELAY_MS << Math.min(recoveryAttempts, 6));
             recoveryAttempts++;
             recoveryScheduled = true;
+            LifecycleJournal.record(app, "tunnel.recovery_scheduled", "attempt=" + recoveryAttempts + "; delayMs=" + delay);
             state = "Recovering Tunnel";
             lastError = "Tunnel restart scheduled after an unexpected stop.";
             recoveryTask = () -> {
@@ -298,6 +303,7 @@ final class OpenAiTunnel {
     }
 
     static void stop() {
+        LifecycleJournal.record(appContext, "tunnel.stop_requested", "Tunnel stop requested by runtime or configuration change");
         Process old;
         synchronized (LOCK) {
             autoRestartAllowed = false;
@@ -340,6 +346,9 @@ final class OpenAiTunnel {
                 synchronized (LOCK) {
                     if (ticket != generation || process != child) return;
                     if (observed != null) {
+                        if (!observed.equals(state)) {
+                            LifecycleJournal.record(appContext, "tunnel.health_state_changed", observed);
+                        }
                         state = observed;
                         if ("Connected and ready".equals(observed)) {
                             lastError = "";
