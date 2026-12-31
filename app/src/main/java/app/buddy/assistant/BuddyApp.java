@@ -69,6 +69,7 @@ public class BuddyApp extends Application {
     public void onCreate() {
         super.onCreate();
         ctx = this;
+        LifecycleJournal.processStarted(this);
         // Application.onCreate precedes AccessibilityService.onServiceConnected. Give Android
         // time to complete its normal bind before any recovery code can remove/re-add the service.
         recoveryHandler.postDelayed(initialAccessibilityRecovery, ACCESS_STARTUP_GRACE_MS);
