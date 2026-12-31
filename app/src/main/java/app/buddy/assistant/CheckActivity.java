@@ -469,7 +469,7 @@ public class CheckActivity extends Screen {
         for (Result r : results) {
             b.append(r.ok ? "OK    " : "FAIL  ").append(r.name).append(r.detail == null ? "" : ": " + r.detail).append('\n');
         }
-        b.append("\\nLifecycle history (latest first is not guaranteed; timestamps are epoch milliseconds):\\n");
+        b.append("\nLifecycle history (timestamps are epoch milliseconds):\n");
         b.append(LifecycleJournal.recent(this));
         return b.toString();
     }
