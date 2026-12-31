@@ -21,11 +21,15 @@ assert "LifecycleJournal.processStarted(this)" in app
 for event in (
     "accessibility.connected", "accessibility.instance_active", "accessibility.startup_complete",
     "accessibility.interrupted", "accessibility.unbound", "accessibility.destroy",
-    "accessibility.watchdog_missing", "accessibility.recovery_check_started", "accessibility.recovery_check_finished",
     "accessibility.helper_recovery_requested", "accessibility.helper_response",
     "accessibility.helper_recovery_success", "accessibility.helper_recovery_failed",
 ):
     assert event in service, f"Missing Accessibility lifecycle event: {event}"
+for event in ("accessibility.watchdog_missing", "accessibility.recovery_check_started",
+              "accessibility.recovery_check_finished", "accessibility.recovery_check_error"):
+    assert event in app, f"Missing Accessibility watchdog event: {event}"
+assert "startup.stage_complete" in service and "startup.stage_failed" in service
+assert "linux.helper_ping_ok" in service and "linux.helper_ping_failed" in service
 for event in ("runtime.start", "mcp.start_requested", "runtime.stop", "mcp.stop"):
     assert event in runtime, f"Missing runtime/MCP event: {event}"
 for event in ("helper.start_requested", "helper.start_timeout", "helper.start_completed", "helper.start_failed"):
@@ -37,6 +41,10 @@ assert "LifecycleJournal.recent(this)" in check, "Check Buddy report must includ
 setup = (root / "SetupActivity.java").read_text(encoding="utf-8")
 assert "LifecycleJournal.recent(c)" in setup, "Full diagnostic TXT/JSON export must include lifecycle history"
 assert "lifecycleHistory" in setup and "Cause attribution" in setup
+for event in ("diagnostic.accessibility_snapshot", "diagnostic.linux_snapshot",
+              "diagnostic.shizuku_snapshot", "diagnostic.helper_snapshot",
+              "diagnostic.mcp_snapshot", "diagnostic.tunnel_snapshot"):
+    assert event in setup, f"Missing diagnostic state snapshot: {event}"
 assert "runtime.key" not in journal and "Prefs.token" not in journal
 assert "screen" not in journal.lower() and "notification" not in journal.lower()
 assert "getCacheDir" not in journal and "getFilesDir" in journal
