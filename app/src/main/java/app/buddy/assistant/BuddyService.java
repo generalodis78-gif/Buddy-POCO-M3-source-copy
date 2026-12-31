@@ -143,10 +143,12 @@ public class BuddyService extends AccessibilityService implements McpServer.Hand
         startupStage = stage;
         try {
             action.run();
+            LifecycleJournal.record(this, "startup.stage_complete", stage);
             Log.i("BuddyService", "Startup stage complete: " + stage);
         } catch (Throwable error) {
             if (error instanceof ThreadDeath) throw (ThreadDeath) error;
             if (error instanceof VirtualMachineError) throw (VirtualMachineError) error;
+            LifecycleJournal.record(this, "startup.stage_failed", stage + "; errorType=" + error.getClass().getSimpleName());
             startupError = stage + ": " + error.getClass().getSimpleName() + ": " + String.valueOf(error.getMessage());
             Log.e("BuddyService", "Startup stage failed: " + stage, error);
         }
@@ -244,7 +246,9 @@ public class BuddyService extends AccessibilityService implements McpServer.Hand
             if (Linux.installed(this)) {
                 try {
                     Helper.run(this, "ping");
+                    LifecycleJournal.record(this, "linux.helper_ping_ok", "Linux helper ping succeeded");
                 } catch (Exception error) {
+                    LifecycleJournal.record(this, "linux.helper_ping_failed", "errorType=" + error.getClass().getSimpleName());
                     Log.w("BuddyService", "Linux helper ping failed", error);
                 }
             }
