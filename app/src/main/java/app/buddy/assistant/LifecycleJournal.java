@@ -136,14 +136,15 @@ final class LifecycleJournal {
             if (exits == null || exits.isEmpty()) return "not-reported";
             int reason = exits.get(0).getReason();
             switch (reason) {
-                case 2: return "exit-self";
-                case 3: return "signal";
-                case 4: return "low-memory";
-                case 5: return "crash";
-                case 6: return "native-crash";
-                case 7: return "anr";
-                case 8: return "initialization-failure";
-                case 9: return "permission-change";
+                case 1: return "exit-self";
+                case 2: return "signal";
+                case 3: return "low-memory";
+                case 4: return "crash";
+                case 5: return "native-crash";
+                case 6: return "anr";
+                case 7: return "initialization-failure";
+                case 8: return "permission-change";
+                case 9: return "excessive-resource-usage";
                 case 10: return "user-requested";
                 case 11: return "user-stopped";
                 case 12: return "dependency-died";
