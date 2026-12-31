@@ -348,8 +348,10 @@ public class CheckActivity extends Screen {
             con.setRequestProperty("Authorization", "Bearer " + Prefs.token(this));
             int code = con.getResponseCode();
             con.disconnect();
+            LifecycleJournal.record(this, code == 200 ? "mcp.health_ok" : "mcp.health_failed", "authenticated local health HTTP " + code);
             return code == 200;
         } catch (Exception e) {
+            LifecycleJournal.record(this, "mcp.health_failed", "health probe exception=" + e.getClass().getSimpleName());
             return false;
         }
     }
@@ -469,6 +471,8 @@ public class CheckActivity extends Screen {
         for (Result r : results) {
             b.append(r.ok ? "OK    " : "FAIL  ").append(r.name).append(r.detail == null ? "" : ": " + r.detail).append('\n');
         }
+        b.append("\nLifecycle history (timestamps are epoch milliseconds):\n");
+        b.append(LifecycleJournal.recent(this));
         return b.toString();
     }
 

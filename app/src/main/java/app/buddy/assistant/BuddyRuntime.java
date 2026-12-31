@@ -33,9 +33,11 @@ final class BuddyRuntime {
     synchronized void start() {
         if (started || stopped) return;
         started = true;
+        LifecycleJournal.record(service, "runtime.start", "Buddy network runtime starting");
 
         mcp = new McpServer(Prefs.token(service), service);
         mcp.start();
+        LifecycleJournal.record(service, "mcp.start_requested", "local MCP listener startup requested");
 
         main.postDelayed(startRemoteSession, 4000);
         main.postDelayed(startCodexRemote, 4000);
@@ -82,6 +84,7 @@ final class BuddyRuntime {
     private synchronized void stop(boolean stopBackgroundHelper, boolean revokeRuns) {
         if (stopped) return;
         stopped = true;
+        LifecycleJournal.record(service, "runtime.stop", "stopBackgroundHelper=" + stopBackgroundHelper + "; revokeRuns=" + revokeRuns);
 
         main.removeCallbacks(startRemoteSession);
         main.removeCallbacks(startCodexRemote);
@@ -96,6 +99,7 @@ final class BuddyRuntime {
         if (revokeRuns) McpServer.revokeAllRuns();
 
         if (mcp != null) {
+            LifecycleJournal.record(service, "mcp.stop", "local MCP listener stop requested");
             mcp.stop();
             mcp = null;
         }

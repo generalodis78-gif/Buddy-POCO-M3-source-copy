@@ -570,8 +570,13 @@ final class Background {
 
     /** Starts the helper through Shizuku's UserService. Caller must be off the main thread. */
     static String start(Context c, boolean asked) {
-        if (alive(c)) return null;
+        LifecycleJournal.record(c, "helper.start_requested", "asked=" + asked);
+        if (alive(c)) {
+            LifecycleJournal.record(c, "helper.already_alive", "helper 8771 responded to ping");
+            return null;
+        }
         if (!Prefs.backgroundPaired(c)) {
+            LifecycleJournal.record(c, "helper.start_blocked", "background mode not paired");
             return "Background mode is not authorized yet. Open Settings → Background mode, connect Shizuku, and grant Buddy permission.";
         }
         if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
@@ -585,13 +590,19 @@ final class Background {
         });
         try {
             if (!done.await(45, java.util.concurrent.TimeUnit.SECONDS)) {
+                LifecycleJournal.record(c, "helper.start_timeout", "Shizuku helper start exceeded 45 seconds");
                 return "Timed out waiting 45 seconds for Shizuku to start the helper.";
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return "Start was interrupted.";
         }
-        if (result[0] == null) restartNote = null;
+        if (result[0] == null) {
+            restartNote = null;
+            LifecycleJournal.record(c, "helper.start_completed", "Shizuku helper start request completed");
+        } else {
+            LifecycleJournal.record(c, "helper.start_failed", "Shizuku helper start returned an error");
+        }
         return result[0];
     }
 
@@ -1040,15 +1051,19 @@ final class Background {
 
     /** Stop the shell-user helper and remove its Shizuku UserService process. */
     static void stopHelper(final Context c) {
+        LifecycleJournal.record(c, "helper.stop_requested", "Background helper stop requested");
         displays.clear();
         set(Step.IDLE, "");
         new Thread(() -> {
             HiddenMute.restoreAllNow(c);
             try {
                 call(c, "quit");
+                LifecycleJournal.record(c, "helper.quit_sent", "quit command sent to helper");
             } catch (IOException ignored) {
+                LifecycleJournal.record(c, "helper.quit_failed", "helper did not accept quit command");
             }
             ShizukuBridge.stop(c);
+            LifecycleJournal.record(c, "helper.shizuku_unbound", "Shizuku UserService stop requested");
         }, "buddy-shizuku-stop").start();
     }
 

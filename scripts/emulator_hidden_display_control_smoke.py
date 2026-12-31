@@ -184,11 +184,11 @@ print(f"PASS: helper reports the active hidden display size as {dimensions}")
 resolved = adb(
     "shell", "cmd", "package", "resolve-activity", "--brief", "--user", "0",
     "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER",
-    "com.android.settings", check=False,
+    "com.android.launcher3", check=False,
 )
 component = next((line.strip() for line in reversed(resolved.splitlines()) if "/" in line), "")
 if not component:
-    component = "com.android.settings/.Settings"
+    component = "com.android.launcher3/.Launcher"
 opened = helper(f"start\t{CHAT}\t{component}")
 if "Error" in opened or "Exception" in opened:
     raise SystemExit(f"FAIL: could not launch Settings on hidden display: {opened}")
@@ -208,12 +208,12 @@ for _ in range(60):
         if display_start >= 0 else ""
     )
     activity_on_target_display = (
-        "com.android.settings" in display_block
+        "com.android.launcher3" in display_block
         and "ResumedActivity:" in display_block
     )
 
     window_snapshot = adb("shell", "dumpsys", "window", "displays", check=False)
-    component_at = window_snapshot.find("component=com.android.settings/")
+    component_at = window_snapshot.find("component=com.android.launcher3/")
     activity_start = window_snapshot.rfind("Activity #", 0, component_at) if component_at >= 0 else -1
     next_activity = window_snapshot.find("\n          Activity #", component_at) if component_at >= 0 else -1
     activity_window = (
@@ -224,7 +224,7 @@ for _ in range(60):
         "reportedDrawn=true" in activity_window
         and "firstWindowDrawn=true" in activity_window
     )
-    splash_gone = "Splash Screen com.android.settings" not in window_snapshot
+    splash_gone = "Splash Screen com.android.launcher3" not in window_snapshot
     if activity_on_target_display and activity_drawn and splash_gone:
         window_ready = True
         break
@@ -245,14 +245,14 @@ parsed = subprocess.run(
     ["java", "-cp", parser_classpath, "DisplayActivityParserTest", "--stdin", str(display_id)],
     input=activity_snapshot, text=True, capture_output=True, timeout=10, check=False,
 )
-if parsed.returncode or parsed.stdout.strip() != "com.android.settings":
+if parsed.returncode or parsed.stdout.strip() != "com.android.launcher3":
     raise SystemExit(
         "FAIL: production parser did not identify Settings on the requested display"
         + "\\nparser exit=" + str(parsed.returncode)
         + ", stdout=" + repr(parsed.stdout)
         + ", stderr=" + repr(parsed.stderr[-2000:])
     )
-print("PASS: production parser extracted com.android.settings from the live API 29 display dump")
+print("PASS: production parser extracted com.android.launcher3 from the live API 29 display dump")
 
 frame = b""
 for _ in range(12):
@@ -267,8 +267,8 @@ print(f"PASS: screenshot frame captured from hidden display ({len(frame)} bytes)
 # Coordinate tap, scroll gesture, and Back are all sent to the virtual display id.
 # If Android rejects injection, preserve the live display/input/window state before cleanup.
 try:
-    helper(f"gesture\t{CHAT}\t70\t240,190")
-    helper(f"gesture\t{CHAT}\t350\t240,700\t240,180")
+    helper(f"gesture\t{CHAT}\t70\t240,400")
+    helper(f"gesture\t{CHAT}\t180\t240,700\t240,300")
     helper(f"key\t{CHAT}\t4")
 except Exception as error:
     display_state = adb("shell", "dumpsys", "display", check=False)
