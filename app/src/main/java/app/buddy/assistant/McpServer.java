@@ -243,6 +243,7 @@ final class McpServer {
 
     void start() {
         running = true;
+        lifecycle("mcp.server_start_requested", "MCP server start requested");
         Thread t = new Thread(this::acceptLoop, "buddy-mcp");
         t.setDaemon(true);
         t.start();
@@ -252,6 +253,7 @@ final class McpServer {
     }
 
     void stop() {
+        lifecycle("mcp.server_stop", "MCP server stop requested");
         running = false;
         ServerSocket local = socket;
         ServerSocket tailnet = tailnetSocket;
@@ -288,6 +290,12 @@ final class McpServer {
         return tailnetError;
     }
 
+    private void lifecycle(String event, String detail) {
+        if (handler instanceof android.content.Context) {
+            LifecycleJournal.record((android.content.Context) handler, event, detail);
+        }
+    }
+
     private void acceptLoop() {
         while (running) {
             ServerSocket ss = null;
@@ -297,6 +305,7 @@ final class McpServer {
                 ss.bind(new InetSocketAddress(InetAddress.getByName("127.0.0.1"), PORT));
                 socket = ss;
                 localError = "";
+                lifecycle("mcp.listener_bound", "127.0.0.1:" + PORT);
                 while (running) {
                     final Socket s = ss.accept();
                     submit(s);
@@ -304,6 +313,7 @@ final class McpServer {
             } catch (Exception e) {
                 if (!running) return;
                 localError = e.getClass().getSimpleName() + ": " + String.valueOf(e.getMessage());
+                lifecycle("mcp.listener_bind_failed", "errorType=" + e.getClass().getSimpleName());
                 Log.e(TAG, "loopback MCP listener failed; retrying", e);
                 try {
                     Thread.sleep(2000);
