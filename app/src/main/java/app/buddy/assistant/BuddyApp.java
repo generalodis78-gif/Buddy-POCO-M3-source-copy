@@ -12,6 +12,7 @@ public class BuddyApp extends Application {
     private static Context ctx;
     private final Handler recoveryHandler = new Handler(Looper.getMainLooper());
     private final AtomicBoolean recoveryRunning = new AtomicBoolean(false);
+    private volatile boolean watchdogPreviouslyMissing;
     private static final long ACCESS_STARTUP_GRACE_MS = 15_000L;
     private static final long ACCESS_WATCHDOG_MS = 60_000L;
 
@@ -34,7 +35,14 @@ public class BuddyApp extends Application {
             // instance disappeared, run the bounded recovery checks without rewriting an already-enabled service list. Never revive it after
             // BuddyService.onUnbind() recorded an explicit user disable.
             if (Prefs.accessWanted(BuddyApp.this) && BuddyService.get() == null) {
+                if (!watchdogPreviouslyMissing) {
+                    LifecycleJournal.record(BuddyApp.this, "accessibility.watchdog_missing",
+                            "service instance absent while recovery intent remains enabled");
+                }
+                watchdogPreviouslyMissing = true;
                 recoverAccessibility("watchdog");
+            } else {
+                watchdogPreviouslyMissing = false;
             }
             recoveryHandler.postDelayed(this, ACCESS_WATCHDOG_MS);
         }
@@ -45,9 +53,14 @@ public class BuddyApp extends Application {
                 || !recoveryRunning.compareAndSet(false, true)) return;
         new Thread(() -> {
             try {
+                LifecycleJournal.record(BuddyApp.this, "accessibility.recovery_check_started", source);
                 android.util.Log.i("BuddyApp", "Accessibility recovery check started: " + source);
-                BuddyService.restoreAccess(BuddyApp.this);
+                boolean changed = BuddyService.restoreAccess(BuddyApp.this);
+                LifecycleJournal.record(BuddyApp.this, "accessibility.recovery_check_finished",
+                        source + "; settingsUpdated=" + changed);
             } catch (Throwable error) {
+                LifecycleJournal.record(BuddyApp.this, "accessibility.recovery_check_error",
+                        source + "; errorType=" + error.getClass().getSimpleName());
                 android.util.Log.e("BuddyApp", "Accessibility " + source + " recovery failed", error);
             } finally {
                 recoveryRunning.set(false);
@@ -60,6 +73,7 @@ public class BuddyApp extends Application {
         Context current = ctx;
         if (current instanceof BuddyApp) {
             BuddyApp app = (BuddyApp) current;
+            app.watchdogPreviouslyMissing = false;
             app.recoveryHandler.removeCallbacks(app.initialAccessibilityRecovery);
             android.util.Log.i("BuddyApp", "Accessibility startup recovery cancelled: service connected");
         }
