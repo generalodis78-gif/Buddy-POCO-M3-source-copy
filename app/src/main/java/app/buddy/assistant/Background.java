@@ -1051,15 +1051,19 @@ final class Background {
 
     /** Stop the shell-user helper and remove its Shizuku UserService process. */
     static void stopHelper(final Context c) {
+        LifecycleJournal.record(c, "helper.stop_requested", "Background helper stop requested");
         displays.clear();
         set(Step.IDLE, "");
         new Thread(() -> {
             HiddenMute.restoreAllNow(c);
             try {
                 call(c, "quit");
+                LifecycleJournal.record(c, "helper.quit_sent", "quit command sent to helper");
             } catch (IOException ignored) {
+                LifecycleJournal.record(c, "helper.quit_failed", "helper did not accept quit command");
             }
             ShizukuBridge.stop(c);
+            LifecycleJournal.record(c, "helper.shizuku_unbound", "Shizuku UserService stop requested");
         }, "buddy-shizuku-stop").start();
     }
 
