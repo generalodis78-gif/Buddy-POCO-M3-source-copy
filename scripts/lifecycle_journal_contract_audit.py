@@ -21,6 +21,7 @@ assert "LifecycleJournal.processStarted(this)" in app
 for event in (
     "accessibility.connected", "accessibility.instance_active", "accessibility.startup_complete",
     "accessibility.interrupted", "accessibility.unbound", "accessibility.destroy",
+    "accessibility.watchdog_missing", "accessibility.recovery_check_started", "accessibility.recovery_check_finished",
     "accessibility.helper_recovery_requested", "accessibility.helper_response",
     "accessibility.helper_recovery_success", "accessibility.helper_recovery_failed",
 ):
@@ -32,7 +33,10 @@ for event in ("helper.start_requested", "helper.start_timeout", "helper.start_co
 for event in ("tunnel.start_requested", "tunnel.process_started", "tunnel.local_ready",
               "tunnel.process_exit", "tunnel.recovery_scheduled", "tunnel.health_state_changed"):
     assert event in tunnel, f"Missing Tunnel lifecycle event: {event}"
-assert "LifecycleJournal.recent(this)" in check, "Existing diagnostic report must include journal history"
+assert "LifecycleJournal.recent(this)" in check, "Check Buddy report must include journal history"
+setup = (root / "SetupActivity.java").read_text(encoding="utf-8")
+assert "LifecycleJournal.recent(c)" in setup, "Full diagnostic TXT/JSON export must include lifecycle history"
+assert "lifecycleHistory" in setup and "Cause attribution" in setup
 assert "runtime.key" not in journal and "Prefs.token" not in journal
 assert "screen" not in journal.lower() and "notification" not in journal.lower()
 assert "getCacheDir" not in journal and "getFilesDir" in journal
