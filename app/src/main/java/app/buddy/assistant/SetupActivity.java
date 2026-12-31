@@ -708,6 +708,7 @@ public class SetupActivity extends Screen implements Account.Listener, RemoteSes
                         "Без активного экземпляра недоступны операции, зависящие от Accessibility.");
 
                 boolean linuxInstalled = Linux.installed(app);
+                LifecycleJournal.record(app, "diagnostic.linux_snapshot", "installed=" + linuxInstalled);
                 addDiagnostic(checks, "Встроенная Linux-среда", linuxInstalled ? "PASS" : "FAIL",
                         linuxInstalled ? "Linux.installed() подтверждает наличие среды." : "Linux.installed() вернул false.",
                         "Проверка установки Linux", "Linux.java; Helper.java",
