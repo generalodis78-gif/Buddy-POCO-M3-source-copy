@@ -694,6 +694,8 @@ public class SetupActivity extends Screen implements Account.Listener, RemoteSes
                 boolean a11yEnabled = enabled != null && (enabled.toLowerCase(Locale.ROOT)
                         .contains(component.toLowerCase(Locale.ROOT))
                         || enabled.toLowerCase(Locale.ROOT).contains(shortComponent.toLowerCase(Locale.ROOT)));
+                LifecycleJournal.record(app, "diagnostic.accessibility_snapshot",
+                        "enabledInSettings=" + a11yEnabled + "; serviceInstanceActive=" + (service != null));
                 addDiagnostic(checks, "Accessibility: включение в Android", a11yEnabled ? "PASS" : "FAIL",
                         a11yEnabled ? "Компонент Buddy присутствует в enabled_accessibility_services."
                                 : "Компонент Buddy отсутствует в enabled_accessibility_services.",
@@ -737,6 +739,8 @@ public class SetupActivity extends Screen implements Account.Listener, RemoteSes
                 boolean shizukuAvailable = ShizukuBridge.available();
                 boolean shizukuPermission = ShizukuBridge.hasPermission();
                 int shizukuUid = ShizukuBridge.serverUid();
+                LifecycleJournal.record(app, "diagnostic.shizuku_snapshot",
+                        "binderAvailable=" + shizukuAvailable + "; permission=" + shizukuPermission + "; uid=" + shizukuUid);
                 addDiagnostic(checks, "Shizuku Binder и разрешение", shizukuAvailable && shizukuPermission
                                 && (shizukuUid == 2000 || shizukuUid == 0) ? "PASS"
                                 : shizukuAvailable ? "FAIL" : "WARN",
@@ -748,6 +752,8 @@ public class SetupActivity extends Screen implements Account.Listener, RemoteSes
 
                 boolean paired = Prefs.backgroundPaired(app);
                 boolean helperAlive = paired && Background.alive(app);
+                LifecycleJournal.record(app, "diagnostic.helper_snapshot",
+                        "paired=" + paired + "; alive=" + helperAlive);
                 addDiagnostic(checks, "Background helper", helperAlive ? "PASS" : paired ? "FAIL" : "WARN",
                         "Pairing=" + paired + "; Background.alive()=" + helperAlive,
                         "Background helper lifecycle", "Background.java; ShizukuBridge.java; Shell.java",
@@ -763,6 +769,8 @@ public class SetupActivity extends Screen implements Account.Listener, RemoteSes
                 String mcpError = service == null ? "BuddyService недоступен." : service.mcpLocalError();
                 String mcpHealth = probeMcpHealth(app);
                 boolean mcpHealthy = mcpListening && "HTTP 200".equals(mcpHealth);
+                LifecycleJournal.record(app, "diagnostic.mcp_snapshot",
+                        "listener=" + mcpListening + "; authenticatedHealth=" + mcpHealthy);
                 addDiagnostic(checks, "MCP localhost:8765 и /health", mcpHealthy ? "PASS" : "FAIL",
                         "mcpLocalListening=" + mcpListening + "; health=" + mcpHealth
                                 + (mcpError == null || mcpError.trim().isEmpty() ? "" : "; listenerDetail=" + mcpError),
@@ -772,6 +780,8 @@ public class SetupActivity extends Screen implements Account.Listener, RemoteSes
                 boolean tunnelConfigured = OpenAiTunnel.configured(app);
                 boolean tunnelRunning = OpenAiTunnel.running();
                 String tunnelState = OpenAiTunnel.state(app);
+                LifecycleJournal.record(app, "diagnostic.tunnel_snapshot",
+                        "configured=" + tunnelConfigured + "; running=" + tunnelRunning);
                 addDiagnostic(checks, "OpenAI Secure MCP Tunnel", tunnelRunning ? "PASS"
                                 : tunnelConfigured ? "FAIL" : "WARN",
                         "configured=" + tunnelConfigured + "; running=" + tunnelRunning + "; state=" + tunnelState,
@@ -933,6 +943,9 @@ public class SetupActivity extends Screen implements Account.Listener, RemoteSes
                     .append("\nSource areas to inspect: ").append(r[4])
                     .append("\nImpact / next investigation: ").append(r[5]).append("\n");
         }
+        b.append("\nLIFECYCLE HISTORY (timestamps are epoch milliseconds; entries are ordered oldest to newest):\n")
+                .append(LifecycleJournal.recent(c));
+        b.append("\nCause attribution: directly recorded events are confirmed observations. On Android 10/API 29, Android does not expose ApplicationExitInfo; if no explicit stop event exists, the process exit cause remains UNKNOWN. No root cause is inferred from a snapshot alone.\n");
         b.append("\nPrivacy: MCP tokens, runtime API keys, chat messages, screen contents and notification contents are excluded.\n")
                 .append("Diagnostic findings identify evidence and investigation areas; they do not claim an unproven root cause.\n");
         return b.toString();
@@ -946,7 +959,9 @@ public class SetupActivity extends Screen implements Account.Listener, RemoteSes
                 .append("  \"package\": \"").append(jsonEscape(c.getPackageName())).append("\",\n")
                 .append("  \"device\": \"").append(jsonEscape(Build.MANUFACTURER + " " + Build.MODEL)).append("\",\n")
                 .append("  \"android\": \"").append(jsonEscape(Build.VERSION.RELEASE)).append("\",\n")
-                .append("  \"api\": ").append(Build.VERSION.SDK_INT).append(",\n  \"checks\": [\n");
+                .append("  \"api\": ").append(Build.VERSION.SDK_INT).append(",\n")
+                .append("  \"lifecycleHistory\": \"").append(jsonEscape(LifecycleJournal.recent(c))).append("\",\n")
+                .append("  \"checks\": [\n");
         for (int i = 0; i < rows.size(); i++) {
             String[] r = rows.get(i);
             if (i > 0) b.append(",\n");
