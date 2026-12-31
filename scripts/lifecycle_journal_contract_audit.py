@@ -35,7 +35,8 @@ for event in ("mcp.server_start_requested", "mcp.server_stop", "mcp.listener_bou
     assert event in mcp, f"Missing actual MCP listener event: {event}"
 for event in ("runtime.start", "mcp.start_requested", "runtime.stop", "mcp.stop"):
     assert event in runtime, f"Missing runtime/MCP event: {event}"
-for event in ("helper.start_requested", "helper.start_timeout", "helper.start_completed", "helper.start_failed"):
+for event in ("helper.start_requested", "helper.start_timeout", "helper.start_completed", "helper.start_failed",
+              "helper.stop_requested", "helper.quit_sent", "helper.quit_failed", "helper.shizuku_unbound"):
     assert event in background, f"Missing helper lifecycle event: {event}"
 for event in ("tunnel.start_requested", "tunnel.process_started", "tunnel.local_ready",
               "tunnel.process_exit", "tunnel.recovery_scheduled", "tunnel.health_state_changed"):
