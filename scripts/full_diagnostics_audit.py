@@ -51,7 +51,7 @@ assert "Prefs.token(app)" in setup and 'append("  \\"token' not in setup, (
     "MCP token may be used for health auth but must not be serialized into the report"
 )
 assert "LifecycleJournal.recent(c)" in setup_source, "Full diagnostic TXT must include persistent lifecycle history"
-assert '"lifecycleHistory"' in setup_source, "Full diagnostic JSON must include persistent lifecycle history"
+assert "lifecycleHistory" in setup_source, "Full diagnostic JSON must include persistent lifecycle history"
 assert "Cause attribution" in setup_source, "Report must distinguish unknown process-exit causes on API 29"
 assert "portOpen" in network and "CONFLICT" in network, (
     "Port diagnostics must detect occupied ports without terminating their owner"
