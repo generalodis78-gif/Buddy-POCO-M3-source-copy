@@ -7,6 +7,7 @@ journal = (root / "LifecycleJournal.java").read_text(encoding="utf-8")
 app = (root / "BuddyApp.java").read_text(encoding="utf-8")
 service = (root / "BuddyService.java").read_text(encoding="utf-8")
 runtime = (root / "BuddyRuntime.java").read_text(encoding="utf-8")
+mcp = (root / "McpServer.java").read_text(encoding="utf-8")
 background = (root / "Background.java").read_text(encoding="utf-8")
 tunnel = (root / "OpenAiTunnel.java").read_text(encoding="utf-8")
 check = (root / "CheckActivity.java").read_text(encoding="utf-8")
@@ -30,6 +31,8 @@ for event in ("accessibility.watchdog_missing", "accessibility.recovery_check_st
     assert event in app, f"Missing Accessibility watchdog event: {event}"
 assert "startup.stage_complete" in service and "startup.stage_failed" in service
 assert "linux.helper_ping_ok" in service and "linux.helper_ping_failed" in service
+for event in ("mcp.server_start_requested", "mcp.server_stop", "mcp.listener_bound", "mcp.listener_bind_failed"):
+    assert event in mcp, f"Missing actual MCP listener event: {event}"
 for event in ("runtime.start", "mcp.start_requested", "runtime.stop", "mcp.stop"):
     assert event in runtime, f"Missing runtime/MCP event: {event}"
 for event in ("helper.start_requested", "helper.start_timeout", "helper.start_completed", "helper.start_failed"):
