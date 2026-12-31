@@ -151,8 +151,6 @@ final class LifecycleJournal {
                 case 14: return "freezer";
                 case 15: return "package-state-change";
                 case 16: return "package-updated";
-                case 17: return "user-stopped";
-                case 18: return "background-task";
                 default: return "reason-" + reason;
             }
         } catch (Throwable ignored) {
