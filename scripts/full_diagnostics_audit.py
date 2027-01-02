@@ -8,8 +8,8 @@ network = (root / "BuddyNetworkDiagnostics.java").read_text(encoding="utf-8")
 build = (root / "BuildInfo.java").read_text(encoding="utf-8")
 setup_source = (root / "SetupActivity.java").read_text(encoding="utf-8")
 
-assert 'VERSION = "2.4.25"' in build
-assert "VERSION_CODE = 290" in build
+assert 'VERSION = "2.4.27"' in build
+assert "VERSION_CODE = 292" in build
 assert "private void showControlDiagnostics()" in setup
 assert 'addControlButton(actions, R.string.control_diagnostics, false, this::showControlDiagnostics)' in setup
 for required in (
@@ -56,4 +56,4 @@ assert "Cause attribution" in setup_source, "Report must distinguish unknown pro
 assert "portOpen" in network and "CONFLICT" in network, (
     "Port diagnostics must detect occupied ports without terminating their owner"
 )
-print("PASS: Buddy 2.4.25 full diagnostics probes, evidence/source attribution, read-only contract and Download TXT/JSON export")
+print("PASS: Buddy 2.4.27 full diagnostics probes, evidence/source attribution, read-only contract and Download TXT/JSON export")
